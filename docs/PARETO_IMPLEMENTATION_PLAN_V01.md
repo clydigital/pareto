@@ -1,0 +1,60 @@
+# Pareto — implementation readiness and phased plan
+
+Date: 2026-12-01
+Status: engineering proposal after V0.4 prototype review; no production migration authorised by this document.
+References: [Design guidelines](PARETO_DESIGN_GUIDELINES.md), [V0.4 handoff](PARETO_PROTOTYPE_V04_HANDOFF.md).
+
+## 1. Architecture decision
+Freeze V0.4 as visual reference. Do not port the synthetic calculation/data implementation. Prefer a small static TypeScript/React reader (candidate: Vite), portable TypeScript calculation and collector packages, scheduled/manual GitHub Actions, and the existing authorised Supabase data store. GPT remains an independent researcher using authorised read/write access, not an app-hosted inference service. No dependency on Vercel or Render for core research. Supabase and provider services remain dependencies; GitHub alone cannot supply databases or licensed current data. GitHub Pages is conditional on usage terms, security and redistribution checks; if unsuitable, use a local static reader initially. Never publish owner data or provider secrets to Pages, git, CI logs or artifacts.
+
+Suggested package boundaries:
+- web/: shared components, page routes, quote/EMA/pair/decision cards, data hooks and synthetic fixtures for development.
+- core/: instrument identity, market calendars, return maths, EMA bands/state, divergence maths, freshness, provenance and validation; no Next.js imports, HTTP or UI dependencies.
+- collectors/: capability-specific quote, OHLCV, macro and fundamental adapters; rate limits and bounded fallback.
+- jobs/: portable CLI commands, explicit as-of timestamps, job locks, retry/freshness receipts and durable write adapters.
+- contracts/: typed/versioned read models, schemas, test fixtures, block context and frozen report references.
+- tests/: unit, reference parity, integration, access control and UI tests.
+- docs/: operational and design decisions.
+
+## 2. Existing-code triage
+Migrate by extraction, not clone. Pin source commit and copy relevant tests with the calculation code.
+- Reuse/test lib/ema-sd-levels.ts and its calendar dependencies, legacy exchange-session and band-state logic; separately locate and validate the 4H path.
+- Extract reusable provider normalization and bounded history recovery from lib/bluebelly-home-etf-history.ts and related adapters; do not blindly copy hard-coded Vercel repair budgets or provider selection.
+- Reuse instrument admission and sanitation semantics from lib/bluebelly-equity-coverage.ts where appropriate.
+- Refactor lib/market-monitor.ts and lib/market-payload-cache.ts: the latter relies on Next unstable_cache, and the former mixes network reads and presentation data. Replace request-time recovery with scheduled durable observations.
+- Existing .github/workflows/run-live-research.yml invokes a Vercel production URL. A new portable job must call the core/collector directly, not relay to the legacy host.
+- Reuse existing research document/edition/decision records through approved adapters rather than copy HTML blobs into GitHub. Preserve immutable IDs, owner boundaries, timestamps and source links. A searchable research document view is a candidate retrieval source, not proof that every lane is covered.
+- Keep legacy repository, existing hosting and five Work research lanes intact until read/write and source parity are verified. Do not schedule duplicate acquisition or publishing.
+
+## 3. Canonical data contracts (logical, not DDL)
+Instrument: stable ID, provider symbol mappings, exchange, timezone, asset class, unit/currency, quote precision, session calendar, listing history and adjustment convention.
+Quote: instrument ID, native observed timestamp/session, retrieved timestamp, quote kind (live/delayed/official close/indicative), source, value, previous verified regular close, stale reason. Retain old observations without presenting them as current.
+Bar: instrument ID, timeframe, open/close timestamps, completed flag, OHLCV, adjustment basis, source and retrieval/version. Unique natural identity by instrument/timeframe/period/adjustment basis; corrections retain provenance. Validate OHLC relationships, gaps, duplicates, future dates and session boundaries. Daily/weekly/monthly and 4H use verified exchange-aligned inputs; aggregate where valid, otherwise use a consistent documented native series. Never invent history to fill gaps.
+Derived snapshot: instrument/pair, timeframe, period, method version, source observation IDs, expected session, input coverage, calculated-at, readiness and output. Return windows use matched completed sessions and explicit price/total-return basis; quote-day change is separate. Yield changes use bps; cross-asset currency/units are explicit.
+Research evidence: source identity/URL, published/event/available/retrieved times, attribution, verification state, subject IDs and claim. Future-dated publication, contradictory timestamps and planned future events are distinct. Quarantine implausible dates for review without deleting evidence. Research assessment references evidence and stores thesis, alternatives, confidence, as-of, review condition and support/challenge state.
+Decision: owner-scoped recommendation, user decision, reason, monitored condition, valuation assumptions, price reference, review history and evidence refs. Do not alter previous decisions because quotes change.
+Run receipt: job/run identity, capability, expected vs actual session, requested/succeeded/missing, provider attempts, sanitized failure class, quota usage where known, calculated/persisted/readback stage, next retry/owner. Green completion alone is not healthy coverage.
+
+First inspect existing storage and schema; reuse when suitable. New normalized price/candle and derived read models may be required. Additive migrations only after reviewing access and backup; no blanket grants, destructive edits or unverified service-role client exposure. Owner and explicitly approved reader policies tested for allow and deny; any exposed view must enforce intended access. Keep restricted data behind authenticated access, use publishable key only in browser, service credentials only in authorized workers. Never assume historical public route authorization carries over.
+
+## 4. Priority and freshness
+Pilot core universe: broad, equal-weight, growth, small-cap and semiconductor benchmarks; all 11 sector ETFs; gold, USD, Treasury/credit benchmarks; existing authorized holdings and active candidates after access verification. Include frozen quant universe as applicable. Expand only after measured coverage and provider capacity. Current quote/daily change first, then completed-session OHLCV, then EMA and divergence. Suggested quote cadence during relevant sessions: bounded batches with a 15–30 minute initial target *only if provider entitlement and scheduler reliability permit*; offer explicit manual refresh job. Do not label scheduled snapshots live. After completed sessions, ingest daily candles once after provider publication lag; backfill missing histories once, append/reconcile incrementally. Use per-venue calendars and appropriate sessions; on holidays/weekends preserve last completed session. Daily macro observations, event-driven issuer releases and periodic estimate snapshots at their native frequencies. No high-frequency polling or duplicate homepage fetches. GitHub cron is not a realtime feed; measure actual schedule lag and report freshness from observations, not run timestamp.
+
+EMA: exact 20/50/100/200 periods and 1/1/.5/.25 population SD widths; existing 5x-period readiness policy. Monthly 200 would require 1,000 completed months (over 83 years), so READY can be structurally impossible for many assets. Do not silently reduce history requirements; show available provisional values vs insufficient/short history without confirmed signals. Weekly/4H data length, adjustment and session validation separate. Track last exit direction with actual historical transition or unknown, not a guessed one. Parity tests against legacy numeric kernel and known fixtures, boundary equality, short history, missing period, stale/future, market holidays and split cases.
+
+Divergence: matched date windows, normalized curves and signed relative returns; define pair orientation. Cross-unit macro pairs require suitable transforms, not subtraction of incompatible percentages/bps. Distinguish descriptive relative move from unusually large statistical deviation; preserve baseline, sample N, metric and caveats. No alerts for unmatched/stale coverage. No hardcoded causal verdict or arbitrary score.
+
+## 5. Implementation gates
+A. Offline foundation: versioned contracts, fixture-based deterministic tests, prototype component decomposition, no new production credentials. Verify no network from web rendering, no synthetic fallback on production paths; display explicit unavailable.
+B. Read-only source and capability audit: inspect durable market history, source entitlements, precise quote latency, historical limits, API auth; connector access in chat does not imply runner API credentials. Check which secrets can actually be installed securely; no plaintext copying from public files or workarounds for write-only credentials. Validate using minimal batch, not unbounded probes.
+C. Authorized shadow collector: explicit approval for additive persistence/credentials; manually run one bounded pilot, compare independent quote and historical values with source dates; verify writes and readback. No scheduled writer activation.
+D. Core terminal: connect real quote/returns/EMA/divergence/data-health blocks to shared read models, test one quote value across all views, true missing/stale/closed-market behavior, browser privacy. Build first four monitor screens and health; no need for all research pages before validating these.
+E. Research vault and GPT handoff: adapter to existing private research and document stores; authorized search by date/topic/instrument, freshness and coverage; GPT supplements with new independent research; separate draft vs accepted state and historical frozen evidence. Existing task destinations change only after private write/readback, source rights, dedupe and failure recovery verified.
+F. Power Stack: existing decision and portfolio records through owner-only read model; monitors use canonical conditions; update valuations from frozen assumptions; alert triggers review, not decision change. Then remaining macro/fundamental/calendar/quant views.
+G. Cutover: compare old/new observations and coverage for a sustained representative trial across sessions and failures; verify one writer per lane, no double provider spend, rollback, access controls, and independent research when frontend unavailable. Only then retire old routes/workflows with explicit authorization. No paid host/provider activation without approval.
+
+## 6. Prototype audit notes
+V0.4 is a visual/interaction reference, not a production data source. Independent synthetic histories for each frame are not exchange-aligned. Simplified currency/unit formatting and sample timestamps must be replaced. Prototype has no authentication or real integrations. Browser content-injection checks rendered all 11 pages, tested instrument filtering/drawer and EMA selection with no JavaScript errors, no external HTTP requests and no viewport-level horizontal overflow at 390px; file navigation and storage persistence were not verified in the test environment. Preserve these interactions, but test actual origin deployment, reload preferences, accessibility and all privacy boundaries separately.
+
+## 7. Stop conditions
+Do not proceed to public/live deployment while authentication, licensing, data provenance or source entitlement is unresolved. Do not display invented data, computed signals from insufficient data, or historical narrative as a current assessment. Do not equate a successful deployment with current market coverage. Keep database/host/credential changes separate from design and source-code commits.
