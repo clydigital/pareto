@@ -1,3 +1,4 @@
+import {twelveKey} from "../runtime/credentials.ts";
 import {portfolioQuotePriority} from "../core/power-stack.ts";
 import {readFile,writeFile,rename,unlink,open,lstat} from "node:fs/promises";
 import {join} from "node:path";
@@ -84,7 +85,7 @@ if(import.meta.url===new URL(process.argv[1]??"", "file://"+process.cwd()+"/").h
  else{
  if(process.env.PARETO_REFRESH_APPROVED!=="yes")throw Error("Explicit provider approval required");
  const dir=await vaultPath(process.env.PARETO_MARKET_VAULT??"");
- const keys={"Twelve Data":process.env.TWELVE_DATA_API_KEY,FMP:process.env.FMP_API_KEY};
+ const keys={"Twelve Data":twelveKey(),FMP:process.env.FMP_API_KEY};
  if(!Object.values(keys).some(Boolean))throw Error("Authorized credentials unavailable");
  const r=await refresh(dir,keys,fetch);console.log(JSON.stringify(r));if(r.status!=="COMPLETE")process.exitCode=1;
  }

@@ -1,3 +1,4 @@
+import {twelveKey} from "../runtime/credentials.ts";
 import {writeFile,rename,mkdir,readFile,stat} from "node:fs/promises";
 import {resolve,dirname,basename,relative,isAbsolute} from "node:path";
 import {randomUUID} from "node:crypto";
@@ -6,7 +7,7 @@ const symbols=(process.env.PARETO_QUOTE_SYMBOLS??"SPY,QQQ,SMH").split(",").map(s
 if(!symbols.length||symbols.length>3||new Set(symbols).size!==symbols.length||symbols.some(s=>!(QUOTE_SYMBOLS as readonly string[]).includes(s)))throw Error("Select 1–3 supported symbols");
 if(process.env.PARETO_QUOTE_MODE!=="collect"){console.log(JSON.stringify({mode:"plan",requested:symbols,network:false}));}
 else{
- const key=process.env.TWELVE_DATA_API_KEY??"",target=process.env.PARETO_QUOTE_INPUT;
+ const key=twelveKey(),target=process.env.PARETO_QUOTE_INPUT;
  if(process.env.PARETO_TWELVE_DATA_APPROVED!=="yes"||!key||!target||!isAbsolute(target))throw Error("Provider approval, key and absolute private output path required");
  const path=resolve(target),rel=relative(process.cwd(),path);
  if(!rel.startsWith("..")||rel==="..")throw Error("Quote output must be outside the repository");

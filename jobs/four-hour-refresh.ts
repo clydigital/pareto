@@ -1,3 +1,4 @@
+import {twelveKey} from "../runtime/credentials.ts";
 import {readFile,writeFile,rename,unlink,open,lstat} from "node:fs/promises";
 import {join} from "node:path";
 import {randomUUID} from "node:crypto";
@@ -7,7 +8,7 @@ const symbols=(process.env.PARETO_FOUR_H_SYMBOLS??"XAU/USD,USD/JPY,EUR/USD").spl
 if(!symbols.length||symbols.length>3||new Set(symbols).size!==symbols.length||symbols.some(s=>!(FOUR_H_UNIVERSE as readonly string[]).includes(s)))throw Error("Select 1–3 supported symbols");
 if(process.env.PARETO_FOUR_H_MODE!=="collect")console.log(JSON.stringify({mode:"plan",symbols,network:false,writes:false}));
 else{
- const key=process.env.TWELVE_DATA_API_KEY??"";
+ const key=twelveKey();
  if(process.env.PARETO_FOUR_H_APPROVED!=="yes"||!key)throw Error("Authorized provider access required");
  const dir=await vaultPath(process.env.PARETO_MARKET_VAULT??""),path=join(dir,"four-hour.json"),lock=join(dir,".four-hour-lock"),tmp=join(dir,".four-hour-"+randomUUID()),handle=await open(lock,"wx",0o600);
  try{
