@@ -1,3 +1,4 @@
+import {portfolioQuotePriority} from "../core/power-stack.ts";
 import {readFile,writeFile,rename,unlink,open,lstat} from "node:fs/promises";
 import {join} from "node:path";
 import {randomUUID} from "node:crypto";
@@ -28,7 +29,7 @@ function ledger(raw:Record<string,unknown>,now:Date):Attempt[]{
 export async function refresh(dir:string,keys:Partial<Record<Job["provider"],string>>,transport:typeof fetch,clock=()=>new Date()){
  const handle=await open(join(dir,".refresh-lock"),"wx",0o600);
  try{
- const input=await loadInputs(dir),start=clock(),attempts=ledger(await loadObject(dir,"quota-ledger.json",1000000),start),plan=planRefresh(input,attempts,start);
+ const input=await loadInputs(dir),start=clock(),attempts=ledger(await loadObject(dir,"quota-ledger.json",1000000),start),portfolio=await loadObject(dir,"portfolio.json",2_000_000),plan=planRefresh(input,attempts,start,portfolioQuotePriority(portfolio,start));
  const results:{key:string;status:string}[]=[],blocked=new Set<string>();
  const budgeted:typeof fetch=async(url,init)=>{
  const res=await transport(url,init);
