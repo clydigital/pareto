@@ -1,0 +1,5 @@
+# Import 02 — Quote and session foundation
+
+Source commit: 6ad12c061f3b246340e74591f0760a0e3a854eb0. Three unchanged portable Bluebelly modules and their original tests: spot quote parser, secondary quote parser, completed US session logic. New version-1 observation and matched-baseline change contract. Prices and yield changes are distinguished; unavailable is not zero. The contract requires identical source and comparable basis, and an explicitly supplied previous session. It does not itself establish freshness, prove official closing price status or validate provider rights; adapters must establish those conditions. No live provider access or credentials, no scheduled jobs and no private records in the public repository.
+
+Next: audit available historical and quote provider access and persistence, then connect a bounded read-only fixture/pilot. Keep provider-specific source metadata; do not treat Yahoo indicative or delayed quotes as verified official closes. No redistribution or deployment before entitlement and access checks.
