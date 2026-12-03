@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {spawn} from "node:child_process";
+import {spawn,spawnSync} from "node:child_process";
 import {once} from "node:events";
 import {createServer} from "node:net";
 import {mkdtemp,writeFile,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 test("local reader serves its own code and validated empty snapshot; rejects other paths", {timeout:15000},async()=>{
+ assert.equal(spawnSync(process.execPath,["--check","web/app.js"]).status,0);
  const probe=createServer();probe.listen(0,"127.0.0.1");await once(probe,"listening");
  const port=(probe.address() as {port:number}).port;
  await new Promise<void>(resolve=>probe.close(()=>resolve()));
