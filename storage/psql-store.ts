@@ -26,7 +26,7 @@ export function persistenceSql(b:Batch):string{
 }
 export function persist(b:Batch,env=process.env){
  for(const k of ["PGHOST","PGDATABASE","PGUSER","PGPASSWORD"])if(!env[k])throw Error("Scoped database credential missing");
- if(env.PGSSLMODE!=="verify-full"&&env.PARETO_LOCAL_TEST!=="1")throw Error("Verified TLS required");
+ if(env.PGSSLMODE!=="verify-full"&&!(env.PARETO_LOCAL_TEST==="1"&&env.PGHOST==="127.0.0.1"))throw Error("Verified TLS required");
  const r=spawnSync("psql",["-X","-q","-v","ON_ERROR_STOP=1"],{input:persistenceSql(b),encoding:"utf8",env,timeout:45000,maxBuffer:65536});
  if(r.error||r.status!==0)throw Error("Private database write or readback failed");
 }
