@@ -22,7 +22,9 @@ createServer(async(req,res)=>{
    if(bp){try{if((await stat(bp)).size>2000000)throw Error();biases=JSON.parse(await readFile(bp,"utf8"));}catch{/* malformed research is unavailable */}}
    let compass:unknown={};const cp=process.env.PARETO_MARKET_VAULT?join(process.env.PARETO_MARKET_VAULT,"compass-quotes.json"):process.env.PARETO_COMPASS_INPUT;
    if(cp){try{if((await stat(cp)).size>1000000)throw Error();compass=JSON.parse(await readFile(cp,"utf8"));}catch{}}
-   res.setHeader("Content-Type","application/json");res.end(JSON.stringify(readModel(input,new Date(),quotes,biases,compass)));return;
+   let fourHour:unknown={};const fp=process.env.PARETO_MARKET_VAULT?join(process.env.PARETO_MARKET_VAULT,"four-hour.json"):process.env.PARETO_FOUR_H_INPUT;
+   if(fp){try{if((await stat(fp)).size>50000000)throw Error();fourHour=JSON.parse(await readFile(fp,"utf8"));}catch{}}
+   res.setHeader("Content-Type","application/json");res.end(JSON.stringify(readModel(input,new Date(),quotes,biases,compass,fourHour)));return;
   }
   const route=routes[req.url??""];if(!route){res.writeHead(404).end();return;}
   res.setHeader("Content-Type",route[1]);res.end(await readFile(new URL(route[0],import.meta.url)));
