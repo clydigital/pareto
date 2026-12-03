@@ -1,0 +1,33 @@
+import {join} from "node:path";
+import {open,writeFile,rename,unlink} from "node:fs/promises";
+import {randomUUID} from "node:crypto";
+import {vaultPath} from "../research/private-vault.ts";
+import {loadObject} from "./unified-refresh.ts";
+import {FRED_SERIES,fetchFred,fetchTreasury,parseBlsCalendar,BLS_URL,SEC_ISSUERS,parseSecFilings,CFTC_URL,parseCot,boundedText,cacheEntry,type CacheEntry} from "../collectors/official-sources.ts";
+export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()){
+ const lock=join(dir,".official-lock"),handle=await open(lock,"wx",0o600),tmp=join(dir,".official-"+randomUUID());
+ try{
+ const old=await loadObject(dir,"official-cache.json",2_000_000),entries=(old.version===1&&old.entries&&typeof old.entries==="object"&&!Array.isArray(old.entries)?old.entries:{}) as Record<string,CacheEntry>,results: {id:string;status:string}[]=[];
+ const run=async(id:string,ttl:number,fn:()=>Promise<unknown>)=>{
+ const now=clock(),prior=entries[id],age=+now-Date.parse(prior?.checkedAt??"");
+ if(prior&&age>=0&&age<ttl*3600000){results.push({id,status:"CACHED"});return;}
+ try{const value=await fn();if(Array.isArray(value)&&!value.length)throw Error("No observations");entries[id]=cacheEntry(value,clock(),prior);results.push({id,status:entries[id].hash===prior?.hash?"UNCHANGED":"UPDATED"});}catch{results.push({id,status:prior?"RETAINED_UNAVAILABLE":"UNAVAILABLE"});}
+ };
+ for(const s of FRED_SERIES){
+ if(!env.FRED_API_KEY?.trim()){results.push({id:s[0],status:"NO_CREDENTIAL"});continue;}
+ if(s[0].startsWith("BAML")&&env.PARETO_ICE_DATA_APPROVED!=="yes"){results.push({id:s[0],status:"RIGHTS_UNCONFIRMED"});continue;}
+ await run(s[0],s[5],()=>fetchFred(s,env.FRED_API_KEY!,transport,clock()));
+ }
+ await run("treasury",6,()=>fetchTreasury(transport,clock()));
+ await run("bls",12,async()=>parseBlsCalendar(await boundedText(new URL(BLS_URL),transport,{accept:"text/calendar"}),clock()));
+ await run("cftc",24,async()=>{const u=new URL(CFTC_URL);u.searchParams.set("$where","cftc_contract_market_code in ('088691','067651')");u.searchParams.set("$order","report_date_as_yyyy_mm_dd DESC");u.searchParams.set("$limit","120");return parseCot(JSON.parse(await boundedText(u,transport,{accept:"application/json"})),clock());});
+ if(env.SEC_USER_AGENT&&/@/.test(env.SEC_USER_AGENT)&&env.SEC_USER_AGENT.length<200){for(const s of Object.keys(SEC_ISSUERS) as (keyof typeof SEC_ISSUERS)[])await run("sec-"+s,6,async()=>parseSecFilings(s,JSON.parse(await boundedText(new URL("https://data.sec.gov/submissions/CIK"+SEC_ISSUERS[s]+".json"),transport,{"User-Agent":env.SEC_USER_AGENT!,accept:"application/json"})),clock()));}
+ else results.push({id:"sec",status:"CONTACT_REQUIRED"});
+ const record={version:1,entries,receipt:{asOf:clock().toISOString(),results}};
+ const body=JSON.stringify(record);if(Buffer.byteLength(body)>2000000)throw Error("Official cache exceeds bound");await writeFile(tmp,body,{mode:0o600,flag:"wx"});await rename(tmp,join(dir,"official-cache.json"));return record.receipt;
+ }finally{await unlink(tmp).catch(()=>{});await handle.close();await unlink(lock);}
+}
+if(process.argv[1]?.replaceAll("\\","/").endsWith("/jobs/official-refresh.ts")||process.argv[1]==="jobs/official-refresh.ts"){
+ if(process.env.PARETO_OFFICIAL_MODE!=="collect")console.log(JSON.stringify({mode:"plan",network:false,sources:["FRED","Treasury","BLS","CFTC","SEC"]}));
+ else{if(process.env.PARETO_OFFICIAL_APPROVED!=="yes")throw Error("Confirm source terms and private retention");console.log(JSON.stringify(await officialRefresh(await vaultPath(process.env.PARETO_MARKET_VAULT??""),process.env,fetch)));}
+}

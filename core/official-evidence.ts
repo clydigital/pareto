@@ -1,0 +1,18 @@
+import {FRED_SERIES,cotSummary,parseCot,type Observation} from "../collectors/official-sources.ts";
+const obj=(x:unknown):Record<string,any>=>x&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,any>:{};
+export function mergeOfficial(macro:unknown,calendar:unknown,intel:unknown,cache:unknown,now:Date){
+ const c=obj(cache),entries=c.version===1?obj(c.entries):{},m=obj(macro),cal=obj(calendar),i=obj(intel);
+ const get=(id:string)=>{const e=obj(entries[id]);return typeof e.checkedAt==="string"&&Number.isFinite(Date.parse(e.checkedAt))&&Date.parse(e.checkedAt)<=+now?e.value:null;};
+ const observations=FRED_SERIES.flatMap(s=>{const v=get(s[0]);return Array.isArray(v)?v.filter(x=>obj(x).id===s[1]&&obj(x).unit===s[2]):[];});
+ const treasury=obj(get("treasury")),old=obj(m.nominal);
+ const newest=(x:any)=>Array.isArray(x.payload)?String(x.payload.at(-1)?.date??""):"";
+ const nominal=treasury.provider==="US Treasury"&&newest(treasury)>=newest(old)?treasury:m.nominal;
+ // On duplicate calendar ID, retain existing forecasts and actuals, but adopt a newly checked schedule.
+ const events=new Map<string,any>();for(const e of Array.isArray(cal.events)?cal.events:[]){if(typeof e?.id==="string")events.set(e.id,e);}
+ const bls=get("bls");if(Array.isArray(bls))for(const e of bls){if(typeof e?.id!=="string")continue;const p=events.get(e.id);if(!p)events.set(e.id,e);else if(p.scheduledAt===e.scheduledAt)events.set(e.id,{...p,scheduleCheckedAt:e.scheduleCheckedAt});else if(!p.releases?.length)events.set(e.id,{...e,previous:p.previous,forecasts:[]});}
+ const records=new Map<string,any>();for(const r of Array.isArray(i.records)?i.records:[]){if(typeof r?.id==="string")records.set(r.id,r);}
+ for(const s of ["TSLA","NVDA","MSFT"]){const v=get("sec-"+s);if(Array.isArray(v))for(const r of v)if(typeof r?.id==="string"&&!records.has(r.id))records.set(r.id,r);}
+ const rawCot=get("cftc");let positioning:any[]=[];if(Array.isArray(rawCot)){try{positioning=cotSummary(parseCot(rawCot.map(r=>({cftc_contract_market_code:r.code,report_date_as_yyyy_mm_dd:r.date,noncomm_positions_long_all:r.long,noncomm_positions_short_all:r.short,open_interest_all:r.openInterest})),now));}catch{}}
+ const changes=Object.entries(entries).flatMap(([id,x])=>{const e=obj(x);return typeof e.changedAt==="string"&&typeof e.checkedAt==="string"?[{id,changedAt:e.changedAt,checkedAt:e.checkedAt}]:[];});
+ return {macro:{...m,nominal,observations:[...(Array.isArray(m.observations)?m.observations:[]),...observations].slice(-5000)},calendar:{version:1,events:[...events.values()].slice(-500)},intelligence:{version:1,records:[...records.values()].slice(-500)},positioning,changes,receipt:obj(c.receipt)};
+}

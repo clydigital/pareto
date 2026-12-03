@@ -1,3 +1,4 @@
+import {fetchFred,FRED_SERIES} from "../collectors/official-sources.ts";
 import {resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 import {twelveKey} from "./credentials.ts";
@@ -5,7 +6,7 @@ import {fetchTwelveQuote,parseTwelveQuote} from "../collectors/twelve-data-quote
 import {fetchTreasuryRates} from "../collectors/treasury-rates.ts";
 import {parseNominal} from "../core/macro-conditions.ts";
 import {generateGemini} from "../research/gemini-router.ts";
-export const SECRET_NAMES=["TWELVEDATA_API_KEY","FMP_API_KEY","MASSIVE_API_KEY","iSaham_API_KEY","ALPHA_VANTAGE_API_KEY","FINNHUB_API_KEY","EIA_API_KEY","GEMINI_AM_API_KEY","GEMINI_FREE_API_KEY","OPENAI_API_KEY","YOUTUBE_DATA_API_KEY","SUPADATA_API_KEY","TRANSCRIPT_API_KEY","JINA_API_KEY","NOTION_API_KEY","TWEX_API","GetXAPI_KEY","TweetAPI_KEY","SOCIALDATA_API_KEY"] as const;
+export const SECRET_NAMES=["FRED_API_KEY","TWELVEDATA_API_KEY","FMP_API_KEY","MASSIVE_API_KEY","iSaham_API_KEY","ALPHA_VANTAGE_API_KEY","FINNHUB_API_KEY","EIA_API_KEY","GEMINI_AM_API_KEY","GEMINI_FREE_API_KEY","OPENAI_API_KEY","YOUTUBE_DATA_API_KEY","SUPADATA_API_KEY","TRANSCRIPT_API_KEY","JINA_API_KEY","NOTION_API_KEY","TWEX_API","GetXAPI_KEY","TweetAPI_KEY","SOCIALDATA_API_KEY"] as const;
 export function inventory(env:NodeJS.ProcessEnv){return SECRET_NAMES.map(name=>({name,status:env[name]?.trim()?"PRESENT":"MISSING"}));}
 export async function providerCheck(mode:string,env:NodeJS.ProcessEnv,transport:typeof fetch){
  if(!["inventory","market-probe","gemini-probe"].includes(mode))throw Error("Invalid check mode");
@@ -18,6 +19,7 @@ export async function providerCheck(mode:string,env:NodeJS.ProcessEnv,transport:
  else if(!result.checks.length)result.checks.push({name:"Twelve Data",status:"NO_CREDENTIAL"});
  if(env.FMP_API_KEY?.trim()){try{const t=await fetchTreasuryRates(env.FMP_API_KEY,transport);result.checks.push({name:"FMP",status:parseNominal(t,new Date())?.rows.length?"VALID_RESPONSE":"INVALID_RESPONSE"});}catch{result.checks.push({name:"FMP",status:"UNAVAILABLE"});}}
  else result.checks.push({name:"FMP",status:"NO_CREDENTIAL"});
+ if(env.FRED_API_KEY?.trim()){try{const r=await fetchFred(FRED_SERIES[0],env.FRED_API_KEY,transport,new Date());result.checks.push({name:"FRED",status:r.length?"VALID_RESPONSE":"INVALID_RESPONSE"});}catch{result.checks.push({name:"FRED",status:"UNAVAILABLE"});}}else result.checks.push({name:"FRED",status:"NO_CREDENTIAL"});
  }else{
  const g=await generateGemini("Reply with the single word OK. No external information is needed.",{env,transport,maxOutputTokens:128});
  result.checks.push({name:"Gemini",status:g.status==="ACCEPTED"?"ACCEPTED_"+g.route:g.status,attempts:g.attempts});

@@ -17,6 +17,7 @@
     "macro": "node --experimental-strip-types jobs/macro-refresh.ts",
     "refresh": "node --experimental-strip-types jobs/unified-refresh.ts",
     "preflight": "node --experimental-strip-types runtime/preflight.ts",
-    "xwire": "node --experimental-strip-types jobs/x-wire.ts"
+    "xwire": "node --experimental-strip-types jobs/x-wire.ts",
+    "official": "node --experimental-strip-types jobs/official-refresh.ts"
   }
 }
