@@ -17,7 +17,7 @@ export function quotaAvailable(attempts:readonly Attempt[],provider:Job["provide
  // Future timestamps also count: a backwards clock cannot reset quota.
  return a.length<LIMITS[provider].day&&a.filter(x=>x.at>+now-60000).length<LIMITS[provider].minute;
 }
-export function planRefresh(input:Inputs,attempts:readonly Attempt[],now:Date){
+export function planRefresh(input:Inputs,attempts:readonly Attempt[],now:Date,priority:readonly QuoteSymbol[]=[]){
  const jobs:Job[]=[];const expected=expectedHomeEtfSession(now);
  const add=(lane:Lane,symbol:string,provider:Job["provider"],due:boolean)=>{
  const key=lane+"|"+symbol;
@@ -27,7 +27,7 @@ export function planRefresh(input:Inputs,attempts:readonly Attempt[],now:Date){
  const raw=input.compass[id],q=parseCompassQuote(id,raw,now);
  add("compass",id,id==="SPX"?"FMP":"Twelve Data",q.status!=="LAST_SESSION"&&(q.status!=="RECENT"||+now-Date.parse(q.observedAt!)>=10*60000));
  }
- for(const s of ["QQQ","SPY","RSP","GLD","UUP","HYG","TLT"] as QuoteSymbol[]){
+ for(const s of [...new Set([...priority.filter(s=>s!=="SMH"),"QQQ","SPY","RSP","GLD","UUP","HYG","TLT"] as QuoteSymbol[])]){
  const raw=input.quotes[s] as {payload?:unknown;retrievedAt?:string}|undefined;
  const q=raw?parseTwelveQuote(s,raw.payload,new Date(raw.retrievedAt??""),now):null;
  add("quote",s,"Twelve Data",!q||q.status!=="LAST_SESSION"&&(q.status!=="RECENT"||+now-Date.parse(q.observedAt)>=10*60000));
