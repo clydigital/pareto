@@ -13,6 +13,7 @@
     "research": "node --experimental-strip-types jobs/research-edition.ts",
     "compass": "node --experimental-strip-types jobs/compass-quotes.ts",
     "history": "node --experimental-strip-types jobs/history-refresh.ts",
-    "fourhour": "node --experimental-strip-types jobs/four-hour-refresh.ts"
+    "fourhour": "node --experimental-strip-types jobs/four-hour-refresh.ts",
+    "macro": "node --experimental-strip-types jobs/macro-refresh.ts"
   }
 }
