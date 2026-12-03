@@ -15,6 +15,7 @@
     "history": "node --experimental-strip-types jobs/history-refresh.ts",
     "fourhour": "node --experimental-strip-types jobs/four-hour-refresh.ts",
     "macro": "node --experimental-strip-types jobs/macro-refresh.ts",
-    "refresh": "node --experimental-strip-types jobs/unified-refresh.ts"
+    "refresh": "node --experimental-strip-types jobs/unified-refresh.ts",
+    "preflight": "node --experimental-strip-types runtime/preflight.ts"
   }
 }

@@ -1,3 +1,4 @@
+import {twelveKey} from "../runtime/credentials.ts";
 import {readFile,writeFile,rename,unlink,open,lstat,realpath} from "node:fs/promises";
 import {join} from "node:path";
 import {randomUUID} from "node:crypto";
@@ -15,7 +16,7 @@ else{
  try{const st=await lstat(path);if(!st.isFile()||st.isSymbolicLink()||st.size>1000000)throw Error("Invalid existing input");rows=JSON.parse(await readFile(path,"utf8"));if(!rows||typeof rows!=="object"||Array.isArray(rows))throw Error("Invalid existing input");}catch(e){if((e as NodeJS.ErrnoException).code!=="ENOENT")throw Error("Existing input unavailable");}
  let received=0,updated=0;const results=[];
  for(const id of requested as CompassId[]){
- const spec=COMPASS_SPECS.find(s=>s.id===id)!,key=spec.provider==="FMP"?process.env.FMP_API_KEY:process.env.TWELVE_DATA_API_KEY;
+ const spec=COMPASS_SPECS.find(s=>s.id===id)!,key=spec.provider==="FMP"?process.env.FMP_API_KEY:twelveKey();
  if(!key){results.push({id,status:"NO_CREDENTIAL"});continue;}
  try{
  const next=await fetchCompassQuote(id,key,fetch),now=new Date(),q=parseCompassQuote(id,next,now),prev=parseCompassQuote(id,rows[id],now);

@@ -1,6 +1,8 @@
+import {pathToFileURL} from "node:url";
+import {twelveKey} from "../runtime/credentials.ts";
 import {portfolioQuotePriority} from "../core/power-stack.ts";
 import {readFile,writeFile,rename,unlink,open,lstat} from "node:fs/promises";
-import {join} from "node:path";
+import {join,resolve} from "node:path";
 import {randomUUID} from "node:crypto";
 import {vaultPath} from "../research/private-vault.ts";
 import {planRefresh,quotaAvailable,type Attempt,type Inputs,type Job} from "./refresh-plan.ts";
@@ -79,12 +81,12 @@ export async function refresh(dir:string,keys:Partial<Record<Job["provider"],str
  await atomic(dir,"refresh-receipt.json",receipt);return receipt;
  }finally{await handle.close();await unlink(join(dir,".refresh-lock"));}
 }
-if(import.meta.url===new URL(process.argv[1]??"", "file://"+process.cwd()+"/").href||process.argv[1]?.endsWith("jobs/unified-refresh.ts")){
+if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
  if(process.env.PARETO_REFRESH_MODE!=="collect")console.log(JSON.stringify({mode:"plan",network:false,writes:false,lanes:["compass","quote","history","fourhour","macro"],research:"measured evidence export only"}));
  else{
  if(process.env.PARETO_REFRESH_APPROVED!=="yes")throw Error("Explicit provider approval required");
  const dir=await vaultPath(process.env.PARETO_MARKET_VAULT??"");
- const keys={"Twelve Data":process.env.TWELVE_DATA_API_KEY,FMP:process.env.FMP_API_KEY};
+ const keys={"Twelve Data":twelveKey(),FMP:process.env.FMP_API_KEY};
  if(!Object.values(keys).some(Boolean))throw Error("Authorized credentials unavailable");
  const r=await refresh(dir,keys,fetch);console.log(JSON.stringify(r));if(r.status!=="COMPLETE")process.exitCode=1;
  }
