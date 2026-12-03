@@ -1,15 +1,19 @@
+import {QUOTE_SYMBOLS,parseTwelveQuote,type CurrentQuote} from "../collectors/twelve-data-quote.ts";
 import {PILOT_ETFS,parseEtfHistory,type History,type PilotEtf} from "../collectors/us-etf-history.ts";
 import {analyzeHistory} from "../core/history-analytics.ts";
 import {analyzeEtfDivergences} from "../core/history-divergence.ts";
 import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
 const labels:Record<string,string>={SPY:"S&P 500",RSP:"Equal-weight S&P",QQQ:"Nasdaq 100",IWM:"Russell 2000",SMH:"Semiconductors",SOXX:"Semiconductors",GLD:"Gold ETF",UUP:"Dollar ETF",XLB:"Materials",XLC:"Communication",XLE:"Energy",XLF:"Financials",XLI:"Industrials",XLK:"Technology",XLP:"Staples",XLRE:"Real estate",XLU:"Utilities",XLV:"Healthcare",XLY:"Discretionary",SHY:"Short Treasuries",IEF:"Intermediate Treasuries",TLT:"Long Treasuries",TIP:"Inflation-linked bonds",HYG:"High-yield bonds",LQD:"Investment-grade bonds"};
-export function readModel(input:unknown,now:Date){
+export function readModel(input:unknown,now:Date,quoteInput:unknown={}){
  const supplied=input&&typeof input==="object"&&!Array.isArray(input)?input as Record<string,unknown>:{};
  const histories:History[]=[];
- const rows=PILOT_ETFS.map(symbol=>{
-  const group=symbol.startsWith("XL")?"Sectors":["SHY","IEF","TLT","TIP","HYG","LQD"].includes(symbol)?"Bonds":["GLD","UUP"].includes(symbol)?"Macro proxies":["SMH","SOXX"].includes(symbol)?"Themes":"Indices";
-  const blank={symbol,label:labels[symbol],group,price:null as number|null,session:null as string|null,sourceUrl:null as string|null,status:"UNAVAILABLE",reason:"No authorised local observation",returns:null as ReturnType<typeof analyzeHistory>["returns"],scan:null as ReturnType<typeof analyzeHistory>["scan"]};
-  if(!Object.hasOwn(supplied,symbol))return blank;
+ const quoteRows=quoteInput&&typeof quoteInput==="object"&&!Array.isArray(quoteInput)?quoteInput as Record<string,unknown>:{};
+ const rows=QUOTE_SYMBOLS.map(symbol=>{
+  const group=symbol.startsWith("XL")?"Sectors":["SHY","IEF","TLT","TIP","HYG","LQD"].includes(symbol)?"Bonds":["GLD","UUP"].includes(symbol)?"Macro proxies":["SMH","SOXX"].includes(symbol)?"Themes":(PILOT_ETFS as readonly string[]).includes(symbol)||symbol==="DIA"?"Indices":symbol==="IGV"?"Themes":"Equities";
+  const raw=Object.hasOwn(quoteRows,symbol)?quoteRows[symbol] as {payload?:unknown;retrievedAt?:string}|null:null;
+ const quote:CurrentQuote|null=raw&&typeof raw.retrievedAt==="string"?parseTwelveQuote(symbol,raw.payload,new Date(raw.retrievedAt),now):null;
+ const blank={symbol,label:labels[symbol]??symbol,quote,group,price:null as number|null,session:null as string|null,sourceUrl:null as string|null,status:"UNAVAILABLE",reason:"No authorised local observation",returns:null as ReturnType<typeof analyzeHistory>["returns"],scan:null as ReturnType<typeof analyzeHistory>["scan"]};
+  if(!(PILOT_ETFS as readonly string[]).includes(symbol)||!Object.hasOwn(supplied,symbol))return blank;
   try{
    const h=parseEtfHistory(supplied[symbol],symbol as PilotEtf,now);
    if(h.status==="CURRENT")histories.push(h);
@@ -17,5 +21,5 @@ export function readModel(input:unknown,now:Date){
    return {...blank,price:h.bars.at(-1)!.close,session:h.asOf,sourceUrl:h.sourceUrl,status:h.status==="CURRENT"?"INDICATIVE":h.status,reason:h.status==="CURRENT"?a.reason:"Incomplete or stale completed sessions",returns:a.returns,scan:a.scan};
   }catch{return {...blank,reason:"Source payload failed validation"};}
  });
- return {version:1,generatedAt:now.toISOString(),expectedSession:expectedHomeEtfSession(now),rows,radar:analyzeEtfDivergences(histories,now).radar,coverage:{available:rows.filter(x=>x.status==="INDICATIVE").length,total:rows.length},researchStatus:"NOT_CONNECTED",portfolioStatus:"NOT_CONNECTED"};
+ return {version:1,generatedAt:now.toISOString(),expectedSession:expectedHomeEtfSession(now),rows,radar:analyzeEtfDivergences(histories,now).radar,coverage:{available:rows.filter(x=>x.status==="INDICATIVE").length,total:PILOT_ETFS.length},quoteCoverage:{available:rows.filter(r=>r.quote&&r.quote.status!=="STALE").length,total:rows.length},researchStatus:"NOT_CONNECTED",portfolioStatus:"NOT_CONNECTED"};
 }

@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readModel} from "../web/read-model.ts";
 const now=new Date("2026-11-28T01:00:00Z");
-test("unconnected terminal is honest and all 25 pilot identities remain visible",()=>{
- const m=readModel({},now);assert.equal(m.rows.length,25);assert.equal(m.coverage.available,0);assert.ok(m.rows.every(r=>r.price===null&&r.scan===null&&r.returns===null));assert.equal(m.radar.leads.length,0);
+test("unconnected terminal is honest and all supported identities remain visible",()=>{
+ const m=readModel({},now);assert.equal(m.rows.length,39);assert.equal(m.coverage.available,0);assert.ok(m.rows.every(r=>r.price===null&&r.scan===null&&r.returns===null));assert.equal(m.radar.leads.length,0);
 });
 test("validated input feeds the same quote, returns and EMA read model",()=>{
  const days=["19","20","23","24","25","27"];

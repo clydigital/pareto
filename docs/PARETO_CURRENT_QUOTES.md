@@ -1,0 +1,7 @@
+# Independent current quotes
+
+Twelve Data official quote endpoint, regular-session US ETF/equity pilot. Uses last_quote_at rather than bar opening timestamp; validates currency, symbol, US MIC, session/date and timestamp. A provider last-session print is not official close. Source basis and entitlement remain unverified; no consolidated/live claim. Quote change uses same-response previous close, not mixed-provider candles. EMA and multi-session returns still use completed validated histories only. US equities added as quote-only rows; no fake EMA.
+
+Local plan: npm run quotes. Live mode is opt-in only: PARETO_QUOTE_MODE=collect, PARETO_TWELVE_DATA_APPROVED=yes, TWELVE_DATA_API_KEY (existing authorized key from secure environment), PARETO_QUOTE_INPUT (absolute private path outside repo), optionally PARETO_QUOTE_SYMBOLS (1–3 symbols, default SPY,QQQ,SMH). Set PARETO_QUOTE_INPUT for npm start to display the source-dated snapshot. No provider requests from page rendering, no schedules, no publication, no credential copying. Prior observations retained on failed requests, age re-evaluated when read. No actual provider data in repository. API access and private-display/retention rights must be confirmed by account owner before activation. Connector access is not a reusable API key.
+
+Reference: https://twelvedata.com/docs/ ; https://support.twelvedata.com/en/articles/9935903-us-equities-market-data . Connector sample verified format with last_quote_at, separate datetime and previous_close. Direct HTTP path fixture-tested only.
