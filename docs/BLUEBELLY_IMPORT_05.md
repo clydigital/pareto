@@ -1,0 +1,11 @@
+# Import 05 — private collection foundation
+
+Read-only audit of the existing database found that its market series are monthly rather than a reusable complete daily ETF tape. Retain existing research, canonical observations, owner quotes and publications in their current owners. Do not turn monthly or owner quote records into daily candles. No private identifiers or data are committed.
+
+New dedicated unexposed schema proposal in storage/private-store.sql: immutable content-addressed daily candle versions, run receipts and distinct read/ingest roles; no anonymous or authenticated grants. No existing tables changed. The SQL is a review candidate, not a deployed migration. A scoped login must be provisioned and checked for inherited privileges before use; never use the database owner or service role in the public GitHub runner. Verify RLS, allowed/denied reads and writes, TLS, backup and actual readback before enabling production. Keep private data out of CI logs/artifacts.
+
+Manual collection job: at most 3 allowlisted ETFs, bounded time/history, explicit provider failure, complete/partial/unavailable receipt, versioned candle content, same-source calculation and immutable run receipt. No live collection unless provider terms and authorized private persistence are established. GitHub manual workflow is deliberately PLAN ONLY; no credentials, schedules, provider calls or database writes. The actual collector/persistence CLI is gated, and requires a scoped TLS database connection, authorization and a separately reviewed runner configuration. Test fixtures are synthetic; real chart parity, provider retention rights, worker credentials and database integration are still release gates.
+
+Next: verify provider acquisition/retention rights and a scoped worker credential. Test the storage proposal in isolation, then one approved manual shadow run and readback. Never switch the existing Bluebelly writers or create duplicate schedules automatically.
+
+CI also exercises the SQL against an isolated disposable PostgreSQL 17 instance: immutable deduplication, corrected candle versions, atomic receipt verification, read-only and denied roles. This is not a production Supabase permission test.
