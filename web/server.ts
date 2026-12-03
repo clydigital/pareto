@@ -15,7 +15,9 @@ createServer(async(req,res)=>{
    let input:unknown={};
    const p=process.env.PARETO_PRIVATE_INPUT;
    if(p){if((await stat(p)).size>50000000)throw Error("Input exceeds bound");input=JSON.parse(await readFile(p,"utf8"));}
-   res.setHeader("Content-Type","application/json");res.end(JSON.stringify(readModel(input,new Date())));return;
+   let quotes:unknown={};const qp=process.env.PARETO_QUOTE_INPUT;
+   if(qp){try{if((await stat(qp)).size>10000000)throw Error();quotes=JSON.parse(await readFile(qp,"utf8"));}catch{/* missing quote file must not block history */}}
+   res.setHeader("Content-Type","application/json");res.end(JSON.stringify(readModel(input,new Date(),quotes)));return;
   }
   const route=routes[req.url??""];if(!route){res.writeHead(404).end();return;}
   res.setHeader("Content-Type",route[1]);res.end(await readFile(new URL(route[0],import.meta.url)));
