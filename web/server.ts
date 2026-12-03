@@ -14,8 +14,8 @@ createServer(async(req,res)=>{
  try{
   if(req.url==="/api/snapshot"){
    let input:unknown={};
-   const p=process.env.PARETO_PRIVATE_INPUT;
-   if(p){if((await stat(p)).size>50000000)throw Error("Input exceeds bound");input=JSON.parse(await readFile(p,"utf8"));}
+   const p=process.env.PARETO_MARKET_VAULT?join(process.env.PARETO_MARKET_VAULT,"etf-history.json"):process.env.PARETO_PRIVATE_INPUT;
+   if(p){try{if((await stat(p)).size>50000000)throw Error("Input exceeds bound");input=JSON.parse(await readFile(p,"utf8"));}catch(e){if(!process.env.PARETO_MARKET_VAULT||(e as NodeJS.ErrnoException).code!=="ENOENT")throw e;}}
    let quotes:unknown={};const qp=process.env.PARETO_QUOTE_INPUT;
    if(qp){try{if((await stat(qp)).size>10000000)throw Error();quotes=JSON.parse(await readFile(qp,"utf8"));}catch{/* missing quote file must not block history */}}
    let biases:unknown={};const bp=process.env.PARETO_RESEARCH_VAULT?join(process.env.PARETO_RESEARCH_VAULT,"latest.json"):process.env.PARETO_BIAS_INPUT;

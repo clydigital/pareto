@@ -6,7 +6,7 @@ import {scheduledUsEquityCloseHourET,usEquitySessionCalendarBasis} from "../core
 export const PILOT_ETFS=["SPY","RSP","QQQ","IWM","SMH","SOXX","GLD","UUP","XLB","XLC","XLE","XLF","XLI","XLK","XLP","XLRE","XLU","XLV","XLY","SHY","IEF","TLT","TIP","HYG","LQD"] as const;
 export type PilotEtf=typeof PILOT_ETFS[number];
 export type DailyBar={time:number;close:number;open?:number;high?:number;low?:number;volume?:number};
-export type History={symbol:PilotEtf;source:"yahoo-secondary";sourceUrl:string;basis:"provider_close_unverified";retrievedAt:string;expectedSession:string;asOf:string;status:"CURRENT"|"STALE"|"GAPPED"|"UNVERIFIED_CALENDAR";missingRecentSessions:string[];bars:DailyBar[]};
+export type History={symbol:PilotEtf;source:"yahoo-secondary"|"twelve-data";sourceUrl:string;basis:"provider_close_unverified";retrievedAt:string;expectedSession:string;asOf:string;status:"CURRENT"|"STALE"|"GAPPED"|"UNVERIFIED_CALENDAR";missingRecentSessions:string[];bars:DailyBar[]};
 const obj=(v:unknown):Record<string,unknown>=>v!==null&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const date=(t:number)=>new Date(t*1000).toISOString().slice(0,10);
 const dayFmt=new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"});

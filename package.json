@@ -11,6 +11,7 @@
     "start": "node --experimental-strip-types web/server.ts",
     "quotes": "node --experimental-strip-types jobs/manual-quotes.ts",
     "research": "node --experimental-strip-types jobs/research-edition.ts",
-    "compass": "node --experimental-strip-types jobs/compass-quotes.ts"
+    "compass": "node --experimental-strip-types jobs/compass-quotes.ts",
+    "history": "node --experimental-strip-types jobs/history-refresh.ts"
   }
 }

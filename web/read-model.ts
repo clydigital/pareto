@@ -1,3 +1,4 @@
+import {parseTwelveHistory} from "../collectors/twelve-data-history.ts";
 import {readCompassQuotes} from "../collectors/compass-quotes.ts";
 import {readBiases} from "../contracts/market-bias.ts";
 import {QUOTE_SYMBOLS,parseTwelveQuote,type CurrentQuote} from "../collectors/twelve-data-quote.ts";
@@ -17,7 +18,8 @@ export function readModel(input:unknown,now:Date,quoteInput:unknown={},biasInput
  const blank={symbol,label:labels[symbol]??symbol,quote,group,price:null as number|null,session:null as string|null,sourceUrl:null as string|null,status:"UNAVAILABLE",reason:"No authorised local observation",returns:null as ReturnType<typeof analyzeHistory>["returns"],scan:null as ReturnType<typeof analyzeHistory>["scan"]};
   if(!(PILOT_ETFS as readonly string[]).includes(symbol)||!Object.hasOwn(supplied,symbol))return blank;
   try{
-   const h=parseEtfHistory(supplied[symbol],symbol as PilotEtf,now);
+   const raw=supplied[symbol];
+   const h=raw&&typeof raw==="object"&&"provider" in raw&&raw.provider==="Twelve Data"?parseTwelveHistory(symbol as PilotEtf,raw,now):parseEtfHistory(raw,symbol as PilotEtf,now);
    if(h.status==="CURRENT")histories.push(h);
    const a=analyzeHistory(h,now);
    return {...blank,price:h.bars.at(-1)!.close,session:h.asOf,sourceUrl:h.sourceUrl,status:h.status==="CURRENT"?"INDICATIVE":h.status,reason:h.status==="CURRENT"?a.reason:"Incomplete or stale completed sessions",returns:a.returns,scan:a.scan};
