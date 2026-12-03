@@ -1,3 +1,4 @@
+import {readFundamentals,readIntelligence} from "../core/fundamentals-intelligence.ts";
 import {powerStack} from "../core/power-stack.ts";
 import {macroConditions} from "../core/macro-conditions.ts";
 import {readCalendar} from "../contracts/economic-calendar.ts";
@@ -13,7 +14,7 @@ import {analyzeHistory} from "../core/history-analytics.ts";
 import {analyzeEtfDivergences} from "../core/history-divergence.ts";
 import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
 const labels:Record<string,string>={SPY:"S&P 500",RSP:"Equal-weight S&P",QQQ:"Nasdaq 100",IWM:"Russell 2000",SMH:"Semiconductors",SOXX:"Semiconductors",GLD:"Gold ETF",UUP:"Dollar ETF",XLB:"Materials",XLC:"Communication",XLE:"Energy",XLF:"Financials",XLI:"Industrials",XLK:"Technology",XLP:"Staples",XLRE:"Real estate",XLU:"Utilities",XLV:"Healthcare",XLY:"Discretionary",SHY:"Short Treasuries",IEF:"Intermediate Treasuries",TLT:"Long Treasuries",TIP:"Inflation-linked bonds",HYG:"High-yield bonds",LQD:"Investment-grade bonds"};
-export function readModel(input:unknown,now:Date,quoteInput:unknown={},biasInput:unknown={},compassInput:unknown={},fourHourInput:unknown={},macroInput:unknown={},calendarInput:unknown={},portfolioInput:unknown={}){
+export function readModel(input:unknown,now:Date,quoteInput:unknown={},biasInput:unknown={},compassInput:unknown={},fourHourInput:unknown={},macroInput:unknown={},calendarInput:unknown={},portfolioInput:unknown={},fundamentalsInput:unknown={},intelligenceInput:unknown={}){
  const supplied=input&&typeof input==="object"&&!Array.isArray(input)?input as Record<string,unknown>:{};
  const histories:History[]=[];
  const fourRaw=fourHourInput&&typeof fourHourInput==="object"&&!Array.isArray(fourHourInput)?fourHourInput as Record<string,unknown>:{};
@@ -36,5 +37,5 @@ export function readModel(input:unknown,now:Date,quoteInput:unknown={},biasInput
  const biases=readBiases(biasInput,now);const current=biases.flatMap(b=>b.horizons).filter(h=>h.status==="CURRENT");
  const compassQuotes=readCompassQuotes(compassInput,now);
  const portfolio=powerStack(portfolioInput,rows,now);
- return {version:1,biases,fourHour,portfolio,macro:macroConditions(macroInput,now),calendar:readCalendar(calendarInput,now),technicalChanges:technicalChanges(rows,fourHour,now),compassQuotes,compassQuoteCoverage:{available:compassQuotes.filter(q=>q.status==="RECENT"||q.status==="LAST_SESSION").length,total:6},generatedAt:now.toISOString(),expectedSession:expectedHomeEtfSession(now),rows,radar:analyzeEtfDivergences(histories,now).radar,coverage:{available:rows.filter(x=>x.status==="INDICATIVE").length,total:PILOT_ETFS.length},quoteCoverage:{available:rows.filter(r=>r.quote&&r.quote.status!=="STALE").length,total:rows.length},researchStatus:current.length===18?"CURRENT":current.length?"PARTIAL":"UNAVAILABLE",researchCoverage:{current:current.length,total:18},portfolioStatus:portfolio.status};
+ return {version:1,biases,fourHour,portfolio,fundamentals:readFundamentals(fundamentalsInput,now),intelligence:readIntelligence(intelligenceInput,now),macro:macroConditions(macroInput,now),calendar:readCalendar(calendarInput,now),technicalChanges:technicalChanges(rows,fourHour,now),compassQuotes,compassQuoteCoverage:{available:compassQuotes.filter(q=>q.status==="RECENT"||q.status==="LAST_SESSION").length,total:6},generatedAt:now.toISOString(),expectedSession:expectedHomeEtfSession(now),rows,radar:analyzeEtfDivergences(histories,now).radar,coverage:{available:rows.filter(x=>x.status==="INDICATIVE").length,total:PILOT_ETFS.length},quoteCoverage:{available:rows.filter(r=>r.quote&&r.quote.status!=="STALE").length,total:rows.length},researchStatus:current.length===18?"CURRENT":current.length?"PARTIAL":"UNAVAILABLE",researchCoverage:{current:current.length,total:18},portfolioStatus:portfolio.status};
 }

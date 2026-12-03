@@ -27,8 +27,9 @@ createServer(async(req,res)=>{
    const privateInput=async(name:string,env:string)=>{const p=process.env.PARETO_MARKET_VAULT?join(process.env.PARETO_MARKET_VAULT,name):process.env[env];if(!p)return {};try{if((await stat(p)).size>2000000)throw Error();return JSON.parse(await readFile(p,"utf8"));}catch{return {};}};
    const macro=await privateInput("macro.json","PARETO_MACRO_INPUT"),calendar=await privateInput("calendar.json","PARETO_CALENDAR_INPUT");
    const portfolio=await privateInput("portfolio.json","PARETO_PORTFOLIO_INPUT");
+   const fundamentals=await privateInput("fundamentals.json","PARETO_FUNDAMENTALS_INPUT"),intelligence=await privateInput("intelligence.json","PARETO_INTELLIGENCE_INPUT");
    const receipt=await privateInput("refresh-receipt.json","PARETO_REFRESH_RECEIPT");
-   res.setHeader("Content-Type","application/json");res.end(JSON.stringify({...readModel(input,new Date(),quotes,biases,compass,fourHour,macro,calendar,portfolio),refreshReceipt:receipt}));return;
+   res.setHeader("Content-Type","application/json");res.end(JSON.stringify({...readModel(input,new Date(),quotes,biases,compass,fourHour,macro,calendar,portfolio,fundamentals,intelligence),refreshReceipt:receipt}));return;
   }
   const route=routes[req.url??""];if(!route){res.writeHead(404).end();return;}
   res.setHeader("Content-Type",route[1]);res.end(await readFile(new URL(route[0],import.meta.url)));
