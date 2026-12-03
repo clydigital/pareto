@@ -8,10 +8,11 @@ const ids:Record<string,string>={SPY:"spx-proxy",QQQ:"ndx",IWM:"russell",GLD:"go
  * legacy radar remains a descriptive research engine, not a trade score. */
 export function analyzeEtfDivergences(histories:readonly History[],now:Date){
  const expected=expectedHomeEtfSession(now),rows:MarketMonitorRow[]=[],excluded:{symbol:string;reason:string}[]=[];
+ const sourceSet=new Set(histories.filter(h=>h.status==="CURRENT"&&h.asOf===expected).map(h=>h.source));
  const counts=new Map<string,number>();for(const h of histories)counts.set(h.symbol,(counts.get(h.symbol)??0)+1);
  for(const h of histories){
-  if(counts.get(h.symbol)!==1||h.status!=="CURRENT"||h.asOf!==expected||h.source!=="yahoo-secondary"||h.basis!=="provider_close_unverified"||!Number.isFinite(Date.parse(h.retrievedAt))||Date.parse(h.retrievedAt)>+now){
-   excluded.push({symbol:h.symbol,reason:"Duplicate, stale or incompatible history"});continue;
+  if(counts.get(h.symbol)!==1||h.status!=="CURRENT"||h.asOf!==expected||sourceSet.size!==1||!["yahoo-secondary","twelve-data"].includes(h.source)||h.basis!=="provider_close_unverified"||!Number.isFinite(Date.parse(h.retrievedAt))||Date.parse(h.retrievedAt)>+now){
+   excluded.push({symbol:h.symbol,reason:"Duplicate, stale or mixed-provider history"});continue;
   }
   // Keep the contiguous official-calendar tail only. No older estimated
   // sessions may qualify a percentile or correlation comparison.
