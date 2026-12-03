@@ -10,3 +10,6 @@ Bluebelly numerical code imported unchanged from clydigital/alchemy-live-market-
 
 ## Plan
 [Implementation plan](docs/PARETO_IMPLEMENTATION_PLAN_V01.md) · [Design handoff](docs/PARETO_PROTOTYPE_V04_HANDOFF.md).
+
+## Local terminal
+Run `npm start` and open `http://127.0.0.1:4173`. See [V0.4 implementation](docs/BLUEBELLY_IMPORT_06.md). No live data connection or hosting required.
