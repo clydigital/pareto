@@ -22,5 +22,6 @@ export function readModel(input:unknown,now:Date,quoteInput:unknown={},biasInput
    return {...blank,price:h.bars.at(-1)!.close,session:h.asOf,sourceUrl:h.sourceUrl,status:h.status==="CURRENT"?"INDICATIVE":h.status,reason:h.status==="CURRENT"?a.reason:"Incomplete or stale completed sessions",returns:a.returns,scan:a.scan};
   }catch{return {...blank,reason:"Source payload failed validation"};}
  });
- return {version:1,biases:readBiases(biasInput,now),generatedAt:now.toISOString(),expectedSession:expectedHomeEtfSession(now),rows,radar:analyzeEtfDivergences(histories,now).radar,coverage:{available:rows.filter(x=>x.status==="INDICATIVE").length,total:PILOT_ETFS.length},quoteCoverage:{available:rows.filter(r=>r.quote&&r.quote.status!=="STALE").length,total:rows.length},researchStatus:"NOT_CONNECTED",portfolioStatus:"NOT_CONNECTED"};
+ const biases=readBiases(biasInput,now);const current=biases.flatMap(b=>b.horizons).filter(h=>h.status==="CURRENT");
+ return {version:1,biases,generatedAt:now.toISOString(),expectedSession:expectedHomeEtfSession(now),rows,radar:analyzeEtfDivergences(histories,now).radar,coverage:{available:rows.filter(x=>x.status==="INDICATIVE").length,total:PILOT_ETFS.length},quoteCoverage:{available:rows.filter(r=>r.quote&&r.quote.status!=="STALE").length,total:rows.length},researchStatus:current.length===18?"CURRENT":current.length?"PARTIAL":"UNAVAILABLE",researchCoverage:{current:current.length,total:18},portfolioStatus:"NOT_CONNECTED"};
 }

@@ -9,6 +9,7 @@
   "scripts": {
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "start": "node --experimental-strip-types web/server.ts",
-    "quotes": "node --experimental-strip-types jobs/manual-quotes.ts"
+    "quotes": "node --experimental-strip-types jobs/manual-quotes.ts",
+    "research": "node --experimental-strip-types jobs/research-edition.ts"
   }
 }
