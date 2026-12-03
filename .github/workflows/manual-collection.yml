@@ -1,0 +1,27 @@
+name: Pareto manual collection plan
+on:
+  workflow_dispatch:
+    inputs:
+      symbols:
+        description: 'Up to 3 approved ETF symbols, comma separated'
+        default: 'SPY,QQQ,SMH'
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: pareto-manual-plan
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test
+      - run: node --experimental-strip-types jobs/manual-collection.ts
+        env:
+          PARETO_SYMBOLS: ${{ inputs.symbols }}
+          PARETO_MODE: plan
