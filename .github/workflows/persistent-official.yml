@@ -1,0 +1,43 @@
+name: Pareto private official research
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Check storage or collect official-source research"
+        type: choice
+        options: [check, collect]
+        default: check
+      approve:
+        description: "Confirm source terms and private retention (collect only)"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: pareto-private-official
+  cancel-in-progress: false
+jobs:
+  official:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test
+      - run: psql --version
+      - name: Private cache operation
+        run: node --experimental-strip-types jobs/persistent-official.ts
+        env:
+          PARETO_PERSIST_MODE: ${{ inputs.mode }}
+          PARETO_OFFICIAL_APPROVED: ${{ inputs.approve && 'yes' || 'no' }}
+          PARETO_DB_HOST: ${{ secrets.PARETO_DB_HOST }}
+          PARETO_DB_USER: ${{ secrets.PARETO_DB_USER }}
+          PARETO_DB_PASSWORD: ${{ secrets.PARETO_DB_PASSWORD }}
+          PARETO_DB_CA_PEM: ${{ secrets.PARETO_DB_CA_PEM }}
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}

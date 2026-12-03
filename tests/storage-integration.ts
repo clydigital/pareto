@@ -35,3 +35,12 @@ sql("delete from pareto_private.candle_versions",worker,false);
 sql("insert into pareto_private.collection_runs select * from pareto_private.collection_runs",reader,false);
 sql("select * from pareto_private.collection_runs",anon,false);
 console.log("Isolated storage integration: dedupe, correction, readback, rollback and permission tests passed");
+
+import {acquire,commitCache,readCache} from "../storage/official-db.ts";
+sql(readFileSync(new URL("../storage/official-cache.sql",import.meta.url),"utf8"));
+sql("grant pareto_research_worker to pareto_test_worker; grant pareto_research_reader to pareto_test_reader;");
+const lease=acquire(worker)!;assert.ok(lease);assert.equal(acquire(worker),null);assert.equal(commitCache(worker,lease,{version:1,entries:{}}),1);assert.equal(readCache(reader).revision,1);assert.throws(()=>commitCache(worker,lease,{version:1,entries:{bad:true}}));assert.equal(acquire(worker),null);
+sql("delete from pareto_research_private.official_cache",worker,false);
+sql("update pareto_research_private.official_cache set revision=5",reader,false);
+sql("select * from pareto_research_private.official_cache",anon,false);
+console.log("Persistent official cache: cooldown, fenced commit, readback, read-only and denied access passed");
