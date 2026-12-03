@@ -40,7 +40,8 @@ export function readBiases(input:unknown,now:Date){
  const items=records.filter(r=>r.market===m.id&&r.horizon===h.legacy).sort((a,b)=>Date.parse(b.asOf)-Date.parse(a.asOf));
  const a=items[0]??null,conflict=a&&items.some(r=>r!==a&&Date.parse(r.asOf)===Date.parse(a.asOf)&&JSON.stringify(r)!==JSON.stringify(a));
  const assessment=conflict?null:a;
- return {...h,status:assessment?(Date.parse(assessment.reviewBy)<=+now?"EXPIRED":"CURRENT"):"UNAVAILABLE",assessment};
+ const omission=Array.isArray(raw.unavailable)?raw.unavailable.find(x=>{const o=obj(x);return o.market===m.id&&o.horizon===h.legacy&&text(o.reason,300);}):null;
+ return {...h,unavailableReason:omission?obj(omission).reason as string:null,status:assessment?(Date.parse(assessment.reviewBy)<=+now?"EXPIRED":"CURRENT"):"UNAVAILABLE",assessment};
  });
  // Headline is short-term only; never average unlike horizons.
  const short=horizons[0];
