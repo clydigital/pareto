@@ -1,3 +1,4 @@
+import {technicalChanges} from "../core/technical-changes.ts";
 import {equityMomentum,emptyMomentum} from "../core/stoch-rsi.ts";
 import {readFourHour,FOUR_H_UNIVERSE} from "../collectors/four-hour.ts";
 import {parseTwelveHistory} from "../collectors/twelve-data-history.ts";
@@ -31,5 +32,5 @@ export function readModel(input:unknown,now:Date,quoteInput:unknown={},biasInput
  });
  const biases=readBiases(biasInput,now);const current=biases.flatMap(b=>b.horizons).filter(h=>h.status==="CURRENT");
  const compassQuotes=readCompassQuotes(compassInput,now);
- return {version:1,biases,fourHour,compassQuotes,compassQuoteCoverage:{available:compassQuotes.filter(q=>q.status==="RECENT"||q.status==="LAST_SESSION").length,total:6},generatedAt:now.toISOString(),expectedSession:expectedHomeEtfSession(now),rows,radar:analyzeEtfDivergences(histories,now).radar,coverage:{available:rows.filter(x=>x.status==="INDICATIVE").length,total:PILOT_ETFS.length},quoteCoverage:{available:rows.filter(r=>r.quote&&r.quote.status!=="STALE").length,total:rows.length},researchStatus:current.length===18?"CURRENT":current.length?"PARTIAL":"UNAVAILABLE",researchCoverage:{current:current.length,total:18},portfolioStatus:"NOT_CONNECTED"};
+ return {version:1,biases,fourHour,technicalChanges:technicalChanges(rows,fourHour,now),compassQuotes,compassQuoteCoverage:{available:compassQuotes.filter(q=>q.status==="RECENT"||q.status==="LAST_SESSION").length,total:6},generatedAt:now.toISOString(),expectedSession:expectedHomeEtfSession(now),rows,radar:analyzeEtfDivergences(histories,now).radar,coverage:{available:rows.filter(x=>x.status==="INDICATIVE").length,total:PILOT_ETFS.length},quoteCoverage:{available:rows.filter(r=>r.quote&&r.quote.status!=="STALE").length,total:rows.length},researchStatus:current.length===18?"CURRENT":current.length?"PARTIAL":"UNAVAILABLE",researchCoverage:{current:current.length,total:18},portfolioStatus:"NOT_CONNECTED"};
 }
