@@ -17,7 +17,9 @@ createServer(async(req,res)=>{
    if(p){if((await stat(p)).size>50000000)throw Error("Input exceeds bound");input=JSON.parse(await readFile(p,"utf8"));}
    let quotes:unknown={};const qp=process.env.PARETO_QUOTE_INPUT;
    if(qp){try{if((await stat(qp)).size>10000000)throw Error();quotes=JSON.parse(await readFile(qp,"utf8"));}catch{/* missing quote file must not block history */}}
-   res.setHeader("Content-Type","application/json");res.end(JSON.stringify(readModel(input,new Date(),quotes)));return;
+   let biases:unknown={};const bp=process.env.PARETO_BIAS_INPUT;
+   if(bp){try{if((await stat(bp)).size>2000000)throw Error();biases=JSON.parse(await readFile(bp,"utf8"));}catch{/* malformed research is unavailable */}}
+   res.setHeader("Content-Type","application/json");res.end(JSON.stringify(readModel(input,new Date(),quotes,biases)));return;
   }
   const route=routes[req.url??""];if(!route){res.writeHead(404).end();return;}
   res.setHeader("Content-Type",route[1]);res.end(await readFile(new URL(route[0],import.meta.url)));
