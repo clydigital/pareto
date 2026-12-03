@@ -1,3 +1,4 @@
+import {pathToFileURL} from "node:url";
 import {resolve,relative,isAbsolute} from "node:path";
 import {lstat,realpath} from "node:fs/promises";
 import {credentialStatus} from "./credentials.ts";
@@ -18,4 +19,4 @@ export async function preflight(env:NodeJS.ProcessEnv=process.env){
  const localReady=nodeReady&&portReady&&checks.every(c=>c.status==="READY");
  return {nodeReady,portReady,privateVaults:checks,credentials,localReady,collectionConfigured:localReady&&credentials.twelveData!=="CONFLICT"&&(credentials.twelveData==="PRESENT"||credentials.fmp==="PRESENT"),sharedQuotaConfirmed:env.PARETO_SHARED_QUOTA_CONFIRMED==="yes",networkVerified:false,networkCalls:0};
 }
-if(process.argv[1]?.endsWith("runtime/preflight.ts")){const r=await preflight();console.log(JSON.stringify(r,null,2));if(!r.localReady)process.exitCode=1;}
+if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){const r=await preflight();console.log(JSON.stringify(r,null,2));if(!r.localReady)process.exitCode=1;}
