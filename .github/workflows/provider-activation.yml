@@ -1,0 +1,58 @@
+name: Pareto provider activation
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Inventory only, or a bounded provider test"
+        type: choice
+        options: [inventory, market-probe, gemini-probe]
+        default: inventory
+        required: true
+      approve_provider_usage:
+        description: "Confirm provider permission and shared quota (required for probes)"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: pareto-provider-activation
+  cancel-in-progress: false
+jobs:
+  activation:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test
+      - name: Presence-only inventory or explicit bounded test
+        run: node --experimental-strip-types runtime/provider-check.ts
+        env:
+          PARETO_PILOT_MODE: ${{ inputs.mode }}
+          PARETO_PILOT_APPROVED: ${{ inputs.approve_provider_usage && 'yes' || 'no' }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          GEMINI_FREE_MODEL: ${{ vars.GEMINI_FREE_MODEL }}
+          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
+          FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
+          MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
+          iSaham_API_KEY: ${{ secrets.iSaham_API_KEY }}
+          ALPHA_VANTAGE_API_KEY: ${{ secrets.ALPHA_VANTAGE_API_KEY }}
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+          EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
+          GEMINI_AM_API_KEY: ${{ secrets.GEMINI_AM_API_KEY }}
+          GEMINI_FREE_API_KEY: ${{ secrets.GEMINI_FREE_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          YOUTUBE_DATA_API_KEY: ${{ secrets.YOUTUBE_DATA_API_KEY }}
+          SUPADATA_API_KEY: ${{ secrets.SUPADATA_API_KEY }}
+          TRANSCRIPT_API_KEY: ${{ secrets.TRANSCRIPT_API_KEY }}
+          JINA_API_KEY: ${{ secrets.JINA_API_KEY }}
+          NOTION_API_KEY: ${{ secrets.NOTION_API_KEY }}
+          TWEX_API: ${{ secrets.TWEX_API }}
+          GetXAPI_KEY: ${{ secrets.GetXAPI_KEY }}
+          TweetAPI_KEY: ${{ secrets.TweetAPI_KEY }}
+          SOCIALDATA_API_KEY: ${{ secrets.SOCIALDATA_API_KEY }}
