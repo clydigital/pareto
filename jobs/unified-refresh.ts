@@ -84,7 +84,7 @@ export async function refresh(dir:string,keys:Partial<Record<Job["provider"],str
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
  if(process.env.PARETO_REFRESH_MODE!=="collect")console.log(JSON.stringify({mode:"plan",network:false,writes:false,lanes:["compass","quote","history","fourhour","macro"],research:"measured evidence export only"}));
  else{
- if(process.env.PARETO_REFRESH_APPROVED!=="yes")throw Error("Explicit provider approval required");
+ if(process.env.PARETO_REFRESH_APPROVED!=="yes"||process.env.PARETO_SHARED_QUOTA_CONFIRMED!=="yes")throw Error("Explicit provider and shared quota approval required");
  const dir=await vaultPath(process.env.PARETO_MARKET_VAULT??"");
  const keys={"Twelve Data":twelveKey(),FMP:process.env.FMP_API_KEY};
  if(!Object.values(keys).some(Boolean))throw Error("Authorized credentials unavailable");
