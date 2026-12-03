@@ -1,0 +1,33 @@
+name: Windows activation smoke
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  windows-activation:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test runtime preflight and reader
+        run: node --experimental-strip-types --test tests/runtime-activation.test.ts tests/web-server.test.ts
+      - name: Test Windows DPAPI activation without provider requests
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ParetoActivationSmoke'
+          $dir = Join-Path $env:LOCALAPPDATA 'Pareto\credentials'
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          ConvertTo-SecureString 'ci-fixture-only' -AsPlainText -Force | Export-Clixml -LiteralPath (Join-Path $dir 'TWELVEDATA_API_KEY.xml')
+          $out = & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File runtime/start-local.ps1 -CheckOnly
+          if ($LASTEXITCODE -ne 0) { throw 'Windows preflight failed' }
+          $r = ($out -join "`n") | ConvertFrom-Json
+          if (!$r.localReady -or !$r.collectionConfigured -or $r.credentials.twelveData -ne 'PRESENT' -or $r.networkCalls -ne 0 -or $r.networkVerified) { throw 'Unexpected preflight status' }
+          if (($out -join "`n").Contains('ci-fixture-only')) { throw 'Credential leaked' }
+          Write-Output 'Windows secure credential and no-network preflight passed.'
+          Remove-Item -LiteralPath $env:LOCALAPPDATA -Recurse -Force
