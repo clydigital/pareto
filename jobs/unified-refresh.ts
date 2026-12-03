@@ -1,3 +1,4 @@
+import {mergeOfficial} from "../core/official-evidence.ts";
 import {pathToFileURL} from "node:url";
 import {twelveKey} from "../runtime/credentials.ts";
 import {portfolioQuotePriority} from "../core/power-stack.ts";
@@ -73,9 +74,9 @@ export async function refresh(dir:string,keys:Partial<Record<Job["provider"],str
  results.push({key:job.key,status:"ACQUIRED"});
  }catch{results.push({key:job.key,status:"UNAVAILABLE"});}
  }
- const end=clock(),model=readModel(input.history,end,input.quotes,{},input.compass,input.fourhour,input.macro,input.calendar);
+ const end=clock(),official=mergeOfficial(input.macro,input.calendar,{},await loadObject(dir,"official-cache.json",2000000),end),model=readModel(input.history,end,input.quotes,{},input.compass,input.fourhour,official.macro,official.calendar);
  // Evidence handoff is explicitly measured, no automatic GPT judgment or fabricated citations.
- const evidence={version:1,generatedAt:end.toISOString(),expectedSession:model.expectedSession,compassQuotes:model.compassQuotes,technicalChanges:model.technicalChanges,macro:model.macro,calendar:model.calendar,radar:model.radar,rows:model.rows.map(r=>({symbol:r.symbol,quote:r.quote,session:r.session,status:r.status,sourceUrl:r.sourceUrl,returns:r.returns,momentum:r.momentum,ema:r.scan?.observations??[]})),limitations:["Source adjustment and chart parity unverified","No external news or creator research included","Qualitative market biases require separate source-verified GPT research"]};
+ const evidence={version:1,generatedAt:end.toISOString(),expectedSession:model.expectedSession,compassQuotes:model.compassQuotes,technicalChanges:model.technicalChanges,macro:model.macro,calendar:model.calendar,positioning:official.positioning,sourceChanges:official.changes,officialFilingLeads:official.intelligence.records,radar:model.radar,rows:model.rows.map(r=>({symbol:r.symbol,quote:r.quote,session:r.session,status:r.status,sourceUrl:r.sourceUrl,returns:r.returns,momentum:r.momentum,ema:r.scan?.observations??[]})),limitations:["Source adjustment and chart parity unverified","No external news or creator research included","Qualitative market biases require separate source-verified GPT research"]};
  await atomic(dir,"research-evidence.json",evidence);
  const receipt={version:1,startedAt:start.toISOString(),finishedAt:end.toISOString(),status:results.every(r=>r.status==="ACQUIRED")?"COMPLETE":"PARTIAL",due:plan.length,results,coverage:{history:model.coverage,quotes:model.quoteCoverage,compass:model.compassQuoteCoverage,technical:model.technicalChanges.coverage,macro:model.macro.coverage},research:"EVIDENCE_READY_NOT_ASSESSED"};
  await atomic(dir,"refresh-receipt.json",receipt);return receipt;

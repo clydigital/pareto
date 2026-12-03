@@ -1,0 +1,95 @@
+import {createHash} from "node:crypto";
+const obj=(x:unknown):Record<string,any>=>x&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,any>:{};
+const day=(x:unknown):x is string=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x+"T00:00:00Z").toISOString().slice(0,10)===x;
+const finite=(x:unknown)=>typeof x==="number"?x:typeof x==="string"&&x.trim()?Number(x):NaN;
+const hash=(x:unknown)=>createHash("sha256").update(JSON.stringify(x)).digest("hex");
+export const FRED_SERIES=[
+ ["DFII10","US10Y_REAL","percent","lin",1,6],["T10YIE","US10Y_BREAKEVEN","percent","lin",1,6],
+ ["BAMLH0A0HYM2","US_HY_OAS","percent","lin",1,12],["BAMLH0A3HYC","US_CCC_OAS","percent","lin",1,12],
+ ["WALCL","FED_ASSETS","usd_billions","lin",.001,24],["WTREGEN","US_TGA","usd_billions","lin",.001,24],
+ ["WRESBAL","US_RESERVES","usd_billions","lin",.001,24],["RRPONTSYD","US_RRP","usd_billions","lin",1,6],
+ ["CPIAUCSL","US_CPI_YOY","percent","pc1",1,24],["CPILFESL","US_CORE_CPI_YOY","percent","pc1",1,24],
+ ["PCEPI","US_PCE_YOY","percent","pc1",1,24],["PCEPILFE","US_CORE_PCE_YOY","percent","pc1",1,24],
+ ["PAYEMS","US_PAYROLLS","thousands","chg",1,24],["UNRATE","US_UNEMPLOYMENT","percent","lin",1,24],["DFEDTARU","FED_UPPER","percent","lin",1,12]
+] as const;
+type FredSpec=typeof FRED_SERIES[number];
+export type Observation={id:string;value:number;date:string;publishedAt:string;source:string;url:string;unit:string;timeBasis:"OBSERVED_BY_NOT_RELEASE_TIME"};
+export async function boundedText(url:URL,transport:typeof fetch,headers:Record<string,string>={},max=2_000_000){
+ try{const r=await transport(url,{headers,redirect:"error",signal:AbortSignal.timeout(12000)});if(!r.ok){await r.body?.cancel().catch(()=>{});throw Error("Source unavailable");}const reader=r.body?.getReader();if(!reader)throw Error("Missing body");let bytes=0,body="";const decoder=new TextDecoder();try{while(true){const c=await reader.read();if(c.done)break;bytes+=c.value.byteLength;if(bytes>max)throw Error("Body too large");body+=decoder.decode(c.value,{stream:true});}return body+decoder.decode();}finally{await reader.cancel().catch(()=>{});}}catch{throw Error("Official source unavailable");}
+}
+export function parseFred(spec:FredSpec,payload:unknown,now:Date):Observation[]{
+ const [series,id,unit,units,scale]=spec,p=obj(payload);
+ if(p.units!==units||!Array.isArray(p.observations)||p.observations.length>500||p.error_code)throw Error("Invalid FRED envelope");
+ const out:Observation[]=[],seen=new Set<string>();
+ for(const raw of p.observations){const r=obj(raw);if(!day(r.date)||Date.parse(r.date)>+now||seen.has(r.date))throw Error("Invalid FRED date");seen.add(r.date);if(r.value===".")continue;const v=finite(r.value)*scale;if(!Number.isFinite(v)||Math.abs(v)>1e12)throw Error("Invalid FRED value");
+ // FRED current-vintage responses are not release timestamps or point-in-time backtest data.
+ out.push({id,value:v,date:r.date,publishedAt:now.toISOString(),source:"FRED "+series+" (observed by)",url:"https://fred.stlouisfed.org/series/"+series,unit,timeBasis:"OBSERVED_BY_NOT_RELEASE_TIME"});}
+ if(!out.length)throw Error("No FRED observations");return out.sort((a,b)=>a.date.localeCompare(b.date));
+}
+export async function fetchFred(spec:FredSpec,key:string,transport:typeof fetch,now:Date){
+ if(!key.trim())throw Error("FRED credential missing");
+ const u=new URL("https://api.stlouisfed.org/fred/series/observations");for(const [k,v] of Object.entries({series_id:spec[0],api_key:key,file_type:"json",units:spec[3],sort_order:"desc",limit:"100"}))u.searchParams.set(k,v);
+ const p=JSON.parse(await boundedText(u,transport,{accept:"application/json"},400000));return parseFred(spec,p,now);
+}
+export const TREASURY_URL="https://home.treasury.gov/treasury-daily-interest-rate-xml-feed";
+export function parseTreasury(xml:string,now:Date){
+ if(/<!DOCTYPE|<!ENTITY/i.test(xml))throw Error("Unsupported XML");
+ const rows=[];const seen=new Set<string>();const val=(x:string,k:string)=>x.match(new RegExp("<d:"+k+"(?:\\s[^>]*)?>([^<]+)</d:"+k+">","i"))?.[1];
+ for(const x of xml.matchAll(/<m:properties(?:\s[^>]*)?>([\s\S]*?)<\/m:properties>/g)){const d=val(x[1],"NEW_DATE")?.slice(0,10),year2=finite(val(x[1],"BC_2YEAR")),year10=finite(val(x[1],"BC_10YEAR")),year30=finite(val(x[1],"BC_30YEAR"));if(!day(d)||Date.parse(d)>+now||seen.has(d))throw Error("Invalid Treasury date");seen.add(d);if([year2,year10,year30].every(v=>Number.isFinite(v)&&v>=-5&&v<=30))rows.push({date:d,year2,year10,year30});}
+ if(!rows.length)throw Error("Treasury XML unavailable");return {provider:"US Treasury",retrievedAt:now.toISOString(),payload:rows.sort((a,b)=>a.date.localeCompare(b.date))};
+}
+export async function fetchTreasury(transport:typeof fetch,now:Date){
+ const u=new URL("https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml");u.searchParams.set("data","daily_treasury_yield_curve");u.searchParams.set("field_tdr_date_value",String(now.getUTCFullYear()));
+ return parseTreasury(await boundedText(u,transport,{accept:"application/xml"},4000000),now);
+}
+export const BLS_URL="https://www.bls.gov/schedule/news_release/bls.ics";
+const eastern=new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
+function icsTime(raw:string,tz:string){
+ const m=raw.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z?)$/);if(!m)return null;
+ const iso=m[1]+"-"+m[2]+"-"+m[3]+"T"+m[4]+":"+m[5]+":"+m[6],n=Date.parse(iso+"Z");
+ if(!Number.isFinite(n))return null;if(m[7])return new Date(n).toISOString();
+ if(!["America/New_York","US/Eastern"].includes(tz))return null;
+ for(const h of [4,5]){const d=new Date(n+h*3600000),p=Object.fromEntries(eastern.formatToParts(d).map(p=>[p.type,p.value]));if(p.year+"-"+p.month+"-"+p.day+"T"+p.hour+":"+p.minute+":"+p.second===iso)return d.toISOString();}
+ return null;
+}
+export function parseBlsCalendar(body:string,now:Date){
+ if(!body.includes("BEGIN:VCALENDAR"))throw Error("Invalid BLS feed");
+ const events=[],seen=new Set<string>();
+ for(const event of body.replace(/\r?\n[ \t]/g,"").matchAll(/BEGIN:VEVENT\r?\n([\s\S]*?)END:VEVENT/g)){
+ const lines=event[1].split(/\r?\n/),title=lines.find(x=>x.startsWith("SUMMARY:"))?.slice(8).replace(/\\,/g,",").replace(/\\;/g,";").slice(0,160),uid=lines.find(x=>x.startsWith("UID:"))?.slice(4);
+ const start=lines.find(x=>/^DTSTART[;:]/.test(x));if(!title||!uid||!start||lines.some(x=>/^STATUS:CANCELLED|^RRULE:|^RECURRENCE-ID/.test(x)))continue;
+ const i=start.indexOf(":"),tz=start.slice(0,i).match(/TZID=([^;:]+)/)?.[1]??"",at=icsTime(start.slice(i+1),tz);
+ if(!at||Date.parse(at)<+now-7*86400000||Date.parse(at)>+now+45*86400000)continue;
+ const id="bls-"+hash(uid).slice(0,24);if(seen.has(id))throw Error("Duplicate BLS UID");seen.add(id);
+ const high=/consumer price index|employment situation|producer price index|job openings|employment cost index/i.test(title);
+ events.push({id,title,period:"See official release",region:"US",importance:high?"HIGH":"MEDIUM",unit:"decision",scheduledAt:at,scheduleCheckedAt:now.toISOString(),scheduleUrl:BLS_URL,forecasts:[],releases:[]});
+ }
+ if(!events.length)throw Error("No supported dated BLS events");return events.slice(0,250);
+}
+export const SEC_ISSUERS={TSLA:"0001318605",NVDA:"0001045810",MSFT:"0000789019"} as const;
+export function parseSecFilings(symbol:keyof typeof SEC_ISSUERS,raw:unknown,now:Date){
+ const r=obj(raw),cik=SEC_ISSUERS[symbol],f=obj(obj(r.filings).recent);
+ if(String(r.cik).padStart(10,"0")!==cik||!Array.isArray(r.tickers)||!r.tickers.includes(symbol)||!Array.isArray(f.accessionNumber))throw Error("SEC identity mismatch");
+ return f.accessionNumber.slice(0,100).flatMap((a:unknown,i:number)=>{
+ const form=f.form?.[i],at=f.acceptanceDateTime?.[i],doc=f.primaryDocument?.[i],date=f.filingDate?.[i];
+ if(typeof a!=="string"||!/^\d{10}-\d{2}-\d{6}$/.test(a)||!["8-K","10-Q","10-K","8-K/A","10-Q/A","10-K/A"].includes(form)||typeof doc!=="string"||!(/^[A-Za-z0-9_.-]+$/.test(doc))||doc===".."||!day(date)||typeof at!=="string"||!/(Z|[+-]\d\d:\d\d)$/.test(at)||!Number.isFinite(Date.parse(at))||Date.parse(at)>+now||Date.parse(at)<+now-30*86400000)return [];
+ return [{id:"sec-"+a,title:symbol+" · "+form+" filing",kind:"MATERIAL_EVENT",publisher:"SEC EDGAR",url:"https://www.sec.gov/Archives/edgar/data/"+Number(cik)+"/"+a.replaceAll("-","")+"/"+doc,publishedAt:at,retrievedAt:now.toISOString(),summary:"New "+form+" filing located; contents not yet analysed.",whyItMatters:"Primary-source filing for company research.",countercase:"Filing existence alone does not establish materiality or direction.",nextCheck:"Read the filing and compare against prior disclosures.",instruments:["US:"+symbol],themes:[],claims:[]}];
+ });
+}
+export const CFTC_URL="https://publicreporting.cftc.gov/resource/6dca-aqww.json";
+export function parseCot(raw:unknown,now:Date){
+ if(!Array.isArray(raw)||raw.length>1000)throw Error("Invalid CFTC envelope");
+ const out=[],seen=new Set<string>();for(const x of raw){const r=obj(x),date=String(r.report_date_as_yyyy_mm_dd??"").slice(0,10),code=r.cftc_contract_market_code,long=finite(r.noncomm_positions_long_all),short=finite(r.noncomm_positions_short_all),oi=finite(r.open_interest_all);
+ if(!day(date)||Date.parse(date)>+now||typeof code!=="string"||!["088691","067651"].includes(code)||![long,short,oi].every(v=>Number.isSafeInteger(v)&&v>=0)||oi<=0||long>oi||short>oi)continue;
+ const id=code+"|"+date;if(seen.has(id))throw Error("Duplicate CFTC report");seen.add(id);out.push({code,market:code==="088691"?"Gold futures":"WTI crude futures",date,long,short,openInterest:oi,net:long-short,netPctOI:100*(long-short)/oi,observedAt:now.toISOString()});}
+ return out.sort((a,b)=>a.date.localeCompare(b.date));
+}
+export function cotSummary(rows:ReturnType<typeof parseCot>){
+ return ["088691","067651"].flatMap(code=>{const r=rows.filter(x=>x.code===code).sort((a,b)=>a.date.localeCompare(b.date)),last=r.at(-1),prior=r.at(-2);if(!last)return [];const hist=r.slice(-52);return [{...last,weeklyNetChange:prior&&Date.parse(last.date)-Date.parse(prior.date)===7*86400000?last.net-prior.net:null,percentile:hist.length>=26?100*hist.filter(x=>x.netPctOI<=last.netPctOI).length/hist.length:null,sampleCount:hist.length}];});
+}
+export type CacheEntry={checkedAt:string;hash:string;value:unknown;changedAt:string};
+export function cacheEntry(value:unknown,now:Date,prior?:CacheEntry):CacheEntry{
+ // Ignore observation/capture times for change detection, not the actual data dates.
+ const stable=JSON.stringify(value,(k,v)=>["retrievedAt","publishedAt","observedAt","scheduleCheckedAt"].includes(k)&&typeof v==="string"&&k!=="publishedAt"?undefined:k==="publishedAt"&&typeof v==="string"&&Array.isArray(value)&&value.every(x=>obj(x).timeBasis==="OBSERVED_BY_NOT_RELEASE_TIME")?undefined:v);
+ const h=hash(stable);return {checkedAt:now.toISOString(),hash:h,value,changedAt:prior?.hash===h?prior.changedAt:now.toISOString()};
+}

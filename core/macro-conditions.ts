@@ -10,14 +10,14 @@ const rates=[["US02Y","US 2Y nominal","year2"],["US10Y","US 10Y nominal","year10
 type RateRow={date:string;year2:number;year10:number;year30:number};
 export function parseNominal(raw:unknown,now:Date){
  const r=obj(raw),at=stamp(r.retrievedAt);
- if(r.provider!=="FMP"||!Number.isFinite(at)||at>+now||!Array.isArray(r.payload)||r.payload.length>1000)return null;
+ if(!["FMP","US Treasury"].includes(String(r.provider))||!Number.isFinite(at)||at>+now||!Array.isArray(r.payload)||r.payload.length>1000)return null;
  const seen=new Set<string>(),rows:RateRow[]=[];
  for(const x of r.payload){const a=obj(x);if(!day(a.date)||Date.parse(a.date)>at||seen.has(a.date)||![a.year2,a.year10,a.year30].every(v=>num(v)&&v>=-5&&v<=30))return null;seen.add(a.date);rows.push({date:a.date,year2:a.year2 as number,year10:a.year10 as number,year30:a.year30 as number});}
- return {rows:rows.sort((a,b)=>a.date.localeCompare(b.date)),retrievedAt:r.retrievedAt as string};
+ return {provider:r.provider as string,rows:rows.sort((a,b)=>a.date.localeCompare(b.date)),retrievedAt:r.retrievedAt as string};
 }
 const specs=[
  ["US10Y_REAL","US 10Y real yield","percent","daily"],["JP02Y","Japan 2Y government yield","percent","daily"],["DE02Y","Germany 2Y government yield","percent","daily"],
- ["US_CPI_YOY","US CPI YoY","percent","monthly"],["US_CORE_CPI_YOY","US core CPI YoY","percent","monthly"],["US_PCE_YOY","US PCE YoY","percent","monthly"],["US_CORE_PCE_YOY","US core PCE YoY","percent","monthly"],["US_PAYROLLS","US nonfarm payroll change","thousands","monthly"],["US_UNEMPLOYMENT","US unemployment","percent","monthly"],["US_ISM_MFG","US ISM manufacturing PMI","index","monthly"],["US_ISM_SERVICES","US ISM services PMI","index","monthly"],["EU_HICP_YOY","Euro area HICP YoY","percent","monthly"],["JP_CPI_YOY","Japan CPI YoY","percent","monthly"],["FED_UPPER","Fed target upper bound","percent","policy"],["ECB_DEPOSIT","ECB deposit rate","percent","policy"],["BOJ_POLICY","BOJ policy rate","percent","policy"],["US_HY_OAS","US high-yield OAS","percent","daily"]
+ ["US_CPI_YOY","US CPI YoY","percent","monthly"],["US_CORE_CPI_YOY","US core CPI YoY","percent","monthly"],["US_PCE_YOY","US PCE YoY","percent","monthly"],["US_CORE_PCE_YOY","US core PCE YoY","percent","monthly"],["US_PAYROLLS","US nonfarm payroll change","thousands","monthly"],["US_UNEMPLOYMENT","US unemployment","percent","monthly"],["US_ISM_MFG","US ISM manufacturing PMI","index","monthly"],["US_ISM_SERVICES","US ISM services PMI","index","monthly"],["EU_HICP_YOY","Euro area HICP YoY","percent","monthly"],["JP_CPI_YOY","Japan CPI YoY","percent","monthly"],["FED_UPPER","Fed target upper bound","percent","policy"],["ECB_DEPOSIT","ECB deposit rate","percent","policy"],["BOJ_POLICY","BOJ policy rate","percent","policy"],["US_HY_OAS","US high-yield OAS","percent","daily"],["US_CCC_OAS","US CCC & lower OAS","percent","daily"],["US10Y_BREAKEVEN","US 10Y breakeven inflation","percent","daily"],["FED_ASSETS","Fed total assets","usd_billions","weekly"],["US_TGA","Treasury General Account · weekly average","usd_billions","weekly"],["US_RESERVES","Reserve balances · weekly average","usd_billions","weekly"],["US_RRP","Overnight reverse repo","usd_billions","daily"]
 ] as const;
 type Datum={id:string;value:number;date:string;publishedAt:string;source:string;url:string;unit:string};
 function parseExtra(raw:unknown,now:Date):Datum[]{
@@ -32,12 +32,12 @@ const rounded=(n:number)=>Math.round(n*10000)/10000;
 type Metric={id:string;label:string;value:number|null;unit:string;date:string|null;status:string;source:string;url:string|null;change1:number|null;change3:number|null;change5:number|null;changeUnit:string};
 function metric(id:string,label:string,rows:{date:string;value:number;source:string;url:string}[],now:Date,freq:string):Metric{
  const sorted=[...rows].sort((a,b)=>a.date.localeCompare(b.date)),last=sorted.at(-1),expected=expectedHomeEtfSession(now);
- const status=!last?"UNAVAILABLE":freq==="daily"?(expected&&last.date>=expected?"LATEST_AVAILABLE":"STALE_OR_LAGGED"):freq==="monthly"?(+now-Date.parse(last.date)<=62*86400000?"LATEST_RELEASE":"STALE_OR_LAGGED"):"LATEST_REPORTED_POLICY";
+ const status=!last?"UNAVAILABLE":freq==="daily"?(expected&&last.date>=expected?"LATEST_AVAILABLE":"STALE_OR_LAGGED"):freq==="weekly"?(+now-Date.parse(last.date)<=14*86400000?"LATEST_RELEASE":"STALE_OR_LAGGED"):freq==="monthly"?(+now-Date.parse(last.date)<=62*86400000?"LATEST_RELEASE":"STALE_OR_LAGGED"):"LATEST_REPORTED_POLICY";
  const delta=(n:number)=>{
  if(!last||status==="STALE_OR_LAGGED"||freq!=="daily")return null;
  // Only calculate N-session changes when every intervening session is verified.
  // Foreign government yield series use different calendars: no guessed changes.
- if(["JP02Y","DE02Y","US_JP_2Y","US_DE_2Y"].includes(id))return null;
+ if(["US_RRP","JP02Y","DE02Y","US_JP_2Y","US_DE_2Y"].includes(id))return null;
  const recent:string[]=[];
  for(let t=Date.parse(last.date);recent.length<=n;t-=86400000){const d=new Date(t).toISOString().slice(0,10);if(usEquitySessionCalendarBasis(d)!=="OFFICIAL_NYSE_2026_2028")return null;if(scheduledUsEquityCloseHourET(d)!==null)recent.push(d);}
  const actual=sorted.slice(-n-1);if(actual.length!==n+1||actual.some((r,i)=>r.date!==recent[n-i]))return null;
@@ -47,8 +47,8 @@ function metric(id:string,label:string,rows:{date:string;value:number;source:str
 }
 export function macroConditions(raw:unknown,now:Date){
  const input=obj(raw),nominal=parseNominal(input.nominal,now),extra=parseExtra(input.observations,now);
- const url="https://financialmodelingprep.com/developer/docs/stable/treasury-rates";
- const source="FMP Treasury rates";
+ const url=nominal?.provider==="US Treasury"?"https://home.treasury.gov/treasury-daily-interest-rate-xml-feed":"https://financialmodelingprep.com/developer/docs/stable/treasury-rates";
+ const source=nominal?.provider==="US Treasury"?"US Treasury":"FMP Treasury rates";
  const rows=nominal?.rows??[];
  const series=new Map<string,{date:string;value:number;source:string;url:string}[]>();
  for(const [id,,key] of rates)series.set(id,rows.map(r=>({date:r.date,value:r[key],source,url})));
@@ -60,6 +60,6 @@ export function macroConditions(raw:unknown,now:Date){
  }
  const derived=[["US_10_2","US 10Y − 2Y","US10Y","US02Y"],["US_30_2","US 30Y − 2Y","US30Y","US02Y"],["US10Y_BREAKEVEN_PROXY","US 10Y nominal − real (proxy)","US10Y","US10Y_REAL"],["US_JP_2Y","US − Japan 2Y","US02Y","JP02Y"],["US_DE_2Y","US − Germany 2Y","US02Y","DE02Y"]] as const;
  for(const [id,,a,b] of derived){const right=new Map((series.get(b)??[]).map(r=>[r.date,r]));series.set(id,(series.get(a)??[]).flatMap(x=>{const y=right.get(x.date);return y?[{date:x.date,value:rounded(x.value-y.value),source:x.source+" / "+y.source,url:x.url}]:[];}));}
- const metrics=[...rates.map(([id,l])=>metric(id,l,series.get(id)??[],now,"daily")),...derived.map(([id,l])=>metric(id,l,series.get(id)??[],now,"daily")),...specs.map(([id,l,unit,freq])=>({...metric(id,l,series.get(id)??[],now,freq),unit}))];
- return {metrics,coverage:{available:metrics.filter(m=>m.value!==null&&m.status!=="STALE_OR_LAGGED").length,total:metrics.length},note:"Daily published observations, not live bond quotes. Spreads require matching dates. Nominal-minus-real is an inflation-compensation proxy, not pure inflation expectations."};
+ const metrics=[...rates.map(([id,l])=>metric(id,l,series.get(id)??[],now,"daily")),...derived.map(([id,l])=>metric(id,l,series.get(id)??[],now,"daily")),...specs.map(([id,l,unit,freq])=>({...metric(id,l,series.get(id)??[],now,freq),unit,changeUnit:unit==="usd_billions"?"USD bn":"bps"}))];
+ return {metrics,coverage:{available:metrics.filter(m=>m.value!==null&&m.status!=="STALE_OR_LAGGED").length,total:metrics.length},note:"Published observations, not live bond quotes. FRED current-vintage observations are known by retrieval time, not exact original release timestamps or backtest vintages. Spreads require matching dates. Nominal-minus-real is an inflation-compensation proxy, not pure inflation expectations."};
 }
