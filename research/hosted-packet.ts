@@ -1,0 +1,12 @@
+import {readIntelligence} from "../core/fundamentals-intelligence.ts";
+import {preparePacket} from "./prepare-packet.ts";
+import {packetHash,packetAudit} from "./brain-contract.ts";
+import type {readModel} from "../web/read-model.ts";
+export function prepareHostedPacket(snapshot:ReturnType<typeof readModel>,context:unknown,now:Date){
+ const c=context&&typeof context==="object"&&!Array.isArray(context)?context as Record<string,unknown>:{};
+ const raw=Array.isArray(c.creators)?c.creators.slice(0,150):[];
+ const imported=readIntelligence({version:1,records:raw},now);
+ const records=[...snapshot.intelligence.records,...imported.records].sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt));
+ const p=preparePacket({...snapshot,intelligence:{...snapshot.intelligence,records}}, "DOSSIER",now,c.versions);
+ return {packet:p,hash:packetHash(p),audit:packetAudit(p)};
+}
