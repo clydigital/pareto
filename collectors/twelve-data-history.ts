@@ -1,17 +1,25 @@
-import {PILOT_ETFS,type PilotEtf,type History,type DailyBar} from "./us-etf-history.ts";
+import {PILOT_ETFS,HISTORY_SYMBOLS,type HistorySymbol,type History,type DailyBar} from "./us-etf-history.ts";
 import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
 import {scheduledUsEquityCloseHourET,usEquitySessionCalendarBasis} from "../core/bluebelly-us-equity-trading-calendar.ts";
 const obj=(x:unknown):Record<string,unknown>=>x&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,unknown>:{};
 const num=(x:unknown)=>typeof x==="number"?x:typeof x==="string"&&x.trim()?Number(x):NaN;
 const day=(x:unknown):x is string=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x+"T00:00:00Z").toISOString().slice(0,10)===x;
+export function historyAssetType(symbol:HistorySymbol){
+ return (PILOT_ETFS as readonly string[]).includes(symbol)||symbol==="NUKZ"?"ETF":"Common Stock";
+}
 const mics=new Set(["ARCX","XNYS","XNAS","XNGS","XNMS","XNCM","XASE","BATS","CBOE","IEXG"]);
-export function parseTwelveHistory(symbol:PilotEtf,raw:unknown,now:Date):History{
- if(!(PILOT_ETFS as readonly string[]).includes(symbol)||!Number.isFinite(+now))throw Error("Invalid history identity");
+export function parseTwelveHistory(symbol:HistorySymbol,raw:unknown,now:Date):History{
+ if(!(HISTORY_SYMBOLS as readonly string[]).includes(symbol)||!Number.isFinite(+now))throw Error("Invalid history identity");
  const r=obj(raw),p=obj(r.payload),m=obj(p.meta),retrieved=typeof r.retrievedAt==="string"?Date.parse(r.retrievedAt):NaN,expected=expectedHomeEtfSession(now);
- if(r.provider!=="Twelve Data"||!Number.isFinite(retrieved)||retrieved>+now||!expected||p.status!=="ok"||m.symbol!==symbol||m.interval!=="1day"||m.currency!=="USD"||m.type!=="ETF"||m.exchange_timezone!=="America/New_York"||!mics.has(String(m.mic_code))||!Array.isArray(p.values)||p.values.length>5000)throw Error("History metadata unavailable or mismatched");
+ if(r.provider!=="Twelve Data"||!Number.isFinite(retrieved)||retrieved>+now||!expected||p.status!=="ok"||m.symbol!==symbol||m.interval!=="1day"||m.currency!=="USD"||m.type!==historyAssetType(symbol)||m.exchange_timezone!=="America/New_York"||!mics.has(String(m.mic_code)) )throw Error("History metadata unavailable or mismatched");
+ const packed=p.format==="PACKED_OHLC_V1";
+ if(p.format!==undefined&&!packed)throw Error("Unknown history encoding");
+ const rows=packed?p.packedValues:p.values;
+ if(!Array.isArray(rows)||rows.length>5000||packed&&p.values!==undefined||!packed&&p.packedValues!==undefined)throw Error("Invalid history encoding");
  const byDay=new Map<string,DailyBar>();
- for(const row of p.values){
- const v=obj(row),d=v.datetime;
+ for(const row of rows){
+ if(packed&&(!Array.isArray(row)||row.length<5||row.length>6||row.slice(1).some(v=>typeof v!=="number"||!Number.isFinite(v))))throw Error("Invalid packed candle");
+ const v=packed?{datetime:row[0],open:row[1],high:row[2],low:row[3],close:row[4],volume:row[5]}:obj(row),d=v.datetime;
  if(!day(d)||Date.parse(d+"T00:00:00Z")>+now)throw Error("Invalid date");
  if(d>expected)continue;
  if(scheduledUsEquityCloseHourET(d)===null||byDay.has(d))throw Error("Unexpected or duplicate session");
@@ -27,8 +35,8 @@ export function parseTwelveHistory(symbol:PilotEtf,raw:unknown,now:Date):History
  const missingRecentSessions=recent.filter(d=>!byDay.has(d));
  return {symbol,source:"twelve-data",sourceUrl:"https://twelvedata.com/docs#time-series",basis:"provider_close_unverified",retrievedAt:new Date(retrieved).toISOString(),expectedSession:expected,asOf,status:!calendar?"UNVERIFIED_CALENDAR":asOf!==expected?"STALE":missingRecentSessions.length?"GAPPED":"CURRENT",missingRecentSessions,bars};
 }
-export async function fetchTwelveHistory(symbol:PilotEtf,key:string,transport:typeof fetch,outputsize=1500,clock=()=>new Date()){
- if(!(PILOT_ETFS as readonly string[]).includes(symbol)||!key.trim()||!Number.isInteger(outputsize)||outputsize<30||outputsize>5000)throw Error("Invalid history request");
+export async function fetchTwelveHistory(symbol:HistorySymbol,key:string,transport:typeof fetch,outputsize=1500,clock=()=>new Date()){
+ if(!(HISTORY_SYMBOLS as readonly string[]).includes(symbol)||!key.trim()||!Number.isInteger(outputsize)||outputsize<30||outputsize>5000)throw Error("Invalid history request");
  const url=new URL("https://api.twelvedata.com/time_series");url.searchParams.set("symbol",symbol);url.searchParams.set("country","US");url.searchParams.set("interval","1day");url.searchParams.set("outputsize",String(outputsize));url.searchParams.set("prepost","false");
  let res:Response;try{res=await transport(url,{headers:{Authorization:"apikey "+key,accept:"application/json"},signal:AbortSignal.timeout(12000),redirect:"error"});}catch{throw Error("History transport unavailable");}
  if(!res.ok)throw Error("History provider unavailable");
@@ -38,4 +46,12 @@ export async function fetchTwelveHistory(symbol:PilotEtf,key:string,transport:ty
  finally{await reader.cancel().catch(()=>{});}
  let payload:unknown;try{payload=JSON.parse(body);}catch{throw Error("Invalid history response");}
  const now=clock(),record={provider:"Twelve Data",retrievedAt:now.toISOString(),payload};parseTwelveHistory(symbol,record,now);return record;
+}
+
+/** Canonical private-cache encoding. Preserve capture time, validated identity,
+ * connector provenance and the numeric OHLC used by the existing analytics.
+ * No compression of prices, no new observations, no expansion of public access. */
+export function packTwelveHistory(symbol:HistorySymbol,raw:unknown,now:Date){
+ const h=parseTwelveHistory(symbol,raw,now),r=obj(raw),m=obj(obj(r.payload).meta);
+ return {provider:"Twelve Data",...(r.provenance==="CONNECTOR_CSV_PLUS_EXACT_REFERENCE"?{provenance:r.provenance}:{}),retrievedAt:h.retrievedAt,payload:{status:"ok",meta:{symbol,interval:"1day",currency:"USD",type:m.type,exchange_timezone:m.exchange_timezone,mic_code:m.mic_code},format:"PACKED_OHLC_V1",packedValues:h.bars.slice(-1000).map(b=>[new Date(b.time*1000).toISOString().slice(0,10),b.open!,b.high!,b.low!,b.close,...(b.volume===undefined?[]:[b.volume])])}};
 }
