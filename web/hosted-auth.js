@@ -1,4 +1,5 @@
 import {mergeCreatorFeed} from "./shared-creator-feed.js";
+import {readReportIndex} from "./research-report-index.js";
 import {CALLBACK,STORAGE_KEY,createFlow,consumeCallback} from "./hosted-pkce.js";
 import {PROJECT,PUBLIC_KEY} from "./hosted-config.js";
 const $=id=>document.getElementById(id);
@@ -17,6 +18,12 @@ async function ownerRow(t){
  const rows=await request("/rest/v1/pareto_dashboard_snapshot?select=revision,snapshot,committed_at&singleton=eq.true",{headers:headers(t)});
  if(!Array.isArray(rows)||rows.length!==1||!Number.isSafeInteger(rows[0].revision))throw Error("No authorized owner snapshot");
  return rows[0];
+}
+async function ownerResearchIndex(t){
+ try{
+  const rows=await request("/rest/v1/pareto_research_report_index?select=lane,marker,report_day,status,title,report_url,summary,limitations&order=report_day.desc,created_at.desc&limit=25",{headers:headers(t)});
+  return {status:"CONNECTED",reports:readReportIndex(rows)};
+ }catch{return {status:"UNAVAILABLE",reports:[]};}
 }
 const changed=()=>window.dispatchEvent(new Event("pareto-auth-change"));
 function clearSession(message="Signed out"){
@@ -68,16 +75,18 @@ window.paretoReadSnapshot=async()=>{
  if(epoch!==sessionEpoch)throw Error("Session changed");
  if(row.snapshot!==null){
  const s=row.snapshot;if(s.version!==1||!["OFFICIAL_ONLY","MARKET_AND_OFFICIAL"].includes(s.hostedScope)||!Array.isArray(s.rows)||!Array.isArray(s.biases)||!Number.isFinite(Date.parse(s.generatedAt))||Date.parse(s.generatedAt)>Date.now()+60000)throw Error("Invalid projection");
+ const vaultPromise=ownerResearchIndex(t);
  let enriched=s;
  try{
  const creator=await request("/rest/v1/pareto_creator_feed?select=refreshed_at,records&singleton=eq.true",{headers:headers(t)});
  if(epoch!==sessionEpoch)throw Error("Session changed");
  enriched=mergeCreatorFeed(s,Array.isArray(creator)&&creator.length===1?creator[0]:null);
  }catch{enriched={...s,creatorFeedStatus:"UNAVAILABLE"};}
- if(epoch!==sessionEpoch)throw Error("Session changed");
+ const researchVault=await vaultPromise;
+ if(epoch!==sessionEpoch||token!==t||Date.now()>=expiry)throw Error("Session changed");
  const stale=Date.now()-Date.parse(s.generatedAt)>24*3600000;
  $("mode").textContent=stale?"Private · stale snapshot":"Private · research snapshot";
- return {...enriched,hostedNotice:"Private "+(s.hostedScope==="MARKET_AND_OFFICIAL"?"market and official":"official-source")+" snapshot captured "+s.generatedAt+(stale?" · STALE (over 24 hours old)":"")+" · revision "+row.revision+". All quote and technical statuses are as of snapshot capture, not streaming. Other lanes may be unconnected."};
+ return {...enriched,researchVault,hostedNotice:"Private "+(s.hostedScope==="MARKET_AND_OFFICIAL"?"market and official":"official-source")+" snapshot captured "+s.generatedAt+(stale?" · STALE (over 24 hours old)":"")+" · revision "+row.revision+". All quote and technical statuses are as of snapshot capture, not streaming. Other lanes may be unconnected."};
  }
  $("mode").textContent="Private · awaiting data";
  }catch{if(epoch===sessionEpoch)clearSession("Private snapshot unavailable. Sign in again.");}
