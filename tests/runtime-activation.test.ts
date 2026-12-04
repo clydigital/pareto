@@ -2,7 +2,7 @@ import test from "node:test";import assert from "node:assert/strict";
 import {mkdtemp,rm,readFile} from "node:fs/promises";
 import {tmpdir} from "node:os";import {join} from "node:path";
 import {runInNewContext} from "node:vm";
-import {twelveKey,credentialStatus} from "../runtime/credentials.ts";
+import {twelveKey,credentialStatus,marketActivation} from "../runtime/credentials.ts";
 import {preflight} from "../runtime/preflight.ts";
 import {readModel} from "../web/read-model.ts";
 test("aliases accepted; conflicts fail without secret disclosure",()=>{assert.equal(twelveKey({TWELVEDATA_API_KEY:"fixture"}),"fixture");assert.equal(twelveKey({TWELVE_DATA_API_KEY:"fixture",TWELVEDATA_API_KEY:"fixture"}),"fixture");assert.throws(()=>twelveKey({TWELVE_DATA_API_KEY:"fixture-a",TWELVEDATA_API_KEY:"fixture-b"}),/Conflicting/);assert.equal(credentialStatus({TWELVEDATA_API_KEY:"fixture"}).twelveData,"PRESENT");assert.ok(!JSON.stringify(credentialStatus({TWELVEDATA_API_KEY:"fixture"})).includes("fixture"));});
@@ -13,4 +13,12 @@ test("frontend rendering smoke across all pages using actual snapshot shape",asy
  const code=(await readFile("web/app.js","utf8")).replace(/render\(\);refresh\(\);\s*$/,"");
  runInNewContext(code+"\nsnapshot=fixture;for(const p of pages){navigate(p.id);if(!$('content').innerHTML.includes('<h1>'))throw Error('Missing page '+p.id);} instrument('SPY');biasDetail('XAUUSD');",context);
  assert.match(nodes.get("detail").innerHTML,/Gold/);
+});
+
+test("market activation preserves explicit opt-in, detects missing or conflicting keys and never reveals credentials",()=>{
+ const base={TWELVEDATA_API_KEY:"fixture-secret",PARETO_AUTO_MARKET:"yes"};
+ assert.equal(marketActivation(base).eligible,false);
+ const ok=marketActivation({...base,PARETO_MARKET_APPROVED:"yes"});assert.equal(ok.eligible,true);assert.equal(ok.providerEntitlement,"UNVERIFIED");assert.equal(ok.providerRequests,0);assert.ok(!JSON.stringify(ok).includes("fixture-secret"));
+ assert.equal(marketActivation({PARETO_MARKET_APPROVED:"yes"}).status,"NO_CREDENTIAL");assert.equal(marketActivation({PARETO_MARKET_APPROVED:"yes"}).eligible,false);
+ const conflict=marketActivation({...base,TWELVE_DATA_API_KEY:"different",PARETO_MARKET_APPROVED:"yes"});assert.equal(conflict.status,"CREDENTIAL_CONFLICT");assert.equal(conflict.eligible,false);
 });
