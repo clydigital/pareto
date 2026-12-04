@@ -71,3 +71,12 @@ const lease3=JSON.parse(sql("set role service_role;select public.pareto_cache_ac
 const snapshot3={...snapshot2,hostedScope:"MARKET_AND_OFFICIAL"};
 sql("set role service_role;select public.pareto_cache_commit_dashboard('"+lease3.lease+"',"+lease3.revision+",'"+JSON.stringify(payload2)+"','"+JSON.stringify(snapshot3)+"');");
 assert.equal(sql("select revision from public.pareto_dashboard_snapshot;"),"3");
+
+sql("create table public.research_intake_items(external_id text,publisher text,title text,url text,item_type text,published_at timestamptz,created_at timestamptz,updated_at timestamptz,transcript_retrieved_at timestamptz,transcript_interpreted_at timestamptz,recontextualized_summary text,creator_logic text,transcript_job_status text,transcript_status text,video_review_status text,transcript_evidence_id uuid); grant select on public.research_intake_items to service_role; insert into public.research_intake_items values ('abcdefghijk','StockedUp','Fixture','https://www.youtube.com/watch?v=abcdefghijk','video',now()-interval '2 days',now()-interval '1 day',now(),now()-interval '1 day',now()-interval '1 hour','A reviewed transcript-derived summary for fixture purposes','A source-derived interpretation','completed','ready','reviewed',gen_random_uuid()),('ABCDEFGHIJK','FX Evolution','Pending','https://www.youtube.com/watch?v=ABCDEFGHIJK','video',now()-interval '2 days',now()-interval '1 day',now(),null,null,'Not reviewed','Do not reveal pending claims','retryable','missing',null,null);");
+sql(readFileSync(new URL("../storage/shared-creator-feed.sql",import.meta.url),"utf8"));
+const creatorResult=JSON.parse(sql("set role service_role;select public.pareto_cache_creator_refresh();"));assert.equal(creatorResult.reviewed,1);assert.equal(creatorResult.records,2);
+assert.equal(sql("set role authenticated;set request.jwt.claim.sub='22222222-2222-4222-8222-222222222222';select count(*) from public.pareto_creator_feed;"),"0");
+assert.equal(sql("set role authenticated;set request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';select jsonb_array_length(records) from public.pareto_creator_feed;"),"2");
+sql("set role anon;select * from public.pareto_creator_feed;",admin,false);
+sql("set role authenticated;select public.pareto_cache_creator_refresh();",admin,false);
+assert.equal(sql("select count(*) from public.pareto_creator_feed f cross join lateral jsonb_array_elements(f.records) r where r->>'transcriptStatus'='UNAVAILABLE' and r->'claims'='[]'::jsonb;"),"1");

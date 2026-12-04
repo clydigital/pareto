@@ -11,7 +11,7 @@ Deno.serve(async req=>{
  if(!token||!await verifyOidc(token,jwks))return reply(401,{status:"DENIED"});
  const body=JSON.parse(await bounded(new Response(req.body),4200000));
  const op=body?.op;
- if(!["check","acquire","commit","commit_dashboard"].includes(op))return reply(400,{status:"INVALID"});
+ if(!["check","acquire","commit","commit_dashboard","creator_refresh"].includes(op))return reply(400,{status:"INVALID"});
  if((op==="commit"||op==="commit_dashboard")&&(!/^[0-9a-f-]{36}$/.test(body.lease??"")||!Number.isSafeInteger(body.revision)||body.revision<0||!body.payload||typeof body.payload!=="object"||Array.isArray(body.payload)))return reply(400,{status:"INVALID"});
  const key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
  if(!key)return reply(503,{status:"UNAVAILABLE"});

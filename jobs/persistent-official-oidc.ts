@@ -21,6 +21,7 @@ const dir=await mkdtemp(join(tmpdir(),"pareto-oidc-"));
 try{
  if(mode==="check"){const r=await call("check");if(r.status!=="CONNECTED"||!Number.isSafeInteger(r.revision))throw Error("Check rejected");console.log(JSON.stringify({status:r.status,revision:r.revision,committedAt:r.committedAt}));}
  else if(mode==="collect"&&process.env.PARETO_OFFICIAL_APPROVED==="yes"){
+ try{const creator=await call("creator_refresh");console.log(JSON.stringify({lane:"shared_creator_feed",status:creator.status,records:creator.records??null,reviewed:creator.reviewed??null}));}catch{console.log(JSON.stringify({lane:"shared_creator_feed",status:"UNAVAILABLE"}));}
  const l=await call("acquire");if(l.status==="DEFERRED")console.log("DEFERRED_COOLDOWN_OR_LEASE");
  else{
  if(!/^[0-9a-f-]{36}$/.test(l.lease??"")||!Number.isSafeInteger(l.revision)||!l.payload||typeof l.payload!=="object"||Array.isArray(l.payload))throw Error("Invalid lease");

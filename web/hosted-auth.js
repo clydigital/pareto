@@ -1,3 +1,4 @@
+import {mergeCreatorFeed} from "./shared-creator-feed.js";
 import {CALLBACK,STORAGE_KEY,createFlow,consumeCallback} from "./hosted-pkce.js";
 import {PROJECT,PUBLIC_KEY} from "./hosted-config.js";
 const $=id=>document.getElementById(id);
@@ -67,9 +68,16 @@ window.paretoReadSnapshot=async()=>{
  if(epoch!==sessionEpoch)throw Error("Session changed");
  if(row.snapshot!==null){
  const s=row.snapshot;if(s.version!==1||!["OFFICIAL_ONLY","MARKET_AND_OFFICIAL"].includes(s.hostedScope)||!Array.isArray(s.rows)||!Array.isArray(s.biases)||!Number.isFinite(Date.parse(s.generatedAt))||Date.parse(s.generatedAt)>Date.now()+60000)throw Error("Invalid projection");
+ let enriched=s;
+ try{
+ const creator=await request("/rest/v1/pareto_creator_feed?select=refreshed_at,records&singleton=eq.true",{headers:headers(t)});
+ if(epoch!==sessionEpoch)throw Error("Session changed");
+ enriched=mergeCreatorFeed(s,Array.isArray(creator)&&creator.length===1?creator[0]:null);
+ }catch{enriched={...s,creatorFeedStatus:"UNAVAILABLE"};}
+ if(epoch!==sessionEpoch)throw Error("Session changed");
  const stale=Date.now()-Date.parse(s.generatedAt)>24*3600000;
  $("mode").textContent=stale?"Private · stale snapshot":"Private · research snapshot";
- return {...s,hostedNotice:"Private "+(s.hostedScope==="MARKET_AND_OFFICIAL"?"market and official":"official-source")+" snapshot captured "+s.generatedAt+(stale?" · STALE (over 24 hours old)":"")+" · revision "+row.revision+". All quote and technical statuses are as of snapshot capture, not streaming. Other lanes may be unconnected."};
+ return {...enriched,hostedNotice:"Private "+(s.hostedScope==="MARKET_AND_OFFICIAL"?"market and official":"official-source")+" snapshot captured "+s.generatedAt+(stale?" · STALE (over 24 hours old)":"")+" · revision "+row.revision+". All quote and technical statuses are as of snapshot capture, not streaming. Other lanes may be unconnected."};
  }
  $("mode").textContent="Private · awaiting data";
  }catch{if(epoch===sessionEpoch)clearSession("Private snapshot unavailable. Sign in again.");}
