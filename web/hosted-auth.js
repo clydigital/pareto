@@ -76,17 +76,18 @@ window.paretoReadSnapshot=async()=>{
  if(row.snapshot!==null){
  const s=row.snapshot;if(s.version!==1||!["OFFICIAL_ONLY","MARKET_AND_OFFICIAL"].includes(s.hostedScope)||!Array.isArray(s.rows)||!Array.isArray(s.biases)||!Number.isFinite(Date.parse(s.generatedAt))||Date.parse(s.generatedAt)>Date.now()+60000)throw Error("Invalid projection");
  const vaultPromise=ownerResearchIndex(t);
+ const thesisPromise=request("/rest/v1/pareto_thesis_memory?select=refreshed_at,versions,regimes&singleton=eq.true",{headers:headers(t)}).then(rows=>Array.isArray(rows)&&rows.length===1?rows[0]:null).catch(()=>null);
  let enriched=s;
  try{
  const creator=await request("/rest/v1/pareto_creator_feed?select=refreshed_at,records&singleton=eq.true",{headers:headers(t)});
  if(epoch!==sessionEpoch)throw Error("Session changed");
  enriched=mergeCreatorFeed(s,Array.isArray(creator)&&creator.length===1?creator[0]:null);
  }catch{enriched={...s,creatorFeedStatus:"UNAVAILABLE"};}
- const researchVault=await vaultPromise;
+ const [researchVault,thesisMemory]=await Promise.all([vaultPromise,thesisPromise]);
  if(epoch!==sessionEpoch||token!==t||Date.now()>=expiry)throw Error("Session changed");
  const stale=Date.now()-Date.parse(s.generatedAt)>24*3600000;
  $("mode").textContent=stale?"Private · stale snapshot":"Private · research snapshot";
- return {...enriched,researchVault,hostedNotice:"Private "+(s.hostedScope==="MARKET_AND_OFFICIAL"?"market and official":"official-source")+" snapshot captured "+s.generatedAt+(stale?" · STALE (over 24 hours old)":"")+" · revision "+row.revision+". All quote and technical statuses are as of snapshot capture, not streaming. Other lanes may be unconnected."};
+ return {...enriched,researchVault,thesisMemory,hostedNotice:"Private "+(s.hostedScope==="MARKET_AND_OFFICIAL"?"market and official":"official-source")+" snapshot captured "+s.generatedAt+(stale?" · STALE (over 24 hours old)":"")+" · revision "+row.revision+". All quote and technical statuses are as of snapshot capture, not streaming. Other lanes may be unconnected."};
  }
  $("mode").textContent="Private · awaiting data";
  }catch{if(epoch===sessionEpoch)clearSession("Private snapshot unavailable. Sign in again.");}
