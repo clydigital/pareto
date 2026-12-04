@@ -9,3 +9,12 @@ export function credentialStatus(env:NodeJS.ProcessEnv=process.env){
  try{if(twelveKey(env))twelve="PRESENT";}catch{twelve="CONFLICT";}
  return {twelveData:twelve,fmp:env.FMP_API_KEY?.trim()?"PRESENT":"MISSING"};
 }
+
+/** No provider call or quota reservation unless the existing explicit opt-in and credential configuration both pass. */
+export function marketActivation(env:NodeJS.ProcessEnv=process.env){
+ const credential=credentialStatus(env).twelveData;
+ const requested=env.PARETO_MARKET_APPROVED==="yes";
+ const scheduledOptIn=env.PARETO_AUTO_MARKET==="yes";
+ const status=credential==="CONFLICT"?"CREDENTIAL_CONFLICT":credential==="MISSING"?"NO_CREDENTIAL":!requested?"NOT_APPROVED":"CONFIGURED";
+ return {credential,requested,scheduledOptIn,eligible:requested&&credential==="PRESENT",status,providerEntitlement:"UNVERIFIED",providerRequests:0} as const;
+}
