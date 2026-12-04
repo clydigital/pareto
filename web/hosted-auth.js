@@ -74,6 +74,7 @@ async function completeGoogle(){
  if(!$("auth-dialog").open)$("auth-dialog").showModal();
  }
 }
+window.paretoIsSignedIn=()=>!!token&&Date.now()<expiry;
 window.paretoReadSnapshot=async()=>{
  const t=token,epoch=sessionEpoch;
  if(t&&Date.now()<expiry){
