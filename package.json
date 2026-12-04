@@ -19,6 +19,7 @@
     "preflight": "node --experimental-strip-types runtime/preflight.ts",
     "xwire": "node --experimental-strip-types jobs/x-wire.ts",
     "official": "node --experimental-strip-types jobs/official-refresh.ts",
-    "preview:build": "node --experimental-strip-types jobs/build-public-preview.ts"
+    "preview:build": "node --experimental-strip-types jobs/build-public-preview.ts",
+    "brain": "node --experimental-strip-types jobs/research-brain.ts"
   }
 }
