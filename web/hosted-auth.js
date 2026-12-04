@@ -1,5 +1,5 @@
 import {mergeCreatorFeed} from "./shared-creator-feed.js";
-import {readReportIndex} from "./research-report-index.js";
+import {readReportIndex,reviewQueue} from "./research-report-index.js";
 import {CALLBACK,STORAGE_KEY,createFlow,consumeCallback} from "./hosted-pkce.js";
 import {PROJECT,PUBLIC_KEY} from "./hosted-config.js";
 const $=id=>document.getElementById(id);
@@ -21,7 +21,7 @@ async function ownerRow(t){
 }
 async function ownerResearchIndex(t){
  try{
-  const rows=await request("/rest/v1/pareto_research_report_index?select=lane,marker,report_day,status,title,report_url,summary,limitations&order=report_day.desc,created_at.desc&limit=25",{headers:headers(t)});
+  const rows=await request("/rest/v1/pareto_research_report_index?select=lane,marker,report_day,status,title,report_url,summary,limitations,review_candidates&order=report_day.desc,created_at.desc&limit=25",{headers:headers(t)});
   return {status:"CONNECTED",reports:readReportIndex(rows)};
  }catch{return {status:"UNAVAILABLE",reports:[]};}
 }
@@ -86,7 +86,7 @@ window.paretoReadSnapshot=async()=>{
  if(epoch!==sessionEpoch||token!==t||Date.now()>=expiry)throw Error("Session changed");
  const stale=Date.now()-Date.parse(s.generatedAt)>24*3600000;
  $("mode").textContent=stale?"Private · stale snapshot":"Private · research snapshot";
- return {...enriched,researchVault,hostedNotice:"Private "+(s.hostedScope==="MARKET_AND_OFFICIAL"?"market and official":"official-source")+" snapshot captured "+s.generatedAt+(stale?" · STALE (over 24 hours old)":"")+" · revision "+row.revision+". All quote and technical statuses are as of snapshot capture, not streaming. Other lanes may be unconnected."};
+ return {...enriched,researchVault:{...researchVault,reviews:reviewQueue(researchVault.reports,s)},hostedNotice:"Private "+(s.hostedScope==="MARKET_AND_OFFICIAL"?"market and official":"official-source")+" snapshot captured "+s.generatedAt+(stale?" · STALE (over 24 hours old)":"")+" · revision "+row.revision+". All quote and technical statuses are as of snapshot capture, not streaming. Other lanes may be unconnected."};
  }
  $("mode").textContent="Private · awaiting data";
  }catch{if(epoch===sessionEpoch)clearSession("Private snapshot unavailable. Sign in again.");}

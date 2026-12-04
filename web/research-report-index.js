@@ -4,7 +4,7 @@ const statuses=new Set(["PARTIAL","RECOVERED","LIMITED","COMPLETE","UNAVAILABLE"
 const bounded=(x,max)=>typeof x==="string"&&x.trim().length>0&&x.length<=max;
 const marker=/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 const doc=/^https:\/\/docs\.google\.com\/document\/d\/[A-Za-z0-9_-]{10,150}\/edit$/;
-export function readReportIndex(input){
+export function readReportIndex(input,now=Date.now()){
  if(!Array.isArray(input)||input.length>25)throw Error("Invalid report index");
  const seen=new Set();
  return input.map(r=>{
@@ -13,6 +13,51 @@ export function readReportIndex(input){
     !bounded(r.title,200)||!bounded(r.summary,1200)||!bounded(r.limitations,1200)||typeof r.report_url!=="string"||!doc.test(r.report_url))
      throw Error("Invalid report pointer");
   seen.add(r.marker);
-  return {lane:r.lane,status:r.status,marker:r.marker,report_day:r.report_day,title:r.title,summary:r.summary,limitations:r.limitations,report_url:r.report_url};
+  const report={lane:r.lane,status:r.status,marker:r.marker,report_day:r.report_day,title:r.title,summary:r.summary,limitations:r.limitations,report_url:r.report_url};
+  if(r.review_candidates===undefined)return report;
+  const raw=r.review_candidates;
+  const parsed=Array.isArray(raw)&&raw.length<=8?raw.map(x=>parseReview(x,now)).filter(Boolean):[];
+  const keys=new Set(parsed.map(x=>x.kind+"|"+x.instrument+"|"+x.horizon));
+  const valid=Array.isArray(raw)&&raw.length<=8&&parsed.length===raw.length&&keys.size===parsed.length;
+  return {...report,review_candidates:valid?parsed:[],review_validation:valid?"VALID":"INVALID"};
+
  });
+}
+
+const marketProxies={SPX:"SPY",NDX:"QQQ",SEMIS:"SMH",XAUUSD:"GLD",USDJPY:null,EURUSD:null};
+const marketNames={SPX:"S&P 500",NDX:"Nasdaq 100",SEMIS:"Semiconductors",XAUUSD:"Gold",USDJPY:"USD/JPY",EURUSD:"EUR/USD"};
+const horizons=new Set(["1–5 sessions","2–6 weeks","3–6 months"]);
+const stances=new Set(["CAUTION","MIXED","RECOVERY_TEST","STRENGTH_TEST","FINANCING_REVIEW","FUNDAMENTAL_REVIEW"]);
+const stamp=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(x)?Date.parse(x):NaN;
+function parseReview(x,now){
+ if(!x||!["MARKET","EQUITY"].includes(x.kind)||typeof x.instrument!=="string"||
+   (x.kind==="MARKET"?!Object.hasOwn(marketProxies,x.instrument):!/^US:[A-Z][A-Z0-9.-]{0,15}$/.test(x.instrument))||
+   !horizons.has(x.horizon)||!stances.has(x.stance)||!["LOW","MEDIUM"].includes(x.confidence)||
+   !bounded(x.observation,120)||!bounded(x.thesis,500)||!bounded(x.countercase,500)||!bounded(x.trigger,500)||!bounded(x.limitations,500))return null;
+ const as=stamp(x.asOf),by=stamp(x.reviewBy);
+ if(!Number.isFinite(as)||!Number.isFinite(by)||!Number.isFinite(now)||as>now||by<=as||by-as>7*86400000)return null;
+ return {kind:x.kind,instrument:x.instrument,horizon:x.horizon,stance:x.stance,confidence:x.confidence,observation:x.observation,thesis:x.thesis,countercase:x.countercase,trigger:x.trigger,limitations:x.limitations,asOf:x.asOf,reviewBy:x.reviewBy};
+}
+function technicalRead(c,s,now){
+ const proxy=c.kind==="MARKET"?marketProxies[c.instrument]:c.instrument.slice(3);
+ if(!proxy)return {state:"UNAVAILABLE",label:"Exact technical series not connected"};
+ const age=now-Date.parse(s.generatedAt);
+ if(!Number.isFinite(age)||age<0||age>86400000)return {state:"UNAVAILABLE",label:"Market snapshot stale or unavailable"};
+ const row=Array.isArray(s.rows)?s.rows.find(r=>r.symbol===proxy):null;
+ if(!row||row.status!=="INDICATIVE"||!row.session||row.session!==s.expectedSession)return {state:"UNAVAILABLE",label:proxy+" completed-session history unavailable"};
+ const bands=Array.isArray(row.scan?.observations)?row.scan.observations:[];
+ const ready=[50,200].every(n=>bands.some(b=>b.frame==="D"&&b.period===n&&b.warmup==="READY"));
+ if(!ready)return {state:"UNAVAILABLE",label:proxy+" 50D/200D EMA history not ready"};
+ return {state:"INDICATIVE",label:proxy+" 50D/200D EMA context available · "+row.session+"; review trigger not evaluated"};
+}
+export function reviewQueue(reports,snapshot,now=Date.now()){
+ const all=reports.flatMap(r=>(r.review_candidates??[]).map(c=>({...c,marker:r.marker,report_url:r.report_url,report_day:r.report_day,report_status:r.status})));
+ const groups=new Map();
+ for(const c of all){const k=c.kind+"|"+c.instrument+"|"+c.horizon;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(c);}
+ return [...groups.values()].flatMap(items=>{
+  items.sort((a,b)=>Date.parse(b.asOf)-Date.parse(a.asOf));
+  const c=items[0],conflict=items.some(x=>x!==c&&x.asOf===c.asOf&&JSON.stringify(x)!==JSON.stringify(c));
+  if(conflict)return [];
+  return [{...c,label:c.kind==="MARKET"?marketNames[c.instrument]:c.instrument.slice(3),status:Date.parse(c.reviewBy)<=now?"REVIEW_DUE":"DRAFT",technical:technicalRead(c,snapshot,now)}];
+ }).sort((a,b)=>Date.parse(b.asOf)-Date.parse(a.asOf));
 }
