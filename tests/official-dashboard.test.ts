@@ -1,0 +1,2 @@
+import test from "node:test";import assert from "node:assert/strict";import {officialDashboard} from "../research/official-dashboard.ts";
+test("official projection excludes unrelated private inputs",()=>{const r=officialDashboard({version:1,entries:{},portfolio:{secret:"fixture"},brain:{secret:"fixture"}},new Date("2026-12-04T12:00:00Z"));assert.equal(r.hostedScope,"OFFICIAL_ONLY");assert.deepEqual(r.portfolio.items,[]);assert.equal(r.brain,null);assert.ok(!JSON.stringify(r).includes("fixture"));});
