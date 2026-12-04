@@ -1,3 +1,4 @@
+import {fetchTreasuryReal,parseJgb,JGB_URL,fetchInternational} from "../collectors/international-macro.ts";
 import {join} from "node:path";
 import {open,writeFile,rename,unlink} from "node:fs/promises";
 import {randomUUID} from "node:crypto";
@@ -19,6 +20,10 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  await run(s[0],s[5],()=>fetchFred(s,env.FRED_API_KEY!,transport,clock()));
  }
  await run("treasury",6,()=>fetchTreasury(transport,clock()));
+ await run("treasury-real",6,()=>fetchTreasuryReal(transport,clock()));
+ await run("jgb2y",6,async()=>parseJgb(await boundedText(new URL(JGB_URL),transport),clock()));
+ await run("de2y",6,()=>fetchInternational("DE",transport,clock()));
+ await run("boj-policy",12,()=>fetchInternational("JP",transport,clock()));
  await run("bls",12,async()=>parseBlsCalendar(await boundedText(new URL(BLS_URL),transport,{accept:"text/calendar"}),clock()));
  await run("cftc",24,async()=>{const u=new URL(CFTC_URL);u.searchParams.set("$where","cftc_contract_market_code in ('088691','067651')");u.searchParams.set("$order","report_date_as_yyyy_mm_dd DESC");u.searchParams.set("$limit","120");return parseCot(JSON.parse(await boundedText(u,transport,{accept:"application/json"})),clock());});
  if(env.SEC_USER_AGENT&&/@/.test(env.SEC_USER_AGENT)&&env.SEC_USER_AGENT.length<200){for(const s of Object.keys(SEC_ISSUERS) as (keyof typeof SEC_ISSUERS)[])await run("sec-"+s,6,async()=>parseSecFilings(s,JSON.parse(await boundedText(new URL("https://data.sec.gov/submissions/CIK"+SEC_ISSUERS[s]+".json"),transport,{"User-Agent":env.SEC_USER_AGENT!,accept:"application/json"})),clock()));}
