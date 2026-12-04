@@ -1,3 +1,4 @@
+import {marketActivation} from "../runtime/credentials.ts";
 import {prepareHostedPacket} from "../research/hosted-packet.ts";
 import {collectionHealth} from "../research/collection-health.ts";
 import {collectHostedMarket} from "./hosted-market-pilot.ts";
@@ -18,13 +19,15 @@ async function call(op:string,args:Record<string,unknown>={}){
  if(!result.ok)throw Error("Cache service unavailable");const data=await result.json();if(!data||typeof data!=="object")throw Error("Invalid response");return data;
 }
 const mode=process.env.PARETO_PERSIST_MODE??"check";
+const activation=marketActivation();
+console.log(JSON.stringify({lane:"market_activation",...activation}));
 const dir=await mkdtemp(join(tmpdir(),"pareto-oidc-"));
 try{
  if(mode==="check"){const r=await call("check");if(r.status!=="CONNECTED"||!Number.isSafeInteger(r.revision))throw Error("Check rejected");console.log(JSON.stringify({status:r.status,revision:r.revision,committedAt:r.committedAt}));}
  else if(mode==="collect"&&process.env.PARETO_OFFICIAL_APPROVED==="yes"){
  try{const creator=await call("creator_refresh");console.log(JSON.stringify({lane:"shared_creator_feed",status:creator.status,records:creator.records??null,reviewed:creator.reviewed??null}));}catch{console.log(JSON.stringify({lane:"shared_creator_feed",status:"UNAVAILABLE"}));}
  try{const thesis=await call("thesis_refresh");console.log(JSON.stringify({lane:"shared_thesis_memory",status:thesis.status,versions:thesis.versions??null,stories:thesis.stories??null}));}catch{console.log(JSON.stringify({lane:"shared_thesis_memory",status:"UNAVAILABLE"}));}
- const l=await call("acquire_lanes",{market:process.env.PARETO_MARKET_APPROVED==="yes"});if(l.status==="DEFERRED")console.log(JSON.stringify({status:"DEFERRED",reason:l.reason??"NOT_DUE"}));
+ const l=await call("acquire_lanes",{market:activation.eligible});if(l.status==="DEFERRED")console.log(JSON.stringify({status:"DEFERRED",reason:l.reason??"NOT_DUE"}));
  else{
  if(!/^[0-9a-f-]{36}$/.test(l.lease??"")||!Number.isSafeInteger(l.revision)||!l.payload||typeof l.payload!=="object"||Array.isArray(l.payload))throw Error("Invalid lease");
  if(typeof l.officialDue!=="boolean"||typeof l.marketDue!=="boolean"||!l.officialDue&&!l.marketDue)throw Error("Invalid due lanes");
@@ -35,7 +38,7 @@ try{
  catch{receipt={asOf:new Date().toISOString(),results:[{id:"official_lane",status:"FAILED"}]};}
  }
  if(official.version!==1)throw Error("Official cache not initialized");
- let market:{cache:any;receipt:{status:string;attempts:number|null;results:{id:string;status:string}[]}}={cache:official,receipt:{status:"NOT_RUN",attempts:0,results:[]}};
+ let market:{cache:any;receipt:{status:string;attempts:number|null;results:{id:string;status:string}[]}}={cache:official,receipt:{status:activation.requested&&!activation.eligible?activation.status:"NOT_RUN",attempts:0,results:[]}};
  if(l.marketDue){try{market=await collectHostedMarket(official,process.env,fetch);}catch{market={cache:official,receipt:{status:"FAILED",attempts:null,results:[]}};}}
  const now=new Date(),health=collectionHealth(receipt,market.receipt,now);
  const payload={...market.cache,collectionHealth:health,marketReceipt:l.marketDue?{...market.receipt,asOf:now.toISOString()}:l.payload.marketReceipt??null};
