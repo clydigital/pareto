@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Check storage or collect official-source research"
+        description: "Check storage / apply staged seed or collect official-source research"
         type: choice
         options: [check, collect]
         default: check
@@ -19,7 +19,7 @@ on:
     - cron: '17 */2 * * *'
   push:
     branches: [main]
-    paths: ['.github/workflows/persistent-official.yml']
+    paths: ['.github/workflows/persistent-official.yml', 'jobs/market-seed.ts']
 permissions:
   contents: read
   id-token: write

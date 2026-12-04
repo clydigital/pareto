@@ -100,3 +100,12 @@ assert.equal(sql("set role authenticated;set request.jwt.claim.sub='11111111-111
 sql("set role anon;select * from public.pareto_thesis_memory;",admin,false);
 sql("set role authenticated;select public.pareto_cache_research_context();",admin,false);
 assert.equal(JSON.parse(sql("set role service_role;select public.pareto_cache_research_context();")).versions.length,2);
+
+sql(readFileSync(new URL("../storage/market-seed.sql",import.meta.url),"utf8"));
+assert.equal(JSON.parse(sql("set role service_role;select public.pareto_cache_acquire_seed();")).status,"NO_PENDING_SEED");
+sql("insert into pareto_research_private.market_seed(singleton,seed) values(true,'{\"id\":\"connector-fixture\",\"records\":[]}');");
+const seedLease=JSON.parse(sql("set role service_role;select public.pareto_cache_acquire_seed();"));assert.equal(seedLease.seed.id,"connector-fixture");
+const seeded={...payload2,connectorSeedId:"connector-fixture"};
+sql("set role service_role;select public.pareto_cache_commit_dashboard('"+seedLease.lease+"',"+seedLease.revision+",'"+JSON.stringify(seeded)+"','"+JSON.stringify(snapshot3)+"');");
+assert.equal(JSON.parse(sql("set role service_role;select public.pareto_cache_acquire_seed();")).status,"NO_PENDING_SEED");
+sql("set role authenticated;select public.pareto_cache_acquire_seed();",admin,false);

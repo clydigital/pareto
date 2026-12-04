@@ -1,4 +1,5 @@
 import {marketActivation} from "../runtime/credentials.ts";
+import {importMarketSeed} from "./market-seed.ts";
 import {prepareHostedPacket} from "../research/hosted-packet.ts";
 import {collectionHealth} from "../research/collection-health.ts";
 import {collectHostedMarket} from "./hosted-market-pilot.ts";
@@ -18,15 +19,42 @@ async function call(op:string,args:Record<string,unknown>={}){
  const result=await fetch(ENDPOINT,{method:"POST",headers:{Authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({op,...args}),redirect:"error",signal:AbortSignal.timeout(25000)});
  if(!result.ok)throw Error("Cache service unavailable");const data=await result.json();if(!data||typeof data!=="object")throw Error("Invalid response");return data;
 }
+async function publish(l:any,payload:any,now:Date){
+ const snapshot=officialDashboard(payload,now);
+ let preparation:any={status:"UNAVAILABLE"};
+ try{
+ const context=await call("research_context"),prepared=prepareHostedPacket(snapshot,context,now);
+ const candidate={...payload,researchPacket:{version:1,...prepared}};
+ if(Buffer.byteLength(JSON.stringify(candidate))<=1800000){
+ Object.assign(payload,{researchPacket:candidate.researchPacket});
+ preparation={status:"PREPARED_LOCAL_ONLY",asOf:now.toISOString(),hash:prepared.hash,sources:prepared.packet.sources.length,measurements:prepared.packet.measurements.length,priorTheses:prepared.packet.theses.length,gaps:prepared.packet.gaps};
+ }else preparation={status:"SIZE_LIMIT"};
+ }catch{}
+ Object.assign(snapshot,{researchPreparation:preparation});
+ console.log(JSON.stringify({lane:"research_preparation",status:preparation.status,sources:preparation.sources??null,priorTheses:preparation.priorTheses??null}));
+ const r=await call("commit_dashboard",{lease:l.lease,revision:l.revision,payload,snapshot});if(r.status!=="COMMITTED"||r.revision!==l.revision+1)throw Error("Commit rejected");
+
+ return r;
+}
+async function seedIfPending(){
+ const l=await call("acquire_seed");
+ if(l.status==="NO_PENDING_SEED"||l.status==="DEFERRED")return false;
+ if(!/^[0-9a-f-]{36}$/.test(l.lease??"")||!Number.isSafeInteger(l.revision))throw Error("Invalid seed lease");
+ const now=new Date(),seed=importMarketSeed(l.payload,l.seed,now);
+ const r=await publish(l,seed.payload,now);
+ console.log(JSON.stringify({status:r.status,revision:r.revision,lane:"connector_seed",results:seed.results}));
+ return true;
+}
 const mode=process.env.PARETO_PERSIST_MODE??"check";
 const activation=marketActivation();
 console.log(JSON.stringify({lane:"market_activation",...activation}));
 const dir=await mkdtemp(join(tmpdir(),"pareto-oidc-"));
 try{
- if(mode==="check"){const r=await call("check");if(r.status!=="CONNECTED"||!Number.isSafeInteger(r.revision))throw Error("Check rejected");console.log(JSON.stringify({status:r.status,revision:r.revision,committedAt:r.committedAt}));}
+ if(mode==="check"){await seedIfPending();const r=await call("check");if(r.status!=="CONNECTED"||!Number.isSafeInteger(r.revision))throw Error("Check rejected");console.log(JSON.stringify({status:r.status,revision:r.revision,committedAt:r.committedAt}));}
  else if(mode==="collect"&&process.env.PARETO_OFFICIAL_APPROVED==="yes"){
  try{const creator=await call("creator_refresh");console.log(JSON.stringify({lane:"shared_creator_feed",status:creator.status,records:creator.records??null,reviewed:creator.reviewed??null}));}catch{console.log(JSON.stringify({lane:"shared_creator_feed",status:"UNAVAILABLE"}));}
  try{const thesis=await call("thesis_refresh");console.log(JSON.stringify({lane:"shared_thesis_memory",status:thesis.status,versions:thesis.versions??null,stories:thesis.stories??null}));}catch{console.log(JSON.stringify({lane:"shared_thesis_memory",status:"UNAVAILABLE"}));}
+ await seedIfPending();
  const l=await call("acquire_lanes",{market:activation.eligible});if(l.status==="DEFERRED")console.log(JSON.stringify({status:"DEFERRED",reason:l.reason??"NOT_DUE"}));
  else{
  if(!/^[0-9a-f-]{36}$/.test(l.lease??"")||!Number.isSafeInteger(l.revision)||!l.payload||typeof l.payload!=="object"||Array.isArray(l.payload))throw Error("Invalid lease");
@@ -42,19 +70,7 @@ try{
  if(l.marketDue){try{market=await collectHostedMarket(official,process.env,fetch);}catch{market={cache:official,receipt:{status:"FAILED",attempts:null,results:[]}};}}
  const now=new Date(),health=collectionHealth(receipt,market.receipt,now);
  const payload={...market.cache,collectionHealth:health,marketReceipt:l.marketDue?{...market.receipt,asOf:now.toISOString()}:l.payload.marketReceipt??null};
- const snapshot=officialDashboard(payload,now);
- let preparation:any={status:"UNAVAILABLE"};
- try{
- const context=await call("research_context"),prepared=prepareHostedPacket(snapshot,context,now);
- const candidate={...payload,researchPacket:{version:1,...prepared}};
- if(Buffer.byteLength(JSON.stringify(candidate))<=1800000){
- Object.assign(payload,{researchPacket:candidate.researchPacket});
- preparation={status:"PREPARED_LOCAL_ONLY",asOf:now.toISOString(),hash:prepared.hash,sources:prepared.packet.sources.length,measurements:prepared.packet.measurements.length,priorTheses:prepared.packet.theses.length,gaps:prepared.packet.gaps};
- }else preparation={status:"SIZE_LIMIT"};
- }catch{}
- Object.assign(snapshot,{researchPreparation:preparation});
- console.log(JSON.stringify({lane:"research_preparation",status:preparation.status,sources:preparation.sources??null,priorTheses:preparation.priorTheses??null}));
- const r=await call("commit_dashboard",{lease:l.lease,revision:l.revision,payload,snapshot});if(r.status!=="COMMITTED"||r.revision!==l.revision+1)throw Error("Commit rejected");
+ const r=await publish(l,payload,now);
  console.log(JSON.stringify({status:r.status,revision:r.revision,coverage:health.status,receipt,market:market.receipt}));
  }
  }else throw Error("Explicit collection approval required");
