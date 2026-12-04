@@ -15,6 +15,8 @@ on:
         description: "Include six market requests; confirm shared provider quota and private data rights"
         type: boolean
         default: false
+  schedule:
+    - cron: '17 */2 * * *'
   push:
     branches: [main]
     paths: ['.github/workflows/persistent-official.yml']
@@ -26,7 +28,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   official:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.PARETO_AUTO_OFFICIAL != 'no')
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -40,8 +42,8 @@ jobs:
       - name: Private cache operation
         run: node --experimental-strip-types jobs/persistent-official-oidc.ts
         env:
-          PARETO_PERSIST_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'check' }}
-          PARETO_OFFICIAL_APPROVED: ${{ github.event_name == 'workflow_dispatch' && inputs.approve && 'yes' || 'no' }}
+          PARETO_PERSIST_MODE: ${{ github.event_name == 'schedule' && 'collect' || github.event_name == 'workflow_dispatch' && inputs.mode || 'check' }}
+          PARETO_OFFICIAL_APPROVED: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.approve)) && 'yes' || 'no' }}
           PARETO_MARKET_APPROVED: ${{ github.event_name == 'workflow_dispatch' && inputs.market && 'yes' || 'no' }}
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
           TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}

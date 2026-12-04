@@ -5,5 +5,5 @@ import {readModel} from "../web/read-model.ts";
 export function officialDashboard(cache:unknown,now:Date){
  const o=mergeOfficial({},{},{},cache,now);
  const m=marketInput(cache),hasMarket=Object.keys(m.history).length+Object.keys(m.compass).length+Object.keys(m.quotes).length>0;
- return {...readModel(m.history,now,m.quotes,{},m.compass,{},o.macro,o.calendar,{},{},o.intelligence),brain:null,refreshReceipt:{},xWire:{status:"UNAVAILABLE",posts:[],attempts:[]},official:{positioning:o.positioning,changes:o.changes,receipt:o.receipt},hostedScope:hasMarket?"MARKET_AND_OFFICIAL":"OFFICIAL_ONLY"};
+ return {...readModel(m.history,now,m.quotes,{},m.compass,{},o.macro,o.calendar,{},{},o.intelligence),brain:null,refreshReceipt:(cache as any)?.collectionHealth??{},xWire:{status:"UNAVAILABLE",posts:[],attempts:[]},official:{positioning:o.positioning,changes:o.changes,receipt:o.receipt},hostedScope:hasMarket?"MARKET_AND_OFFICIAL":"OFFICIAL_ONLY"};
 }

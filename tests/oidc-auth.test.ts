@@ -7,6 +7,8 @@ test("OIDC exact owner, workflow, repository, signature and expiry",async()=>{
  const sign=async(c:unknown,h:unknown={alg:"RS256",kid:"fixture"})=>{const t=enc(h)+"."+enc(c);const sig=await crypto.subtle.sign("RSASSA-PKCS1-v1_5",pair.privateKey,new TextEncoder().encode(t));return t+"."+Buffer.from(sig).toString("base64url");};
  const keys=async()=>[jwk];assert.equal(await verifyOidc(await sign(claims),keys,now),true);
  for(const patch of [{actor_id:"other"},{ref:"refs/heads/test"},{event_name:"pull_request"},{repository_id:"9"},{aud:"other"},{exp:now-2},{workflow_ref:"other"}])assert.equal(await verifyOidc(await sign({...claims,...patch}),keys,now),false);
+ assert.equal(await verifyOidc(await sign({...claims,event_name:"schedule"}),keys,now),true);
+ assert.equal(await verifyOidc(await sign({...claims,event_name:"schedule",actor_id:"other"}),keys,now),false);
  const t=await sign(claims);assert.equal(await verifyOidc(t.slice(0,t.lastIndexOf(".")+1)+Buffer.alloc(256).toString("base64url"),keys,now),false);
  assert.equal(await verifyOidc(await sign(claims,{alg:"none",kid:"fixture"}),keys,now),false);
 });

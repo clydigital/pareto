@@ -10,7 +10,7 @@ export async function verifyOidc(token:string,getKeys:()=>Promise<JsonWebKey[]>,
  if(token.length>16000)return false;const p=token.split(".");if(p.length!==3)return false;
  const h=parse(p[0]),c=parse(p[1]);
  if(h.alg!=="RS256"||typeof h.kid!=="string"||h.kid.length>200||h.crit!==undefined)return false;
- if(c.iss!==ISSUER||c.aud!==AUDIENCE||c.repository!=="clydigital/pareto"||c.repository_id!=="1478756379"||c.repository_owner_id!=="184374203"||c.actor_id!=="184374203"||c.ref!=="refs/heads/main"||c.workflow_ref!==WORKFLOW||!["workflow_dispatch","push"].includes(c.event_name))return false;
+ if(c.iss!==ISSUER||c.aud!==AUDIENCE||c.repository!=="clydigital/pareto"||c.repository_id!=="1478756379"||c.repository_owner_id!=="184374203"||c.actor_id!=="184374203"||c.ref!=="refs/heads/main"||c.workflow_ref!==WORKFLOW||!["workflow_dispatch","push","schedule"].includes(c.event_name))return false;
  if(![c.exp,c.iat,c.nbf].every(Number.isSafeInteger)||c.exp<=now||c.nbf>now+30||c.iat>now+30||c.iat<now-600||c.exp-c.iat>600||c.exp<=c.iat)return false;
  const keys=(await getKeys()).filter((k:any)=>k.kid===h.kid&&k.kty==="RSA"&&(!k.alg||k.alg==="RS256")&&(!k.use||k.use==="sig"));
  if(keys.length!==1)return false;

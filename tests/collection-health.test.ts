@@ -1,0 +1,4 @@
+import test from "node:test";import assert from "node:assert/strict";import {collectionHealth} from "../research/collection-health.ts";
+const now=new Date("2026-12-05T00:00:00Z");
+test("successful commit is not full acquisition",()=>{const r=collectionHealth({results:[{id:"fred",status:"UPDATED"},{id:"bls",status:"UNAVAILABLE"},{id:"ice",status:"RIGHTS_UNCONFIRMED"}]},{status:"NOT_APPROVED",results:[]},now);assert.equal(r.status,"PARTIAL");assert.equal(r.recovered,1);assert.equal(r.missing,1);assert.equal(r.restricted,1);});
+test("cached data is distinguished from absent data and market failure",()=>{assert.equal(collectionHealth({results:[]},{status:"FAILED"},now).status,"NO_USABLE_ACQUISITION");assert.equal(collectionHealth({results:[{id:"a",status:"CACHED"}]},{status:"FAILED"},now).status,"PARTIAL");assert.equal(collectionHealth({results:[{id:"a",status:"CACHED"}]},{status:"NOT_APPROVED"},now).status,"ACQUIRED_OR_CACHED");});
