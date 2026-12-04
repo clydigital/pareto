@@ -1,9 +1,10 @@
+import {priorTheses} from "./prior-theses.ts";
 import {createHash} from "node:crypto";
 import type {readModel} from "../web/read-model.ts";
 import {validatePacket,type Source,type Measurement} from "./brain-contract.ts";
 import type {Lane} from "./brain-policy.ts";
 type Model=ReturnType<typeof readModel>;
-export function preparePacket(model:Model,lane:Lane,now:Date){
+export function preparePacket(model:Model,lane:Lane,now:Date,prior:unknown=[]){
  const asOf=now.toISOString(),sources:Source[]=[],measurements:Measurement[]=[],gaps:string[]=[];
  const add=(s:Omit<Source,"id"|"rights">,m?:Omit<Measurement,"id"|"sourceId">)=>{
  if(sources.length>=90)return;
@@ -35,7 +36,9 @@ export function preparePacket(model:Model,lane:Lane,now:Date){
  if(model.compassQuoteCoverage.available<6)gaps.push("Incomplete compass coverage");
  if(model.coverage.available<model.coverage.total)gaps.push("Incomplete technical histories");
  if(!sources.some(s=>s.class==="CREATOR"&&s.transcriptStatus!=="UNAVAILABLE"))gaps.push("No eligible transcript-derived creator records");
- gaps.push("Prior thesis ledger not supplied; import exact prior identities separately.");
+ const theses=priorTheses(prior,now);
+ if(!theses.length)gaps.push("Prior thesis ledger not supplied; import exact prior identities separately.");
+ else gaps.push("Imported historical Bluebelly theses are unverified against the current session; reassess rather than assume validity.");
  gaps.push("All receipts remain local-only until individual source rights are reviewed.");
- return validatePacket({version:1,id:"packet-"+asOf.replace(/[^0-9]/g,""),asOf,lane,previousEditionId:null,sources,measurements,gaps,theses:[]},now);
+ return validatePacket({version:1,id:"packet-"+asOf.replace(/[^0-9]/g,""),asOf,lane,previousEditionId:null,sources,measurements,gaps,theses},now);
 }

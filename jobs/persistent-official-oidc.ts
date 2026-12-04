@@ -1,3 +1,4 @@
+import {prepareHostedPacket} from "../research/hosted-packet.ts";
 import {collectionHealth} from "../research/collection-health.ts";
 import {collectHostedMarket} from "./hosted-market-pilot.ts";
 import {officialDashboard} from "../research/official-dashboard.ts";
@@ -22,6 +23,7 @@ try{
  if(mode==="check"){const r=await call("check");if(r.status!=="CONNECTED"||!Number.isSafeInteger(r.revision))throw Error("Check rejected");console.log(JSON.stringify({status:r.status,revision:r.revision,committedAt:r.committedAt}));}
  else if(mode==="collect"&&process.env.PARETO_OFFICIAL_APPROVED==="yes"){
  try{const creator=await call("creator_refresh");console.log(JSON.stringify({lane:"shared_creator_feed",status:creator.status,records:creator.records??null,reviewed:creator.reviewed??null}));}catch{console.log(JSON.stringify({lane:"shared_creator_feed",status:"UNAVAILABLE"}));}
+ try{const thesis=await call("thesis_refresh");console.log(JSON.stringify({lane:"shared_thesis_memory",status:thesis.status,versions:thesis.versions??null,stories:thesis.stories??null}));}catch{console.log(JSON.stringify({lane:"shared_thesis_memory",status:"UNAVAILABLE"}));}
  const l=await call("acquire_lanes",{market:process.env.PARETO_MARKET_APPROVED==="yes"});if(l.status==="DEFERRED")console.log(JSON.stringify({status:"DEFERRED",reason:l.reason??"NOT_DUE"}));
  else{
  if(!/^[0-9a-f-]{36}$/.test(l.lease??"")||!Number.isSafeInteger(l.revision)||!l.payload||typeof l.payload!=="object"||Array.isArray(l.payload))throw Error("Invalid lease");
@@ -38,6 +40,17 @@ try{
  const now=new Date(),health=collectionHealth(receipt,market.receipt,now);
  const payload={...market.cache,collectionHealth:health,marketReceipt:l.marketDue?{...market.receipt,asOf:now.toISOString()}:l.payload.marketReceipt??null};
  const snapshot=officialDashboard(payload,now);
+ let preparation:any={status:"UNAVAILABLE"};
+ try{
+ const context=await call("research_context"),prepared=prepareHostedPacket(snapshot,context,now);
+ const candidate={...payload,researchPacket:{version:1,...prepared}};
+ if(Buffer.byteLength(JSON.stringify(candidate))<=1800000){
+ Object.assign(payload,{researchPacket:candidate.researchPacket});
+ preparation={status:"PREPARED_LOCAL_ONLY",asOf:now.toISOString(),hash:prepared.hash,sources:prepared.packet.sources.length,measurements:prepared.packet.measurements.length,priorTheses:prepared.packet.theses.length,gaps:prepared.packet.gaps};
+ }else preparation={status:"SIZE_LIMIT"};
+ }catch{}
+ Object.assign(snapshot,{researchPreparation:preparation});
+ console.log(JSON.stringify({lane:"research_preparation",status:preparation.status,sources:preparation.sources??null,priorTheses:preparation.priorTheses??null}));
  const r=await call("commit_dashboard",{lease:l.lease,revision:l.revision,payload,snapshot});if(r.status!=="COMMITTED"||r.revision!==l.revision+1)throw Error("Commit rejected");
  console.log(JSON.stringify({status:r.status,revision:r.revision,coverage:health.status,receipt,market:market.receipt}));
  }

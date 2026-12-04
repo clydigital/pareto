@@ -91,3 +91,12 @@ assert.equal(JSON.parse(sql("set role service_role;select public.pareto_cache_ac
 sql("update pareto_research_private.official_cache set market_attempts=array[now()-interval '1 hour',now()-interval '2 hours',now()-interval '3 hours',now()-interval '4 hours'];");
 assert.equal(JSON.parse(sql("set role service_role;select public.pareto_cache_acquire_lanes(true);")).reason,"NOT_DUE_OR_BUDGET");
 sql("set role authenticated;select public.pareto_cache_acquire_lanes(true);",admin,false);
+
+sql("create table public.story_thesis_versions(id uuid,story_id uuid,version_number integer,title text,thesis text,status text,market_question text,confirmation_trigger text,invalidation_trigger text,next_catalyst text,change_reason text,effective_at timestamptz,created_at timestamptz);create table public.market_regime_current(regime_id uuid,version_id uuid,projection_mode text,state text,state_kind text,confidence_label text,as_of timestamptz);grant select on public.story_thesis_versions,public.market_regime_current to service_role;insert into public.story_thesis_versions values(gen_random_uuid(),'11111111-1111-4111-8111-111111111111',1,'Fixture','Historical fixture thesis','monitor','Question','Confirm','Invalidate','Catalyst','Reason',now()-interval '2 days',now()-interval '2 days'),(gen_random_uuid(),'11111111-1111-4111-8111-111111111111',2,'Fixture','Newer fixture thesis','monitor','Question','Confirm','Invalidate','Catalyst','Reason',now()-interval '1 day',now()-interval '1 day');");
+sql(readFileSync(new URL("../storage/shared-thesis-memory.sql",import.meta.url),"utf8"));
+const memoryResult=JSON.parse(sql("set role service_role;select public.pareto_cache_thesis_refresh();"));assert.equal(memoryResult.versions,2);assert.equal(memoryResult.stories,1);
+assert.equal(sql("set role authenticated;set request.jwt.claim.sub='22222222-2222-4222-8222-222222222222';select count(*) from public.pareto_thesis_memory;"),"0");
+assert.equal(sql("set role authenticated;set request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';select jsonb_array_length(versions) from public.pareto_thesis_memory;"),"2");
+sql("set role anon;select * from public.pareto_thesis_memory;",admin,false);
+sql("set role authenticated;select public.pareto_cache_research_context();",admin,false);
+assert.equal(JSON.parse(sql("set role service_role;select public.pareto_cache_research_context();")).versions.length,2);
