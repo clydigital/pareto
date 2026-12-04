@@ -64,3 +64,10 @@ sql("set role service_role;select public.pareto_cache_commit_dashboard('"+lease2
 assert.equal(sql("select revision from public.pareto_dashboard_snapshot;"),"2");
 assert.equal(sql("select revision from pareto_research_private.official_cache;"),"2");
 console.log("Owner-only snapshot: default denial, cross-owner denial, no owner reassignment, atomic commit passed");
+
+sql(readFileSync(new URL("../storage/dashboard-market-scope.sql",import.meta.url),"utf8"));
+sql("update pareto_research_private.official_cache set last_attempt_at=null;");
+const lease3=JSON.parse(sql("set role service_role;select public.pareto_cache_acquire();"));
+const snapshot3={...snapshot2,hostedScope:"MARKET_AND_OFFICIAL"};
+sql("set role service_role;select public.pareto_cache_commit_dashboard('"+lease3.lease+"',"+lease3.revision+",'"+JSON.stringify(payload2)+"','"+JSON.stringify(snapshot3)+"');");
+assert.equal(sql("select revision from public.pareto_dashboard_snapshot;"),"3");

@@ -1,3 +1,4 @@
+import {collectHostedMarket} from "./hosted-market-pilot.ts";
 import {officialDashboard} from "../research/official-dashboard.ts";
 import {mkdtemp,writeFile,readFile,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -23,10 +24,11 @@ try{
  else{
  if(!/^[0-9a-f-]{36}$/.test(l.lease??"")||!Number.isSafeInteger(l.revision)||!l.payload||typeof l.payload!=="object"||Array.isArray(l.payload))throw Error("Invalid lease");
  await writeFile(join(dir,"official-cache.json"),JSON.stringify(l.payload),{mode:0o600});
- const receipt=await officialRefresh(dir,process.env,fetch);const payload=JSON.parse(await readFile(join(dir,"official-cache.json"),"utf8"));
+ const receipt=await officialRefresh(dir,process.env,fetch);const official=JSON.parse(await readFile(join(dir,"official-cache.json"),"utf8"));
+ const market=await collectHostedMarket(official,process.env,fetch),payload=market.cache;
  const snapshot=officialDashboard(payload,new Date());
  const r=await call("commit_dashboard",{lease:l.lease,revision:l.revision,payload,snapshot});if(r.status!=="COMMITTED"||r.revision!==l.revision+1)throw Error("Commit rejected");
- console.log(JSON.stringify({status:r.status,revision:r.revision,receipt}));
+ console.log(JSON.stringify({status:r.status,revision:r.revision,receipt,market:market.receipt}));
  }
  }else throw Error("Explicit collection approval required");
 }catch{console.error("Private cache operation failed; no raw credentials or content logged.");process.exitCode=1;}
