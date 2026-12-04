@@ -7,18 +7,26 @@ import {cacheEntry} from "../collectors/official-sources.ts";
 export const HISTORY=["SPY","QQQ","SMH","RSP","IWM","GLD"] as const;
 export const COMPASS=["XAUUSD","USDJPY","EURUSD","SEMIS"] as const;
 export const QUOTES=["TSLA","TTWO","XYL","SMR","NUKZ","GRAB"] as const;
+const KEYS=[...HISTORY.map(s=>"history|"+s),...COMPASS.map(s=>"compass|"+s),...QUOTES.map(s=>"quote|"+s)];
 const obj=(x:unknown):Record<string,any>=>x&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,any>:{};
 export function marketInput(cache:unknown){
  const raw=obj(obj(obj(cache).entries)["market-pilot"]).value,p=obj(raw);
  const select=(v:unknown,keys:readonly string[])=>Object.fromEntries(keys.filter(k=>Object.hasOwn(obj(v),k)).map(k=>[k,obj(v)[k]]));
- return {history:select(p.history,HISTORY),compass:select(p.compass,[...COMPASS,"SPX"]),quotes:select(p.quotes,[...QUOTES,"SMH"]),cursor:Number.isSafeInteger(p.cursor)&&p.cursor>=0&&p.cursor<4?p.cursor:0};
+ return {history:select(p.history,HISTORY),compass:select(p.compass,[...COMPASS,"SPX"]),quotes:select(p.quotes,[...QUOTES,"SMH"]),lastTried:select(p.lastTried,KEYS)};
 }
-const phases=[
- [["history","SPY"],["history","QQQ"],["history","SMH"],["compass","XAUUSD"],["compass","USDJPY"],["compass","EURUSD"]],
- [["history","RSP"],["history","IWM"],["history","GLD"],["compass","SEMIS"],["quote","TSLA"],["quote","TTWO"]],
- [["history","SPY"],["history","QQQ"],["history","SMH"],["quote","XYL"],["quote","SMR"],["quote","NUKZ"]],
- [["history","RSP"],["history","IWM"],["history","GLD"],["quote","GRAB"],["compass","USDJPY"],["compass","EURUSD"]]
-] as const;
+type Lane="history"|"compass"|"quote";
+type Job={lane:Lane;symbol:string;key:string};
+export function planHostedMarket(cache:unknown,now:Date){
+ const p=marketInput(cache),jobs:Job[]=[];
+ const add=(lane:Lane,symbol:string,due:boolean)=>{const key=lane+"|"+symbol,attempt=Date.parse(String(p.lastTried[key]??""));if(due&&(!Number.isFinite(attempt)||+now-attempt>=30*60000))jobs.push({lane,symbol,key});};
+ for(const s of HISTORY){let current=false;try{const h=parseTwelveHistory(s,p.history[s],now);current=h.status==="CURRENT"&&h.asOf===expectedHomeEtfSession(now);}catch{}add("history",s,!current);}
+ for(const s of COMPASS){const q=parseCompassQuote(s,p.compass[s],now);add("compass",s,!["RECENT","LAST_SESSION"].includes(q.status));}
+ for(const s of QUOTES){const raw=obj(p.quotes[s]),q=parseTwelveQuote(s,raw.payload,new Date(String(raw.retrievedAt??"")),now);add("quote",s,!q||!["RECENT","LAST_SESSION"].includes(q.status));}
+ const last=(j:Job)=>{const t=Date.parse(String(p.lastTried[j.key]??""));return Number.isFinite(t)?t:-Infinity;};
+ const order=(a:Job,b:Job)=>{const x=last(a),y=last(b);return x===y?KEYS.indexOf(a.key)-KEYS.indexOf(b.key):x<y?-1:1;};
+ const h=jobs.filter(j=>j.lane==="history").sort(order),q=jobs.filter(j=>j.lane!=="history").sort(order);
+ const chosen=[...h.splice(0,3),...q.splice(0,3)];return [...chosen,...[...h,...q].sort(order)].slice(0,6);
+}
 export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()){
  if(env.PARETO_MARKET_APPROVED!=="yes")return {cache,receipt:{status:"NOT_APPROVED",attempts:0,results:[]}};
  const c=obj(cache);if(c.version!==1||!c.entries||typeof c.entries!=="object")throw Error("Invalid official cache");
@@ -31,19 +39,19 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  if(r.ok){try{const v=await r.clone().json();if(v?.status==="error"&&[401,403,429].includes(Number(v.code)))blocked=true;}catch{}}
  return r;
  };
- for(const [lane,s] of phases[p.cursor]){
+ const plan=planHostedMarket(c,clock());
+ for(const {lane,symbol:s,key:jobKey} of plan){
  if(blocked){results.push({id:s,status:"DEFERRED_QUOTA"});continue;}
  if(!key){results.push({id:s,status:"NO_CREDENTIAL"});continue;}
  const now=clock();
- if(lane==="history"){try{const h=parseTwelveHistory(s as typeof HISTORY[number],p.history[s],now);if(h.status==="CURRENT"&&h.asOf===expectedHomeEtfSession(now)&&h.bars.length>=1000){results.push({id:s,status:"CACHED"});continue;}}catch{}}
- attempts++;
+ p.lastTried[jobKey]=now.toISOString();attempts++;
  try{
  if(lane==="history"){
- const sym=s as typeof HISTORY[number],next=await fetchTwelveHistory(sym,key,bounded,1000,clock),h=parseTwelveHistory(sym,next,clock());
+ const sym=s as typeof HISTORY[number],next=await fetchTwelveHistory(sym,key,bounded,1005,clock),h=parseTwelveHistory(sym,next,clock());
  if(h.status!=="CURRENT")throw Error("History not current");
  // Only validated, completed bars; no arbitrary raw provider fields or secret URLs.
  const meta=next.payload as any;
- p.history[s]={provider:"Twelve Data",retrievedAt:next.retrievedAt,payload:{status:"ok",meta:{symbol:sym,interval:"1day",currency:"USD",type:"ETF",exchange_timezone:"America/New_York",mic_code:meta.meta.mic_code},values:h.bars.map(b=>({datetime:new Date(b.time*1000).toISOString().slice(0,10),open:b.open,high:b.high,low:b.low,close:b.close,...(b.volume===undefined?{}:{volume:b.volume})}))}};
+ p.history[s]={provider:"Twelve Data",retrievedAt:next.retrievedAt,payload:{status:"ok",meta:{symbol:sym,interval:"1day",currency:"USD",type:"ETF",exchange_timezone:"America/New_York",mic_code:meta.meta.mic_code},values:h.bars.slice(-1000).map(b=>({datetime:new Date(b.time*1000).toISOString().slice(0,10),open:b.open,high:b.high,low:b.low,close:b.close,...(b.volume===undefined?{}:{volume:b.volume})}))}};
  }else if(lane==="compass"){
  const id=s as CompassId,next=await fetchCompassQuote(id,key,bounded,clock),q=parseCompassQuote(id,next,clock()),old=parseCompassQuote(id,p.compass[id],clock());
  if(q.price===null||old.observedAt&&q.observedAt!<old.observedAt)throw Error("Quote not newer");
@@ -55,8 +63,8 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  results.push({id:s,status:"ACQUIRED"});
  }catch{results.push({id:s,status:"UNAVAILABLE"});}
  }
- p.cursor=(p.cursor+1)%phases.length;
+ 
  const next={...c,entries:{...c.entries,"market-pilot":cacheEntry(p,clock(),c.entries["market-pilot"])}};
  if(Buffer.byteLength(JSON.stringify(next))>1800000)return {cache,receipt:{status:"SIZE_LIMIT_RETAINED",attempts,results}};
- return {cache:next,receipt:{status:results.some(r=>r.status==="ACQUIRED")?"ACQUIRED":"NO_NEW_DATA",attempts,results}};
+ return {cache:next,receipt:{status:!plan.length?"NOT_DUE":results.some(r=>r.status==="ACQUIRED")?"ACQUIRED":"NO_NEW_DATA",attempts,results}};
 }
