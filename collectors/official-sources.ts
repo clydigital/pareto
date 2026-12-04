@@ -10,7 +10,9 @@ export const FRED_SERIES=[
  ["WRESBAL","US_RESERVES","usd_billions","lin",.001,24],["RRPONTSYD","US_RRP","usd_billions","lin",1,6],
  ["CPIAUCSL","US_CPI_YOY","percent","pc1",1,24],["CPILFESL","US_CORE_CPI_YOY","percent","pc1",1,24],
  ["PCEPI","US_PCE_YOY","percent","pc1",1,24],["PCEPILFE","US_CORE_PCE_YOY","percent","pc1",1,24],
- ["PAYEMS","US_PAYROLLS","thousands","chg",1,24],["UNRATE","US_UNEMPLOYMENT","percent","lin",1,24],["DFEDTARU","FED_UPPER","percent","lin",1,12]
+ ["PAYEMS","US_PAYROLLS","thousands","chg",1,24],["UNRATE","US_UNEMPLOYMENT","percent","lin",1,24],["DFEDTARU","FED_UPPER","percent","lin",1,12],
+ ["ECBDFR","ECB_DEPOSIT","percent","lin",1,12],["CP0000EZCCM086NEST","EU_HICP_YOY","percent","pc1",1,24],
+ ["CPIAUCSL_MOM","US_CPI_MOM","percent","pch",1,24],["CPILFESL_MOM","US_CORE_CPI_MOM","percent","pch",1,24],["PCEPI_MOM","US_PCE_MOM","percent","pch",1,24],["PCEPILFE_MOM","US_CORE_PCE_MOM","percent","pch",1,24],["JTSJOL","US_JOB_OPENINGS","thousands","lin",1,24],["JTSHIL","US_HIRES","thousands","lin",1,24],["JTSTSL","US_SEPARATIONS","thousands","lin",1,24],["DCOILWTICO","WTI_SPOT","usd_barrel","lin",1,12],["DCOILBRENTEU","BRENT_SPOT","usd_barrel","lin",1,12]
 ] as const;
 type FredSpec=typeof FRED_SERIES[number];
 export type Observation={id:string;value:number;date:string;publishedAt:string;source:string;url:string;unit:string;timeBasis:"OBSERVED_BY_NOT_RELEASE_TIME"};
@@ -18,7 +20,7 @@ export async function boundedText(url:URL,transport:typeof fetch,headers:Record<
  try{const r=await transport(url,{headers,redirect:"error",signal:AbortSignal.timeout(12000)});if(!r.ok){await r.body?.cancel().catch(()=>{});throw Error("Source unavailable");}const reader=r.body?.getReader();if(!reader)throw Error("Missing body");let bytes=0,body="";const decoder=new TextDecoder();try{while(true){const c=await reader.read();if(c.done)break;bytes+=c.value.byteLength;if(bytes>max)throw Error("Body too large");body+=decoder.decode(c.value,{stream:true});}return body+decoder.decode();}finally{await reader.cancel().catch(()=>{});}}catch{throw Error("Official source unavailable");}
 }
 export function parseFred(spec:FredSpec,payload:unknown,now:Date):Observation[]{
- const [series,id,unit,units,scale]=spec,p=obj(payload);
+ const [key,id,unit,units,scale]=spec,p=obj(payload),series=key.replace(/_MOM$/,"");
  if(p.units!==units||!Array.isArray(p.observations)||p.observations.length>500||p.error_code)throw Error("Invalid FRED envelope");
  const out:Observation[]=[],seen=new Set<string>();
  for(const raw of p.observations){const r=obj(raw);if(!day(r.date)||Date.parse(r.date)>+now||seen.has(r.date))throw Error("Invalid FRED date");seen.add(r.date);if(r.value===".")continue;const v=finite(r.value)*scale;if(!Number.isFinite(v)||Math.abs(v)>1e12)throw Error("Invalid FRED value");
@@ -28,7 +30,7 @@ export function parseFred(spec:FredSpec,payload:unknown,now:Date):Observation[]{
 }
 export async function fetchFred(spec:FredSpec,key:string,transport:typeof fetch,now:Date){
  if(!key.trim())throw Error("FRED credential missing");
- const u=new URL("https://api.stlouisfed.org/fred/series/observations");for(const [k,v] of Object.entries({series_id:spec[0],api_key:key,file_type:"json",units:spec[3],sort_order:"desc",limit:"100"}))u.searchParams.set(k,v);
+ const u=new URL("https://api.stlouisfed.org/fred/series/observations");for(const [k,v] of Object.entries({series_id:spec[0].replace(/_MOM$/,""),api_key:key,file_type:"json",units:spec[3],sort_order:"desc",limit:"100"}))u.searchParams.set(k,v);
  const p=JSON.parse(await boundedText(u,transport,{accept:"application/json"},400000));return parseFred(spec,p,now);
 }
 export const TREASURY_URL="https://home.treasury.gov/treasury-daily-interest-rate-xml-feed";
