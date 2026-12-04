@@ -1,0 +1,15 @@
+const roster=new Set(["StockedUp","Wall Street Truth Bombs","FXEvolution","TraderNick","Traders Reality","MeetKevin"]);
+const s=(x,n)=>typeof x==="string"&&x.trim().length>0&&x.length<=n;
+export function mergeCreatorFeed(snapshot,row,now=Date.now()){
+ if(!row||!Array.isArray(row.records)||row.records.length>150||!Number.isFinite(Date.parse(row.refreshed_at))||Date.parse(row.refreshed_at)>now+60000)return {...snapshot,creatorFeedStatus:"UNAVAILABLE"};
+ const records=new Map((snapshot.intelligence?.records??[]).map(r=>[r.id,r]));
+ for(const r of row.records){
+ if(!r||!/^bb-youtube-[A-Za-z0-9_-]{11}$/.test(r.id)||r.kind!=="CREATOR"||!roster.has(r.publisher)||r.url!=="https://www.youtube.com/watch?v="+r.id.slice(11)||!s(r.title,200)||!s(r.summary,1000)||!s(r.whyItMatters,500)||!s(r.countercase,500)||!s(r.nextCheck,500))continue;
+ const pub=Date.parse(r.publishedAt),ret=Date.parse(r.retrievedAt);
+ if(!Number.isFinite(pub)||!Number.isFinite(ret)||pub>ret||ret>now+60000||pub<now-30*86400000)continue;
+ const partial=r.transcriptStatus==="PARTIAL"&&r.summaryBasis==="TRANSCRIPT",pending=r.transcriptStatus==="UNAVAILABLE"&&r.summaryBasis==="METADATA_ONLY";
+ if(!partial&&!pending)continue;
+ records.set(r.id,{id:r.id,title:r.title,publisher:r.publisher,url:r.url,kind:"CREATOR",publishedAt:r.publishedAt,retrievedAt:r.retrievedAt,summary:r.summary,whyItMatters:r.whyItMatters,countercase:r.countercase,nextCheck:r.nextCheck,transcriptStatus:r.transcriptStatus,claims:partial&&Array.isArray(r.claims)?r.claims.filter(c=>c?.kind==="INTERPRETATION"&&s(c.text,500)).slice(0,1).map(c=>({kind:c.kind,text:c.text,evidenceUrl:null,evidenceAt:null})):[],instruments:[],themes:[],upstreamState:s(r.upstreamState,30)?r.upstreamState:"unknown"});
+ }
+ return {...snapshot,intelligence:{...snapshot.intelligence,records:[...records.values()].sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt))},creatorFeedStatus:now-Date.parse(row.refreshed_at)>4*3600000?"STALE":"CONNECTED",creatorFeedAt:row.refreshed_at};
+}
