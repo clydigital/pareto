@@ -1,0 +1,7 @@
+import test from "node:test";import assert from "node:assert/strict";
+import {readModel} from "../web/read-model.ts";import {preparePacket} from "../research/prepare-packet.ts";
+import {validateDraft} from "../research/brain-contract.ts";import {readBrain} from "../research/read-brain.ts";
+const now=new Date("2026-12-04T10:00:00.000Z");
+test("empty reader prepares honest no-evidence packet",()=>{const p=preparePacket(readModel({},now),"DOSSIER",now);assert.equal(p.sources.length,0);assert.ok(p.gaps.length>0);});
+test("prepared macro stays local-only",()=>{const model=readModel({},now,{},{},{},{},{observations:[{id:"US10Y_REAL",value:2,date:"2026-12-03",publishedAt:"2026-12-03T20:00:00.000Z",source:"Fixture",url:"https://example.com/series",unit:"percent"}]});const p=preparePacket(model,"MACRO",now);assert.equal(p.sources.length,1);assert.equal(p.sources[0].rights,"LOCAL_ONLY");assert.equal(p.measurements[0].period,"2026-12-03");});
+test("reader rejects changed packet hash",()=>{const p=preparePacket(readModel({},now),"DOSSIER",now),d=validateDraft({version:1,packetId:p.id,asOf:p.asOf,headline:"Fixture",sections:Object.fromEntries(["regime","rates","bonds","techAI","oilWar","crossAsset","stockRadar","earnings","catalysts"].map(k=>[k,{text:"Unknown",status:"UNKNOWN",sourceIds:[]}])),thesisUpdates:[],creatorStories:[],divergences:[],gaps:[]},p);assert.ok(readBrain({version:1,packet:p,draft:d},now));assert.equal(readBrain({version:1,packet:p,draft:{...d,packetHash:"bad"}},now),null);});
