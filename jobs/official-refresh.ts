@@ -28,7 +28,7 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  await run("cftc",24,async()=>{const u=new URL(CFTC_URL);u.searchParams.set("$where","cftc_contract_market_code in ('088691','067651')");u.searchParams.set("$order","report_date_as_yyyy_mm_dd DESC");u.searchParams.set("$limit","120");return parseCot(JSON.parse(await boundedText(u,transport,{accept:"application/json"})),clock());});
  if(env.SEC_USER_AGENT&&/@/.test(env.SEC_USER_AGENT)&&env.SEC_USER_AGENT.length<200){for(const s of Object.keys(SEC_ISSUERS) as (keyof typeof SEC_ISSUERS)[])await run("sec-"+s,6,async()=>parseSecFilings(s,JSON.parse(await boundedText(new URL("https://data.sec.gov/submissions/CIK"+SEC_ISSUERS[s]+".json"),transport,{"User-Agent":env.SEC_USER_AGENT!,accept:"application/json"})),clock()));}
  else results.push({id:"sec",status:"CONTACT_REQUIRED"});
- const record={version:1,entries,receipt:{asOf:clock().toISOString(),results}};
+ const record={...old,version:1,entries,receipt:{asOf:clock().toISOString(),results}};
  const body=JSON.stringify(record);if(Buffer.byteLength(body)>2000000)throw Error("Official cache exceeds bound");await writeFile(tmp,body,{mode:0o600,flag:"wx"});await rename(tmp,join(dir,"official-cache.json"));return record.receipt;
  }finally{await unlink(tmp).catch(()=>{});await handle.close();await unlink(lock);}
 }
