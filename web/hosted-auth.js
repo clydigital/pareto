@@ -1,4 +1,5 @@
 import {mergeCreatorFeed} from "./shared-creator-feed.js";
+import {readPortfolioArchive} from "./portfolio-archive.js";
 import {readReportIndex,reviewQueue} from "./research-report-index.js";
 import {CALLBACK,STORAGE_KEY,createFlow,consumeCallback} from "./hosted-pkce.js";
 import {PROJECT,PUBLIC_KEY} from "./hosted-config.js";
@@ -24,6 +25,12 @@ async function ownerResearchIndex(t){
   const rows=await request("/rest/v1/pareto_research_report_index?select=lane,marker,report_day,status,title,report_url,summary,limitations,review_candidates&order=report_day.desc,created_at.desc&limit=25",{headers:headers(t)});
   return {status:"CONNECTED",reports:readReportIndex(rows)};
  }catch{return {status:"UNAVAILABLE",reports:[]};}
+}
+async function ownerPortfolioArchive(t){
+ try{
+  const rows=await request("/rest/v1/pareto_portfolio_archive?select=snapshot_as_of,holdings_as_of,watchlist_as_of,holdings,watchlist&limit=1",{headers:headers(t)});
+  return readPortfolioArchive(rows);
+ }catch{return {status:"UNAVAILABLE",holdings:[],watchlist:[]};}
 }
 const changed=()=>window.dispatchEvent(new Event("pareto-auth-change"));
 function clearSession(message="Signed out"){
@@ -75,7 +82,7 @@ window.paretoReadSnapshot=async()=>{
  if(epoch!==sessionEpoch)throw Error("Session changed");
  if(row.snapshot!==null){
  const s=row.snapshot;if(s.version!==1||!["OFFICIAL_ONLY","MARKET_AND_OFFICIAL"].includes(s.hostedScope)||!Array.isArray(s.rows)||!Array.isArray(s.biases)||!Number.isFinite(Date.parse(s.generatedAt))||Date.parse(s.generatedAt)>Date.now()+60000)throw Error("Invalid projection");
- const vaultPromise=ownerResearchIndex(t);
+ const vaultPromise=ownerResearchIndex(t),portfolioPromise=ownerPortfolioArchive(t);
  const thesisPromise=request("/rest/v1/pareto_thesis_memory?select=refreshed_at,versions,regimes&singleton=eq.true",{headers:headers(t)}).then(rows=>Array.isArray(rows)&&rows.length===1?rows[0]:null).catch(()=>null);
  let enriched=s;
  try{
@@ -83,11 +90,11 @@ window.paretoReadSnapshot=async()=>{
  if(epoch!==sessionEpoch)throw Error("Session changed");
  enriched=mergeCreatorFeed(s,Array.isArray(creator)&&creator.length===1?creator[0]:null);
  }catch{enriched={...s,creatorFeedStatus:"UNAVAILABLE"};}
- const [researchVault,thesisMemory]=await Promise.all([vaultPromise,thesisPromise]);
+ const [researchVault,thesisMemory,portfolioArchive]=await Promise.all([vaultPromise,thesisPromise,portfolioPromise]);
  if(epoch!==sessionEpoch||token!==t||Date.now()>=expiry)throw Error("Session changed");
  const stale=Date.now()-Date.parse(s.generatedAt)>24*3600000;
  $("mode").textContent=stale?"Private · stale snapshot":"Private · research snapshot";
- return {...enriched,thesisMemory,researchVault:{...researchVault,reviews:reviewQueue(researchVault.reports,s)},hostedNotice:"Private "+(s.hostedScope==="MARKET_AND_OFFICIAL"?"market and official":"official-source")+" snapshot captured "+s.generatedAt+(stale?" · STALE (over 24 hours old)":"")+" · revision "+row.revision+". All quote and technical statuses are as of snapshot capture, not streaming. Other lanes may be unconnected."};
+ return {...enriched,thesisMemory,portfolioArchive,researchVault:{...researchVault,reviews:reviewQueue(researchVault.reports,s)},hostedNotice:"Private "+(s.hostedScope==="MARKET_AND_OFFICIAL"?"market and official":"official-source")+" snapshot captured "+s.generatedAt+(stale?" · STALE (over 24 hours old)":"")+" · revision "+row.revision+". All quote and technical statuses are as of snapshot capture, not streaming. Other lanes may be unconnected."};
  }
  $("mode").textContent="Private · awaiting data";
  }catch{if(epoch===sessionEpoch)clearSession("Private snapshot unavailable. Sign in again.");}
