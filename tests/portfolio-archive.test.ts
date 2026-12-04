@@ -1,0 +1,7 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readPortfolioArchive} from "../web/portfolio-archive.js";
+const now=Date.parse("2026-12-05T00:00:00Z");
+const row={snapshot_as_of:"2026-12-04",holdings_as_of:"2026-10-01",watchlist_as_of:"2026-11-01",holdings:[{ticker:"ABC",name:"Example",market:"US",currency:"USD",quantity:1.25,averageCost:null,quantityAsOf:"2026-12-04",notReconfirmed:false},{ticker:"XYZ",name:"Other",market:"Malaysia",currency:"MYR",quantity:100,averageCost:1.2,quantityAsOf:"2026-10-01",notReconfirmed:true}],watchlist:[{ticker:"DEF",name:"Watch",market:"US",theme:"Theme"}]};
+test("dated inventory retains row-level confirmation and missing cash/cost; no current holding claim",()=>{const a=readPortfolioArchive([row],now);assert.equal(a.status,"HISTORICAL");assert.equal(a.holdings[0].recordStatus,"LAST_REPORTED");assert.equal(a.holdings[1].recordStatus,"UNCONFIRMED");assert.equal(a.holdings[0].averageCost,null);assert.equal(a.cashStatus,"UNVERIFIED");assert.equal(a.watchlist.length,1);assert.equal("totals" in a,false);});
+test("future dates and invalid payloads fail closed",()=>{assert.throws(()=>readPortfolioArchive([{...row,snapshot_as_of:"2027-01-01"}],now));assert.equal(readPortfolioArchive([],now).status,"UNAVAILABLE");const a=readPortfolioArchive([{...row,holdings:[{...row.holdings[0],quantityAsOf:"2027-01-01"}]}],now);assert.equal(a.holdings[0].recordStatus,"UNCONFIRMED");});
