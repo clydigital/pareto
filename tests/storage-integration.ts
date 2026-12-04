@@ -80,3 +80,14 @@ assert.equal(sql("set role authenticated;set request.jwt.claim.sub='11111111-111
 sql("set role anon;select * from public.pareto_creator_feed;",admin,false);
 sql("set role authenticated;select public.pareto_cache_creator_refresh();",admin,false);
 assert.equal(sql("select count(*) from public.pareto_creator_feed f cross join lateral jsonb_array_elements(f.records) r where r->>'transcriptStatus'='UNAVAILABLE' and r->'claims'='[]'::jsonb;"),"1");
+
+sql(readFileSync(new URL("../storage/market-lane-lease.sql",import.meta.url),"utf8"));
+const beforeOfficial=sql("select last_attempt_at::text from pareto_research_private.official_cache;");
+const marketLease=JSON.parse(sql("set role service_role;select public.pareto_cache_acquire_lanes(true);"));assert.equal(marketLease.officialDue,false);assert.equal(marketLease.marketDue,true);
+assert.equal(sql("select last_attempt_at::text from pareto_research_private.official_cache;"),beforeOfficial);
+assert.equal(JSON.parse(sql("set role service_role;select public.pareto_cache_acquire_lanes(true);")).reason,"LEASE");
+sql("set role service_role;select public.pareto_cache_commit_dashboard('"+marketLease.lease+"',"+marketLease.revision+",'"+JSON.stringify(payload2)+"','"+JSON.stringify(snapshot3)+"');");
+assert.equal(JSON.parse(sql("set role service_role;select public.pareto_cache_acquire_lanes(true);")).reason,"NOT_DUE_OR_BUDGET");
+sql("update pareto_research_private.official_cache set market_attempts=array[now()-interval '1 hour',now()-interval '2 hours',now()-interval '3 hours',now()-interval '4 hours'];");
+assert.equal(JSON.parse(sql("set role service_role;select public.pareto_cache_acquire_lanes(true);")).reason,"NOT_DUE_OR_BUDGET");
+sql("set role authenticated;select public.pareto_cache_acquire_lanes(true);",admin,false);

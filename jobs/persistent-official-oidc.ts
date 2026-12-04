@@ -22,15 +22,21 @@ try{
  if(mode==="check"){const r=await call("check");if(r.status!=="CONNECTED"||!Number.isSafeInteger(r.revision))throw Error("Check rejected");console.log(JSON.stringify({status:r.status,revision:r.revision,committedAt:r.committedAt}));}
  else if(mode==="collect"&&process.env.PARETO_OFFICIAL_APPROVED==="yes"){
  try{const creator=await call("creator_refresh");console.log(JSON.stringify({lane:"shared_creator_feed",status:creator.status,records:creator.records??null,reviewed:creator.reviewed??null}));}catch{console.log(JSON.stringify({lane:"shared_creator_feed",status:"UNAVAILABLE"}));}
- const l=await call("acquire");if(l.status==="DEFERRED")console.log("DEFERRED_COOLDOWN_OR_LEASE");
+ const l=await call("acquire_lanes",{market:process.env.PARETO_MARKET_APPROVED==="yes"});if(l.status==="DEFERRED")console.log(JSON.stringify({status:"DEFERRED",reason:l.reason??"NOT_DUE"}));
  else{
  if(!/^[0-9a-f-]{36}$/.test(l.lease??"")||!Number.isSafeInteger(l.revision)||!l.payload||typeof l.payload!=="object"||Array.isArray(l.payload))throw Error("Invalid lease");
+ if(typeof l.officialDue!=="boolean"||typeof l.marketDue!=="boolean"||!l.officialDue&&!l.marketDue)throw Error("Invalid due lanes");
+ let official=l.payload,receipt:{asOf:string;results:{id:string;status:string}[]}={asOf:new Date().toISOString(),results:[]};
+ if(l.officialDue){
  await writeFile(join(dir,"official-cache.json"),JSON.stringify(l.payload),{mode:0o600});
- const receipt=await officialRefresh(dir,process.env,fetch);const official=JSON.parse(await readFile(join(dir,"official-cache.json"),"utf8"));
- let market;
- try{market=await collectHostedMarket(official,process.env,fetch);}catch{market={cache:official,receipt:{status:"FAILED",attempts:null,results:[]}};}
+ try{receipt=await officialRefresh(dir,process.env,fetch);official=JSON.parse(await readFile(join(dir,"official-cache.json"),"utf8"));}
+ catch{receipt={asOf:new Date().toISOString(),results:[{id:"official_lane",status:"FAILED"}]};}
+ }
+ if(official.version!==1)throw Error("Official cache not initialized");
+ let market:{cache:any;receipt:{status:string;attempts:number|null;results:{id:string;status:string}[]}}={cache:official,receipt:{status:"NOT_RUN",attempts:0,results:[]}};
+ if(l.marketDue){try{market=await collectHostedMarket(official,process.env,fetch);}catch{market={cache:official,receipt:{status:"FAILED",attempts:null,results:[]}};}}
  const now=new Date(),health=collectionHealth(receipt,market.receipt,now);
- const payload={...market.cache,collectionHealth:health};
+ const payload={...market.cache,collectionHealth:health,marketReceipt:l.marketDue?{...market.receipt,asOf:now.toISOString()}:l.payload.marketReceipt??null};
  const snapshot=officialDashboard(payload,now);
  const r=await call("commit_dashboard",{lease:l.lease,revision:l.revision,payload,snapshot});if(r.status!=="COMMITTED"||r.revision!==l.revision+1)throw Error("Commit rejected");
  console.log(JSON.stringify({status:r.status,revision:r.revision,coverage:health.status,receipt,market:market.receipt}));
