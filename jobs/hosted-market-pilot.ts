@@ -1,10 +1,11 @@
-import {fetchTwelveHistory,parseTwelveHistory} from "../collectors/twelve-data-history.ts";
+import {fetchTwelveHistory,parseTwelveHistory,packTwelveHistory} from "../collectors/twelve-data-history.ts";
 import {fetchCompassQuote,parseCompassQuote,type CompassId} from "../collectors/compass-quotes.ts";
 import {fetchTwelveQuote,parseTwelveQuote,type QuoteSymbol} from "../collectors/twelve-data-quote.ts";
 import {twelveKey} from "../runtime/credentials.ts";
 import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
+import {EXTRA_HISTORY_SYMBOLS} from "../collectors/us-etf-history.ts";
 import {cacheEntry} from "../collectors/official-sources.ts";
-export const HISTORY=["SPY","QQQ","SMH","RSP","IWM","GLD"] as const;
+export const HISTORY=["SPY","QQQ","SMH","RSP","IWM","GLD",...EXTRA_HISTORY_SYMBOLS] as const;
 export const COMPASS=["XAUUSD","USDJPY","EURUSD","SEMIS"] as const;
 export const QUOTES=["TSLA","TTWO","XYL","SMR","NUKZ","GRAB"] as const;
 const KEYS=[...HISTORY.map(s=>"history|"+s),...COMPASS.map(s=>"compass|"+s),...QUOTES.map(s=>"quote|"+s)];
@@ -39,6 +40,9 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  if(r.ok){try{const v=await r.clone().json();if(v?.status==="error"&&[401,403,429].includes(Number(v.code)))blocked=true;}catch{}}
  return r;
  };
+ // Convert retained valid histories losslessly at the next authorized collection.
+ // Invalid old observations remain untouched, never fabricated.
+ for(const s of HISTORY){if(p.history[s]){try{p.history[s]=packTwelveHistory(s,p.history[s],clock());}catch{}}}
  const plan=planHostedMarket(c,clock());
  for(const {lane,symbol:s,key:jobKey} of plan){
  if(blocked){results.push({id:s,status:"DEFERRED_QUOTA"});continue;}
@@ -49,9 +53,10 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  if(lane==="history"){
  const sym=s as typeof HISTORY[number],next=await fetchTwelveHistory(sym,key,bounded,1005,clock),h=parseTwelveHistory(sym,next,clock());
  if(h.status!=="CURRENT")throw Error("History not current");
- // Only validated, completed bars; no arbitrary raw provider fields or secret URLs.
- const meta=next.payload as any;
- p.history[s]={provider:"Twelve Data",retrievedAt:next.retrievedAt,payload:{status:"ok",meta:{symbol:sym,interval:"1day",currency:"USD",type:"ETF",exchange_timezone:"America/New_York",mic_code:meta.meta.mic_code},values:h.bars.slice(-1000).map(b=>({datetime:new Date(b.time*1000).toISOString().slice(0,10),open:b.open,high:b.high,low:b.low,close:b.close,...(b.volume===undefined?{}:{volume:b.volume})}))}};
+ // Preserve an equally dated longer record; new listings may have shorter histories.
+ let prior;try{prior=parseTwelveHistory(sym,p.history[s],clock());}catch{}
+ if(prior&&(prior.asOf>h.asOf||prior.asOf===h.asOf&&prior.bars.length>h.bars.length)){results.push({id:s,status:"RETAINED_NEWER"});continue;}
+ p.history[s]=packTwelveHistory(sym,next,clock());
  }else if(lane==="compass"){
  const id=s as CompassId,next=await fetchCompassQuote(id,key,bounded,clock),q=parseCompassQuote(id,next,clock()),old=parseCompassQuote(id,p.compass[id],clock());
  if(q.price===null||old.observedAt&&q.observedAt!<old.observedAt)throw Error("Quote not newer");
