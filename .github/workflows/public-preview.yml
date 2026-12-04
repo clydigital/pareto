@@ -1,6 +1,9 @@
 name: Pareto public empty-state preview
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['web/**', 'jobs/build-public-preview.ts', '.github/workflows/public-preview.yml']
 permissions:
   contents: read
   pages: write
