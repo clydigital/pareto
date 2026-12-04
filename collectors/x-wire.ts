@@ -1,5 +1,5 @@
 // Roster and window policy ported from Bluebelly x-sweep-core.ts; no runtime dependency.
-export const X_ROSTER=["HFI_Research","OilandEnergy","HormuzReport","TheStudyofWar","Currentreport1","arena","KobeissiLetter","FirstSquawk","zerohedge","TGLetter","macropaperr","OddStats","DrJStrategy","SaraEisen"] as const;
+export const X_ROSTER=["HFI_Research","OilandEnergy","HormuzReport","TheStudyofWar","Currentreport1","arena","KobeissiLetter","FirstSquawk","zerohedge","TGLetter","macropaperr","OddStats","DrJStrategy","SaraEisen","LizAnnSonders"] as const;
 export const X_PROVIDERS=["FxEmbed","GetXAPI","SocialData","TweetAPI"] as const;
 type Provider=typeof X_PROVIDERS[number];
 type Post={id:string;handle:string;url:string;publishedAt:string;text:string;provider:Provider;attribution:"THIRD_PARTY_ONLY"};
@@ -44,7 +44,7 @@ export async function fetchXPage(provider:Provider,handle:string,env:NodeJS.Proc
  return normalizePage(provider,JSON.parse(body),handle,now,hours);
 }
 export async function xPreview(handles:readonly string[],env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()){
- if(!handles.length||handles.length>14||handles.some(h=>!known(h))||new Set(handles.map(h=>h.toLowerCase())).size!==handles.length)throw Error("Invalid roster");
+ if(!handles.length||handles.length>X_ROSTER.length||handles.some(h=>!known(h))||new Set(handles.map(h=>h.toLowerCase())).size!==handles.length)throw Error("Invalid roster");
  const now=clock(),backup=env.PARETO_X_BACKUP;
  if(backup&&!["GetXAPI","SocialData","TweetAPI"].includes(backup))throw Error("Unsupported X backup");
  const posts=new Map<string,Post>(),attempts:{handle:string;provider:string;status:string;count:number}[]=[];
@@ -67,6 +67,6 @@ export function readXPreview(raw:unknown,now:Date){
  const posts=r.posts.flatMap(raw=>{const p=obj(raw),handle=str(p.handle),id=str(p.id),published=Date.parse(str(p.publishedAt));
  if(!known(handle)||!/^\d{6,25}$/.test(id)||p.url!=="https://x.com/"+handle+"/status/"+id||!Number.isFinite(published)||published>t||published<t-2.5*3600000||!X_PROVIDERS.includes(p.provider as Provider)||p.attribution!=="THIRD_PARTY_ONLY"||!str(p.text).trim()||str(p.text).length>2000)return [];
  return [{id,handle,url:p.url,publishedAt:p.publishedAt,text:p.text,provider:p.provider}];});
- const attempts=Array.isArray(r.attempts)?r.attempts.slice(0,28).flatMap(raw=>{const a=obj(raw);return known(str(a.handle))&&["FxEmbed","GetXAPI","SocialData","TweetAPI","none"].includes(str(a.provider))&&["PARTIAL","PREVIEW","UNAVAILABLE","DEFERRED"].includes(str(a.status))&&typeof a.count==="number"&&Number.isInteger(a.count)&&a.count>=0&&a.count<=40?[{handle:a.handle,provider:a.provider,status:a.status,count:a.count}]:[];}):[];
+ const attempts=Array.isArray(r.attempts)?r.attempts.slice(0,X_ROSTER.length*2).flatMap(raw=>{const a=obj(raw);return known(str(a.handle))&&["FxEmbed","GetXAPI","SocialData","TweetAPI","none"].includes(str(a.provider))&&["PARTIAL","PREVIEW","UNAVAILABLE","DEFERRED"].includes(str(a.status))&&typeof a.count==="number"&&Number.isInteger(a.count)&&a.count>=0&&a.count<=40?[{handle:a.handle,provider:a.provider,status:a.status,count:a.count}]:[];}):[];
  return {status:+now-t>3*3600000?"STALE_PREVIEW":"PREVIEW",asOf,posts:[...new Map(posts.map(p=>[p.id,p])).values()],attempts};
 }
