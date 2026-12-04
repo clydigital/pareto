@@ -1,3 +1,4 @@
+import {CALLBACK,STORAGE_KEY,createFlow,consumeCallback} from "./hosted-pkce.js";
 import {PROJECT,PUBLIC_KEY} from "./hosted-config.js";
 const $=id=>document.getElementById(id);
 let token=null,expiry=0,timer=null,sessionEpoch=0;
@@ -25,24 +26,39 @@ $("auth-open").addEventListener("click",()=>{
  if(token){const old=token;clearSession();request("/auth/v1/logout?scope=local",{method:"POST",headers:headers(old)}).catch(()=>{});return;}
  $("auth-dialog").showModal();
 });
-$("auth-close").addEventListener("click",()=>{$("auth-password").value="";$("auth-dialog").close();});
-$("auth-form").addEventListener("submit",async e=>{
- e.preventDefault();const epoch=++sessionEpoch,submit=$("auth-submit"),email=$("auth-email").value.trim(),password=$("auth-password").value;
- $("auth-password").value="";submit.disabled=true;$("auth-status").textContent="Checking account…";
- let newToken=null;
+$("auth-close").addEventListener("click",()=>$("auth-dialog").close());
+$("auth-google").addEventListener("click",async()=>{
+ const button=$("auth-google");button.disabled=true;
  try{
- const auth=await request("/auth/v1/token?grant_type=password",{method:"POST",headers:{...headers(null),"Content-Type":"application/json"},body:JSON.stringify({email,password})});
+ if(location.origin+location.pathname!==CALLBACK)throw Error("Use the canonical Pareto URL");
+ const flow=await createFlow(PROJECT);
+ sessionStorage.setItem(STORAGE_KEY,JSON.stringify(flow.pending));
+ location.assign(flow.url);
+ }catch{$("auth-status").textContent="Unable to start Google sign-in. Use the canonical Pareto website.";button.disabled=false;}
+});
+async function completeGoogle(){
+ const u=new URL(location.href);
+ if(!u.searchParams.has("code")&&!u.searchParams.has("error")&&!u.searchParams.has("error_code")&&!/access_token|refresh_token|error_description/.test(u.hash))return;
+ // Remove transient callback data before exchanging it; never persist tokens.
+ history.replaceState(null,"",CALLBACK);
+ let newToken=null;
+ const epoch=++sessionEpoch;
+ try{
+ const saved=sessionStorage.getItem(STORAGE_KEY);sessionStorage.removeItem(STORAGE_KEY);
+ const body=consumeCallback(u.href,saved?JSON.parse(saved):null);
+ const auth=await request("/auth/v1/token?grant_type=pkce",{method:"POST",headers:{...headers(null),"Content-Type":"application/json"},body:JSON.stringify(body)});
  if(typeof auth?.access_token!=="string"||auth.access_token.length>16000||!Number.isFinite(auth.expires_in)||auth.expires_in<=0)throw Error("Invalid session");
  newToken=auth.access_token;await ownerRow(newToken);
  if(epoch!==sessionEpoch)throw Error("Session changed");
  token=newToken;expiry=Date.now()+Math.min(3600,auth.expires_in)*1000;
  timer=setTimeout(()=>clearSession("Session expired. Sign in again."),Math.max(0,expiry-Date.now()));
- $("auth-email").value="";$("auth-open").textContent="Sign out";$("auth-dialog").close();$("auth-status").textContent="Signed in";changed();
+ $("auth-open").textContent="Sign out";$("auth-status").textContent="Signed in";changed();
  }catch{
  if(newToken)request("/auth/v1/logout?scope=local",{method:"POST",headers:headers(newToken)}).catch(()=>{});
- $("auth-status").textContent="Sign-in unavailable or account not authorized. Use the approved existing Supabase account.";
- }finally{submit.disabled=false;}
-});
+ $("auth-status").textContent="Google sign-in unavailable or account not authorized. Check the Pareto redirect URL and select the approved account.";
+ if(!$("auth-dialog").open)$("auth-dialog").showModal();
+ }
+}
 window.paretoReadSnapshot=async()=>{
  const t=token,epoch=sessionEpoch;
  if(t&&Date.now()<expiry){
@@ -61,3 +77,5 @@ window.paretoReadSnapshot=async()=>{
  const r=await fetch("./api/snapshot.json",{cache:"no-store"});if(!r.ok)throw Error("Preview unavailable");const s=await r.json();
  return {...s,hostedNotice:token?"Signed in; awaiting first official collection.":"Public empty-state preview. Sign in for authorized official research."};
 };
+
+void completeGoogle();
