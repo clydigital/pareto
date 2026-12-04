@@ -25,11 +25,11 @@ export function preparePacket(raw:unknown,now:Date){
  if(!id(r.id)||seen.has(r.id)||!id(r.originalId)||!id(r.family)||!text(r.publisher,160)||!safeSource(r.url)||!Number.isFinite(o)||!Number.isFinite(t)||o>t||t>as||!["PRIMARY","MARKET_DATA","SECONDARY","TRANSCRIPT","PRIOR_EDITION"].includes(String(r.kind))||!text(r.excerpt,4000)||typeof r.modelUseApproved!=="boolean")throw Error("Invalid source receipt");
  const u=new URL(r.url);if([...u.searchParams.keys()].some(k=>/key|token|secret|signature|password|auth/i.test(k)))throw Error("Credential-like source URL");
  if(originalFamilies.has(r.originalId)&&originalFamilies.get(r.originalId)!==r.family)throw Error("Same original assigned competing families");
- originalFamilies.set(r.originalId,r.family);seen.add(r.id);receipts.push(r as unknown as Receipt);
+ originalFamilies.set(r.originalId,r.family);seen.add(r.id);receipts.push({id:r.id,originalId:r.originalId,family:r.family,publisher:r.publisher,url:r.url,observedAt:r.observedAt as string,retrievedAt:r.retrievedAt as string,kind:String(r.kind),excerpt:r.excerpt,modelUseApproved:r.modelUseApproved});
  }
  const claims=[],claimIds=new Set<string>();
  for(const item of p.claims){const c=obj(item);
- if(!id(c.id)||claimIds.has(c.id)||!text(c.text,500)||!classes.includes(String(c.kind))||!Array.isArray(c.sourceIds)||c.sourceIds.length>8||c.sourceIds.some(s=>!seen.has(String(s)))||!text(c.nextTest,300))throw Error("Invalid claim");
+ if(!id(c.id)||claimIds.has(c.id)||!text(c.text,500)||!classes.includes(String(c.kind))||!Array.isArray(c.sourceIds)||c.sourceIds.length>8||c.sourceIds.some(s=>typeof s!=="string"||!seen.has(s))||!text(c.nextTest,300))throw Error("Invalid claim");
  claimIds.add(c.id);const linked=receipts.filter(r=>(c.sourceIds as unknown[]).includes(r.id));const families=[...new Set(linked.filter(r=>r.kind==="PRIMARY"||r.kind==="MARKET_DATA").map(r=>r.family))];
  const m=c.measurement===undefined?null:metric(c.measurement);
  let audit="QUALIFIED";if(!linked.length||c.measurement!==undefined&&(!m||m.value===null))audit="DATA_GAP";
@@ -42,7 +42,7 @@ export function preparePacket(raw:unknown,now:Date){
  }
  const gap=p.gap===undefined?null:obj(p.gap);if(gap&&(!id(gap.id)||!GAP_STATES.includes(gap.state as typeof GAP_STATES[number])||!text(gap.whatChanged,300)||!text(gap.discriminator,300)))throw Error("Invalid gap record");
  const identity=typeof p.priorEditionId==="string"&&id(p.priorEditionId)?p.priorEditionId:null;
- const core={version:1,packetId:p.packetId,asOf:p.asOf,lane:route.lane as Lane,question:p.question,primaryRegion:p.primaryRegion,affectedRegions:[...new Set(p.affectedRegions)],priorEditionId:identity,receipts,claims,gap,route,canonicalStatus:"PROVISIONAL",note:"Receipt and measurement shape checked; original accuracy and admission are not certified."};
+ const core={version:1,packetId:p.packetId,asOf:p.asOf,lane:route.lane as Lane,question:p.question,primaryRegion:p.primaryRegion,affectedRegions:[...new Set(p.affectedRegions)],priorEditionId:identity,receipts,claims,gap:gap?{id:gap.id,state:gap.state,whatChanged:gap.whatChanged,discriminator:gap.discriminator}:null,route,canonicalStatus:"PROVISIONAL",note:"Receipt and measurement shape checked; original accuracy and admission are not certified."};
  return {...core,packetHash:createHash("sha256").update(JSON.stringify(core)).digest("hex")};
 }
 export type Packet=ReturnType<typeof preparePacket>;
