@@ -5,7 +5,7 @@ export type Edition={version:2;editionId:string;asOf:string;assessments:Assessme
 const obj=(x:unknown)=>x&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,unknown>:{};
 export function validateEdition(input:unknown,now:Date):Edition{
  const r=obj(input);
- if(r.version!==2||typeof r.editionId!=="string"||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(r.editionId)||typeof r.asOf!=="string"||!Number.isFinite(Date.parse(r.asOf))||new Date(r.asOf).toISOString()!==r.asOf||Date.parse(r.asOf)>+now||!Array.isArray(r.assessments)||!Array.isArray(r.unavailable)||r.assessments.length+r.unavailable.length!==slots.length)throw Error("Invalid edition envelope");
+ if(r.version!==2||typeof r.editionId!=="string"||r.editionId.toLowerCase()==="latest"||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(r.editionId)||typeof r.asOf!=="string"||!Number.isFinite(Date.parse(r.asOf))||new Date(r.asOf).toISOString()!==r.asOf||Date.parse(r.asOf)>+now||!Array.isArray(r.assessments)||!Array.isArray(r.unavailable)||r.assessments.length+r.unavailable.length!==slots.length)throw Error("Invalid edition envelope");
  const seen=new Set<string>(),assessments:Assessment[]=[],unavailable:Edition["unavailable"]=[];
  function admit(m:string,h:string){const k=m+"|"+h;if(!slots.includes(k)||seen.has(k))throw Error("Invalid or duplicate research slot");seen.add(k);}
  for(const raw of r.assessments){

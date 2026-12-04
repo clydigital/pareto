@@ -48,7 +48,7 @@ export function powerStack(raw:unknown,rows:readonly MarketRow[],now:Date){
  const c=latest(ideas.map(x=>consideration(x,i,now)).filter((x):x is NonNullable<ReturnType<typeof consideration>>=>!!x));
  const h=i.holding,invested=h?h.quantity*h.averageCost:null,marketValue=h&&price!==null?h.quantity*price:null;
  const pnl=marketValue!==null&&invested!==null?marketValue-invested:null;
- return {...i,price,priceAsOf,priceStatus,priceSource:q?.source??(historical!==null?"Provider completed close":null),invested,marketValue,pnl,pnlPct:pnl!==null&&invested!==null?100*pnl/invested:null,valuation:v,upsidePct:v?.status==="CURRENT"&&price!==null?100*(v.base/price-1):null,consideration:c,attention:c?.status==="CURRENT"?c.action:"UNASSESSED",momentum:r?.momentum??[],ema:r?.scan?.observations.filter(x=>x.warmup==="READY")??[],fourHour:r?.fourHour?.status==="INDICATIVE"?r.fourHour:null};
+ return {...i,price,changePct:q?.changePct??null,priceAsOf,priceStatus,priceSource:q?.source??(historical!==null?"Provider completed close":null),invested,marketValue,pnl,pnlPct:pnl!==null&&invested!==null?100*pnl/invested:null,valuation:v,upsidePct:v?.status==="CURRENT"&&price!==null?100*(v.base/price-1):null,consideration:c,attention:c?.status==="CURRENT"?c.action:"UNASSESSED",momentum:r?.momentum??[],ema:r?.scan?.observations.filter(x=>x.warmup==="READY")??[],fourHour:r?.fourHour?.status==="INDICATIVE"?r.fourHour:null};
  });
  const totals=["USD","MYR"].map(currency=>{
  const held=items.filter(i=>i.currency===currency&&i.holding),priced=held.filter(i=>i.marketValue!==null);
