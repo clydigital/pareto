@@ -1,0 +1,8 @@
+import test from "node:test";import assert from "node:assert/strict";import {readFileSync} from "node:fs";import {runInNewContext} from "node:vm";import {readModel} from "../web/read-model.ts";
+test("V0.5 all fifteen empty-state pages render from real read model without fixtures",async()=>{
+ const elements=new Map<string,any>();const el=(id:string)=>{if(!elements.has(id))elements.set(id,{innerHTML:"",textContent:"",value:"",open:false,classList:{toggle(){},remove(){}},addEventListener(){},close(){},showModal(){}});return elements.get(id);};
+ const model={...readModel({},new Date()),official:{positioning:[],changes:[],receipt:{}},refreshReceipt:{},xWire:{status:"UNAVAILABLE"}};
+ const ctx={document:{getElementById:el,addEventListener(){},body:{classList:{toggle(){},contains(){return false;}}}},window:{addEventListener(){}},location:{hash:""},localStorage:{getItem(){return "[]";},setItem(){}},fetch:async()=>({ok:true,json:async()=>model}),console,innerWidth:1400};
+ const code=readFileSync(new URL("../web/app.js",import.meta.url),"utf8");
+ await runInNewContext(code+"\n(async()=>{await refresh();if(pages.length!==15)throw Error('Expected 15 pages');for(const p of pages){navigate(p.id);if(!document.getElementById('content').innerHTML.includes('<h1>'))throw Error('No page '+p.id);}navigate('research-tools');$('riskCapital').value='10000';$('riskPct').value='1';$('stopDist').value='2';$('pointValue').value='1';calculate('risk');if(!$('riskOut').textContent.includes('50.00'))throw Error('Risk calculation failed');queueStudy('conditional-recovery');if(studies.length!==1)throw Error('Queue failed');})()",ctx);
+});
