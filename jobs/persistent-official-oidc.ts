@@ -5,6 +5,7 @@ import {collectionHealth} from "../research/collection-health.ts";
 import {collectHostedMarket} from "./hosted-market-pilot.ts";
 import {collectBulkMarket} from "../collectors/massive-bulk-market.ts";
 import {officialDashboard} from "../research/official-dashboard.ts";
+import {readEarningsArchive} from "../core/earnings-archive.ts";
 import {mkdtemp,writeFile,readFile,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -24,7 +25,10 @@ async function publish(l:any,payload:any,now:Date){
  const snapshot=officialDashboard(payload,now);
  let preparation:any={status:"UNAVAILABLE"};
  try{
- const context=await call("research_context"),prepared=prepareHostedPacket(snapshot,context,now);
+ const context=await call("research_context");
+ const archive=readEarningsArchive(context.earnings,now);
+ if(archive.rows.length&&Buffer.byteLength(JSON.stringify({...payload,earningsArchive:archive.rows}))<=1800000){payload.earningsArchive=archive.rows;Object.assign(snapshot,{earningsArchive:archive});}
+ const prepared=prepareHostedPacket(snapshot,context,now);
  const candidate={...payload,researchPacket:{version:1,...prepared}};
  if(Buffer.byteLength(JSON.stringify(candidate))<=1800000){
  Object.assign(payload,{researchPacket:candidate.researchPacket});
