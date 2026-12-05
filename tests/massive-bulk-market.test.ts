@@ -26,3 +26,16 @@ test("one bounded request per invocation and explicit approvals",async()=>{
  const next=await collectBulkMarket(cache,env,transport,()=>now);assert.equal(next.status,"ACQUIRED");assert.equal(requests,1);assert.equal(readBulkMarket(next.cache,now).coveredSessions,1);
  const second=await collectBulkMarket(next.cache,env,transport,()=>now);assert.equal(requests,2);assert.equal(readBulkMarket(second.cache,now).coveredSessions,2);
 });
+
+import {importMarketSeed} from "../jobs/market-seed.ts";
+test("connector bulk bootstrap uses all six sessions without replacing history",()=>{
+ const seed={id:"connector-bulk-fixture",kind:"MASSIVE_GROUPED_CONNECTOR",adjusted:false,retrievedAt:now.toISOString(),days:sessions.map((s,i)=>({session:s,results:raw(s,100-i).results.filter(r=>r.T!=="PRIVATE")}))};
+ const previous={version:1,entries:{"market-pilot":{value:{history:{SPY:{fixture:true}}}}}};
+ const r=importMarketSeed(previous,seed,now);
+ assert.equal(r.payload.connectorSeedId,seed.id);assert.equal(readBulkMarket(r.payload,now).coveredSessions,6);
+ assert.equal(readBulkMarket(r.payload,now).rows.find(x=>x.symbol==="XLK")!.returns[5],(100/95-1)*100);
+ assert.deepEqual(r.payload.entries["market-pilot"],previous.entries["market-pilot"]);
+ assert.throws(()=>importMarketSeed(previous,{...seed,adjusted:true},now));
+ assert.throws(()=>importMarketSeed(previous,{...seed,days:[...seed.days.slice(0,5),seed.days[0]]},now));
+ assert.throws(()=>importMarketSeed(previous,{...seed,days:seed.days.map((d,i)=>i?d:{...d,results:raw(d.session).results})},now));
+});
