@@ -18,3 +18,11 @@ export function marketActivation(env:NodeJS.ProcessEnv=process.env){
  const status=credential==="CONFLICT"?"CREDENTIAL_CONFLICT":credential==="MISSING"?"NO_CREDENTIAL":!requested?"NOT_APPROVED":"CONFIGURED";
  return {credential,requested,scheduledOptIn,eligible:requested&&credential==="PRESENT",status,providerEntitlement:"UNVERIFIED",providerRequests:0} as const;
 }
+
+/** Massive is independent from Twelve Data. The same existing market lease
+ * bounds the invocation, but a missing Twelve credential never blocks bulk. */
+export function bulkMarketActivation(env:NodeJS.ProcessEnv=process.env){
+ const requested=env.PARETO_MARKET_APPROVED==="yes"&&env.PARETO_BULK_MARKET==="yes";
+ const configured=!!env.MASSIVE_API_KEY?.trim();
+ return {requested,configured,eligible:requested&&configured,status:!requested?"NOT_APPROVED":configured?"CONFIGURED":"NO_CREDENTIAL",providerRequests:0} as const;
+}
