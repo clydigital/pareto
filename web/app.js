@@ -223,7 +223,7 @@ function historicalPowerStackReview(){
 }
 function psPage(){
  if(snapshot.publicResearch)return '<div class="ps-page">'+researchReviewPanel("EQUITY")+(snapshot.powerStackReview?.status==="HISTORICAL"?historicalPowerStackReview():"")+reportIndex(["AI16","INVESTIGATION","EVENTS"],true)+card("Position and valuation context",'<div class="inside"><p>Investment research is available without sign-in. Account quantities, cash and cost basis are not included; current entry prices and valuations require verified observations.</p><div class="toolbar">'+pageLink("Company evidence","fundamentals")+pageLink("Market conditions","markets")+pageLink("EMA scanner","ema-scanner")+pageLink("Position sizing tools","research-tools")+'</div></div>')+'</div>';
- return '<div class="ps-page">'+researchReviewPanel("EQUITY")+historicalPowerStackReview()+(snapshot.portfolio.status==="READY"?psPageContent():historicalPortfolioPanel()+psPageContent())+'</div>';
+ return '<div class="ps-page">'+researchReviewPanel("EQUITY")+historicalPowerStackReview()+reportIndex(["AI16","INVESTIGATION","EVENTS"],true)+(snapshot.portfolio.status==="READY"?psPageContent():historicalPortfolioPanel()+psPageContent())+'</div>';
 }
 function psPageContent(){
  const p=snapshot.portfolio;
