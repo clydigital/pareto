@@ -49,11 +49,17 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  const calendarNow=clock(),calendar=mergeCalendarBootstrap(mergeOfficial({},{},{},{version:1,entries},calendarNow).calendar,+calendarNow);
  const vintagePlan=vintageJobs(calendar.events,+calendarNow);
  const allowed=new Set(vintagePlan.map(j=>j.key));
- for(const id of Object.keys(entries))if(id.startsWith("calendar-vintage-")&&!allowed.has(id))delete entries[id];
+ for(const id of Object.keys(entries))if(id.startsWith("calendar-vintage-")&&id!=="calendar-vintage-attempts"&&!allowed.has(id))delete entries[id];
+ // Keep attempt receipts separate from successful observations; repeated provider failure
+ // must not starve other metrics. This is a bounded derived cache, not a historical source archive.
+ const attemptKey="calendar-vintage-attempts",rawAttempts=entries[attemptKey]?.value;
+ const attempts:Record<string,string>=rawAttempts&&typeof rawAttempts==="object"&&!Array.isArray(rawAttempts)?Object.fromEntries(Object.entries(rawAttempts).filter(([k,v])=>allowed.has(k)&&typeof v==="string"&&Number.isFinite(Date.parse(v)))) as Record<string,string>:{};
  if(env.FRED_API_KEY?.trim()){
-  const due=vintagePlan.filter(j=>!entries[j.key]||+calendarNow-Date.parse(entries[j.key].checkedAt)>=168*3600000).slice(0,8);
-  for(const job of due)await run(job.key,168,()=>fetchCalendarVintage(job,env.FRED_API_KEY!,transport,clock()));
- }
+  const due=vintagePlan.filter(j=>(!entries[j.key]||+calendarNow-Date.parse(entries[j.key].checkedAt)>=168*3600000)&&(!attempts[j.key]||+calendarNow-Date.parse(attempts[j.key])>=12*3600000))
+   .sort((a,b)=>(Date.parse(attempts[a.key]??"1970-01-01")-Date.parse(attempts[b.key]??"1970-01-01"))).slice(0,8);
+  for(const job of due){attempts[job.key]=clock().toISOString();await run(job.key,168,()=>fetchCalendarVintage(job,env.FRED_API_KEY!,transport,clock()));}
+ }else if(vintagePlan.length)results.push({id:"calendar-vintages",status:"NO_CREDENTIAL"});
+ if(vintagePlan.length)entries[attemptKey]=cacheEntry(attempts,clock(),entries[attemptKey]);
  await run("cftc",24,async()=>{const u=new URL(CFTC_URL);u.searchParams.set("$where","cftc_contract_market_code in ('088691','067651')");u.searchParams.set("$order","report_date_as_yyyy_mm_dd DESC");u.searchParams.set("$limit","120");return parseCot(JSON.parse(await boundedText(u,transport,{accept:"application/json"})),clock());});
  if(env.SEC_USER_AGENT&&/@/.test(env.SEC_USER_AGENT)&&env.SEC_USER_AGENT.length<200){for(const s of Object.keys(SEC_ISSUERS) as (keyof typeof SEC_ISSUERS)[])await run("sec-"+s,6,async()=>parseSecFilings(s,JSON.parse(await boundedText(new URL("https://data.sec.gov/submissions/CIK"+SEC_ISSUERS[s]+".json"),transport,{"User-Agent":env.SEC_USER_AGENT!,accept:"application/json"})),clock()));}
  else results.push({id:"sec",status:"CONTACT_REQUIRED"});
