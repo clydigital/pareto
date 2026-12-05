@@ -27,3 +27,6 @@
 .ps-page .ps-values{grid-template-columns:minmax(0,1fr) minmax(96px,140px)}
 .ps-page .ps-top{flex-wrap:wrap}
 @media(max-width:420px){.ps-page .ps-values{grid-template-columns:minmax(0,1fr)}.ps-page .ps-rail{max-width:160px}}
+
+.live-widget-frame{display:block;width:100%;height:760px;border:1px solid var(--line,#d4d9dc);border-radius:8px;background:#fff;}
+@media(max-width:780px){.live-widget-frame{height:800px;}}
