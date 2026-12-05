@@ -362,7 +362,7 @@ function calculate(k){const n=id=>$(id)?.value.trim()?Number($(id).value):NaN,po
 // Poll the owner-only snapshot, never the external providers. Avoid interrupting
 // calculators, open detail dialogs, or hidden tabs. Auth expiry still clears private data.
 function pollPrivateSnapshot(){
- if(typeof window.paretoIsSignedIn!=="function"||!window.paretoIsSignedIn()||document.visibilityState!=="visible"||$("drawer").open||page==="research-tools"||document.activeElement?.matches?.("input,textarea,select"))return;
+ if(typeof window.paretoIsSignedIn!=="function"||!window.paretoIsSignedIn()||document.visibilityState!=="visible"||$("drawer").open||(page==="research-tools"||page==="live-markets")||document.activeElement?.matches?.("input,textarea,select"))return;
  refresh();
 }
 const initial=location.hash.slice(1);if(pages.some(p=>p.id===initial))page=initial;render();refresh();
