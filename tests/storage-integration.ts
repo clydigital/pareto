@@ -109,3 +109,16 @@ const seeded={...payload2,connectorSeedId:"connector-fixture"};
 sql("set role service_role;select public.pareto_cache_commit_dashboard('"+seedLease.lease+"',"+seedLease.revision+",'"+JSON.stringify(seeded)+"','"+JSON.stringify(snapshot3)+"');");
 assert.equal(JSON.parse(sql("set role service_role;select public.pareto_cache_acquire_seed();")).status,"NO_PENDING_SEED");
 sql("set role authenticated;select public.pareto_cache_acquire_seed();",admin,false);
+
+sql(readFileSync(new URL("../storage/research-editions.sql",import.meta.url),"utf8"));
+const stamp=new Date(Date.now()-60000).toISOString(),edition={version:2,editionId:"fixture-hosted",asOf:stamp,assessments:[],unavailable:Array.from({length:18},(_,i)=>({market:"fixture",horizon:String(i),reason:"Fixture"}))};
+const rpc=(e:any)=>"select public.pareto_publish_research_edition('"+JSON.stringify(e)+"'::jsonb,'"+ "a".repeat(64)+"');";
+assert.equal(JSON.parse(sql("set role service_role;"+rpc(edition))).status,"PUBLISHED");
+assert.equal(JSON.parse(sql("set role service_role;"+rpc(edition))).status,"ALREADY_PUBLISHED");
+sql("set role service_role;"+rpc({...edition,unavailable:[]}),admin,false);
+sql("set role service_role;"+rpc({...edition,editionId:"older",asOf:new Date(Date.now()-120000).toISOString()}),admin,false);
+sql("set role authenticated;"+rpc(edition),admin,false);
+sql("set role anon;select * from public.pareto_research_editions;",admin,false);
+assert.equal(sql("set role authenticated;set request.jwt.claim.sub='22222222-2222-4222-8222-222222222222';select count(*) from public.pareto_research_editions;"),"0");
+assert.equal(sql("set role authenticated;set request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';select count(*) from public.pareto_research_editions;"),"1");
+sql("set role service_role;update public.pareto_research_editions set edition_id='changed';",admin,false);
