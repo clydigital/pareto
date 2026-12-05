@@ -1,0 +1,58 @@
+// Official-source dated calendar bootstrap. Public release schedules only.
+// Last source review: 6 December 2026 MYT (date precision).
+// A schedule is not a release actual or a consensus forecast.
+const checked="2026-12-05T16:00:00.000Z";
+const bls="https://www.bls.gov/schedule/2026/12_sched_list.htm",fed="https://www.federalreserve.gov/newsevents/2026-december.htm",bea="https://www.bea.gov/news/schedule",census="https://www.census.gov/retail/release_schedule.html",rba="https://www.rba.gov.au/cash-rate-target-overview.html";
+const seeds=[
+["us-jolts-2026-10","JOLTS job openings","October 2026","US","HIGH","thousands","2026-12-01T10:00:00-05:00",bls],
+["us-payrolls-2026-11","US employment situation (NFP / unemployment)","November 2026","US","HIGH","thousands","2026-12-04T08:30:00-05:00",bls],
+["au-rba-2026-12","RBA policy decision","December 2026","AU","HIGH","percent","2026-12-08T14:30:00+11:00",rba],
+["us-productivity-2026-q3","Productivity and costs (revised)","Q3 2026","US","MEDIUM","percent","2026-12-08T08:30:00-05:00",bls],
+["us-trade-2026-10","US international trade","October 2026","US","MEDIUM","decision","2026-12-08T08:30:00-05:00",bea],
+["us-fed-2026-12","FOMC rate decision and projections","December 2026","US","HIGH","percent","2026-12-09T14:00:00-05:00",fed],
+["us-fed-presser-2026-12","FOMC press conference","December 2026","US","HIGH","decision","2026-12-09T14:30:00-05:00",fed],
+["us-cpi-2026-11","US CPI","November 2026","US","HIGH","percent","2026-12-10T08:30:00-05:00",bls],
+["us-real-earnings-2026-11","Real earnings","November 2026","US","MEDIUM","percent","2026-12-10T08:30:00-05:00",bls],
+["us-ppi-2026-11","US PPI","November 2026","US","HIGH","percent","2026-12-15T08:30:00-05:00",bls],
+["us-retail-2026-11","US retail sales","November 2026","US","HIGH","percent","2026-12-16T08:30:00-05:00",census],
+["us-industrial-2026-11","Industrial production","November 2026","US","MEDIUM","percent","2026-12-16T09:15:00-05:00",fed],
+["us-import-prices-2026-11","US import and export prices","November 2026","US","MEDIUM","percent","2026-12-17T08:30:00-05:00",bls],
+["us-gdp-2026-q3-3","GDP third estimate","Q3 2026","US","HIGH","percent","2026-12-23T08:30:00-05:00",bea],
+["us-pce-2026-11","Personal income and outlays (PCE)","November 2026","US","HIGH","percent","2026-12-23T08:30:00-05:00",bea],
+["us-fed-minutes-2026-12","FOMC minutes","December 2026 meeting","US","HIGH","decision","2026-12-30T14:00:00-05:00",fed]
+];
+export function scheduleBootstrap(now=Date.now()){
+ if(now<Date.parse(checked)||now>Date.parse("2027-01-07T00:00:00Z"))return [];
+ return seeds.map(([id,title,period,region,importance,unit,at,scheduleUrl])=>({id,title,period,region,importance,unit,scheduledAt:new Date(at).toISOString(),scheduleCheckedAt:checked,scheduleUrl,forecasts:[],releases:[],forecast:null,firstActual:null,latestActual:null,previous:null,surprise:null,status:Date.parse(at)>now?"UPCOMING":"AWAITING_ACTUAL",scheduleBasis:"DATED_OFFICIAL_BOOTSTRAP"})).filter(e=>Date.parse(e.scheduledAt)>=now-14*86400000&&Date.parse(e.scheduledAt)<=now+45*86400000);
+}
+function category(e){
+ const t=e.title.toLowerCase();
+ if(/press conference/.test(t))return "fed-presser";
+ if(/fomc minutes/.test(t))return "fed-minutes";
+ if(/fomc.*(?:decision|meeting)/.test(t))return "fed";
+ if(/job openings|jolts/.test(t))return "jolts";
+ if(/employment situation|nonfarm payroll/.test(t))return "payroll";
+ if(/consumer price index|\bcpi\b/.test(t))return "cpi";
+ if(/producer price index|\bppi\b/.test(t))return "ppi";
+ if(/productivity and costs/.test(t))return "productivity";
+ if(/real earnings/.test(t))return "earnings";
+ if(/import and export price/.test(t))return "import";
+ if(/personal income and outlays/.test(t))return "pce";
+ if(/international trade/.test(t))return "trade";
+ if(/retail sales|retail and food services/.test(t))return "retail";
+ if(/gdp.*third estimate/.test(t))return "gdp3";
+ return null;
+}
+// Match exact date/region/event family only; preserve current validated actuals.
+// A newly captured schedule wins over a dated bootstrap; no source timestamps
+// are invented. Never replace a released event with a schedule-only row.
+export function mergeCalendarBootstrap(calendar,now=Date.now()){
+ const events=[...(Array.isArray(calendar?.events)?calendar.events:[])];
+ for(const e of scheduleBootstrap(now)){
+ const match=events.find(x=>x.id===e.id||x.region===e.region&&x.scheduledAt?.slice(0,10)===e.scheduledAt.slice(0,10)&&category(x)!==null&&category(x)===category(e));
+ if(!match)events.push(e);
+ }
+ events.sort((a,b)=>Date.parse(a.scheduledAt)-Date.parse(b.scheduledAt));
+ const reclassified=events.map(e=>({...e,status:e.firstActual?"RELEASED":Date.parse(e.scheduledAt)>now?"UPCOMING":"AWAITING_ACTUAL"}));
+ return {events:reclassified,upcoming:reclassified.filter(e=>e.status==="UPCOMING"),released:reclassified.filter(e=>e.status==="RELEASED"),awaiting:reclassified.filter(e=>e.status==="AWAITING_ACTUAL")};
+}
