@@ -7,3 +7,21 @@ import {planHostedMarket} from "../jobs/hosted-market-pilot.ts";
 test("fresh attempts are not repeated, initial due jobs are mixed",()=>{const a=planHostedMarket(cache,now);assert.equal(a.length,6);assert.equal(a.filter(x=>x.lane==="history").length,3);const lastTried=Object.fromEntries(a.map(x=>[x.key,now.toISOString()]));const b=planHostedMarket({entries:{"market-pilot":{value:{lastTried}}}},now);assert.ok(b.every(x=>!lastTried[x.key]));});
 
 test("new priority histories are allowlisted without expanding six-request reservation",()=>{const a=marketInput({entries:{"market-pilot":{value:{history:{TSLA:{},TTWO:{},NUKZ:{},PRIVATE:{}}}}}});assert.deepEqual(Object.keys(a.history),["TSLA","TTWO","NUKZ"]);const lastTried=Object.fromEntries(["SPY","QQQ","SMH","RSP","IWM","GLD"].map(s=>["history|"+s,now.toISOString()]));const p=planHostedMarket({entries:{"market-pilot":{value:{lastTried}}}},now);assert.equal(p.length,6);assert.deepEqual(p.filter(x=>x.lane==="history").map(x=>x.symbol),["TSLA","TTWO","XYL"]);});
+
+import {HISTORY,COMPACT_HISTORY_BARS} from "../jobs/hosted-market-pilot.ts";
+import {HISTORY_SYMBOLS} from "../collectors/us-etf-history.ts";
+test("all registered histories and XL cache entries survive projection",()=>{
+ assert.deepEqual(new Set(HISTORY),new Set(HISTORY_SYMBOLS));
+ const sectors=HISTORY.filter(s=>s.startsWith("XL"));assert.equal(sectors.length,11);
+ const history=Object.fromEntries(sectors.map(s=>[s,{fixture:s}]));
+ assert.deepEqual(marketInput({entries:{"market-pilot":{value:{history}}}}).history,history);
+ const visited=new Set<string>(),lastTried:Record<string,string>={};
+ for(let i=0;i<20;i++){const t=new Date(+now+i*60000);for(const j of planHostedMarket({entries:{"market-pilot":{value:{lastTried}}}},t)){lastTried[j.key]=t.toISOString();if(j.lane==="history")visited.add(j.symbol);}}
+ assert.ok(sectors.every(s=>visited.has(s)));
+});
+test("compact missing-history requests preserve existing per-run provider limit",async()=>{
+ const sizes:string[]=[];
+ const f=(async(url:URL|string)=>{const u=new URL(String(url));if(u.pathname.endsWith("/time_series"))sizes.push(u.searchParams.get("outputsize")??"");return new Response("",{status:429});}) as typeof fetch;
+ const result=await collectHostedMarket(cache,{PARETO_MARKET_APPROVED:"yes",TWELVEDATA_API_KEY:"fixture"},f,()=>now);
+ assert.equal(result.receipt.attempts,1);assert.deepEqual(sizes,[String(COMPACT_HISTORY_BARS)]);
+});
