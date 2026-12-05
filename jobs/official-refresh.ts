@@ -1,3 +1,4 @@
+import {fetchMalaysiaMacro} from "../collectors/malaysia-macro.ts";
 import {vintageJobs} from "../web/calendar-values.js";
 import {mergeCalendarBootstrap} from "../web/calendar-bootstrap.js";
 import {fetchCalendarVintage} from "../collectors/calendar-vintages.ts";
@@ -23,6 +24,8 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  if(s[0].startsWith("BAML")&&env.PARETO_ICE_DATA_APPROVED!=="yes"){results.push({id:s[0],status:"RIGHTS_UNCONFIRMED"});continue;}
  await run(s[0],s[5],()=>fetchFred(s,env.FRED_API_KEY!,transport,clock()));
  }
+ await run("my-fx",12,()=>fetchMalaysiaMacro("fx",transport,clock()));
+ await run("my-cpi",24,()=>fetchMalaysiaMacro("cpi",transport,clock()));
  await run("treasury",6,()=>fetchTreasury(transport,clock()));
  await run("treasury-real",6,()=>fetchTreasuryReal(transport,clock()));
  await run("jgb2y",6,async()=>parseJgb(await boundedText(new URL(JGB_URL),transport),clock()));
