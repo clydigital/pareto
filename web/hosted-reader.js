@@ -1,3 +1,4 @@
+import {attachCalendarValues} from "./calendar-values.js";
 import {mergeCalendarBootstrap} from "./calendar-bootstrap.js";
 import {mergeCreatorFeed,mergeCreatorDossiers} from "./shared-creator-feed.js";
 import {readReportIndex,reviewQueue} from "./research-report-index.js";
@@ -42,7 +43,7 @@ export function assembleResearch(base,context,reportRows,creators,dossiers,now=n
  }
  const withCreators=mergeCreatorFeed(s,Array.isArray(creators)&&creators.length===1?creators[0]:null,+now);
  const enriched=Array.isArray(dossiers)?mergeCreatorDossiers(withCreators,dossiers,+now):{...withCreators,creatorDossierStatus:"UNAVAILABLE"};
- return {...enriched,...(edition??{}),calendar:mergeCalendarBootstrap(enriched.calendar,+now),thesisMemory:thesis,researchVault:{status,reports,rejected,failedLanes,reviews:reviewQueue(reports,s,+now)},hostedNotice:"Research desk · no sign-in required. Source dates and evidence status retained. Restricted provider feeds and account data are not included."};
+ return {...enriched,...(edition??{}),calendar:attachCalendarValues(mergeCalendarBootstrap(enriched.calendar,+now),enriched.macro,[],[],+now,Number.isFinite(Date.parse(enriched.generatedAt))?Date.parse(enriched.generatedAt):+now),thesisMemory:thesis,researchVault:{status,reports,rejected,failedLanes,reviews:reviewQueue(reports,s,+now)},hostedNotice:"Research desk · no sign-in required. Source dates and evidence status retained. Restricted provider feeds and account data are not included."};
 }
 window.paretoReadSnapshot=async()=>{
  const base=await fetch("./api/snapshot.json",{cache:"no-store"});if(!base.ok)throw Error("Base schema unavailable");
