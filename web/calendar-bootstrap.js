@@ -16,7 +16,7 @@ const seeds=[
 ["us-ppi-2026-11","US PPI","November 2026","US","HIGH","percent","2026-12-15T08:30:00-05:00",bls],
 ["us-retail-2026-11","US retail sales","November 2026","US","HIGH","percent","2026-12-16T08:30:00-05:00",census],
 ["us-industrial-2026-11","Industrial production","November 2026","US","MEDIUM","percent","2026-12-16T09:15:00-05:00",fed],
-["uk-boe-2026-12","Bank of England policy decision","December 2026","UK","HIGH","percent","2026-12-17T12:00:00+00:00","https://www.bankofengland.co.uk/events/upcoming-events"],
+["uk-boe-2026-12","Bank of England policy decision","December 2026","UK","HIGH","percent","2026-12-17T12:00:00+00:00","https://www.bankofengland.co.uk/monetary-policy-summary-and-minutes/2026/december-2026"],
 ["eu-ecb-2026-12","ECB policy decision","December 2026","EU","HIGH","percent","2026-12-17T14:15:00+01:00","https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html"],
 ["eu-ecb-presser-2026-12","ECB press conference","December 2026","EU","HIGH","decision","2026-12-17T14:45:00+01:00","https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html"],
 ["us-import-prices-2026-11","US import and export prices","November 2026","US","MEDIUM","percent","2026-12-17T08:30:00-05:00",bls],
@@ -29,7 +29,7 @@ export function scheduleBootstrap(now=Date.now()){
  return seeds.map(([id,title,period,region,importance,unit,at,scheduleUrl])=>({id,title,period,region,importance,unit,scheduledAt:new Date(at).toISOString(),scheduleCheckedAt:checked,scheduleUrl,forecasts:[],releases:[],forecast:null,firstActual:null,latestActual:null,previous:null,surprise:null,status:Date.parse(at)>now?"UPCOMING":"AWAITING_ACTUAL",scheduleBasis:"DATED_OFFICIAL_BOOTSTRAP"})).filter(e=>Date.parse(e.scheduledAt)>=now-14*86400000&&Date.parse(e.scheduledAt)<=now+45*86400000);
 }
 function category(e){
- const t=e.title.toLowerCase();
+ const t=typeof e.title==="string"?e.title.toLowerCase():"";
  if(/fomc press conference/.test(t))return "fed-presser";
  if(/ecb press conference/.test(t))return "ecb-presser";
  if(/ecb.*(?:policy|rate) decision/.test(t))return "ecb";
@@ -50,16 +50,27 @@ function category(e){
  if(/gdp.*third estimate/.test(t))return "gdp3";
  return null;
 }
-// Match exact date/region/event family only; preserve current validated actuals.
-// A newly captured schedule wins over a dated bootstrap; no source timestamps
-// are invented. Never replace a released event with a schedule-only row.
+// Compare reference periods first to suppress superseded dates, never unrelated releases.
+function referencePeriod(e){
+ const text=String(e.period??"")+" "+String(e.title??"");
+ const m=text.match(/\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+(20\d\d)\b/i);
+ if(m)return m[1].toLowerCase()+" "+m[2];
+ const q=text.match(/\b(?:Q([1-4])|([1-4])(?:st|nd|rd|th)\s+Quarter)\s+(20\d\d)\b/i);
+ return q?"q"+(q[1]??q[2])+" "+q[3]:null;
+}
+function sameRelease(a,b){
+ if(a.id===b.id)return true;
+ if(a.region!==b.region||!category(a)||category(a)!==category(b))return false;
+ const pa=referencePeriod(a),pb=referencePeriod(b);
+ if(pa&&pb)return pa===pb;
+ return a.scheduledAt.slice(0,10)===b.scheduledAt.slice(0,10);
+}
 export function mergeCalendarBootstrap(calendar,now=Date.now()){
- const events=(Array.isArray(calendar?.events)?calendar.events:[]).filter(e=>e&&Number.isFinite(Date.parse(e.scheduledAt))&&(e.scheduleBasis!=="DATED_OFFICIAL_BOOTSTRAP"||Date.parse(e.scheduledAt)>=now-14*86400000&&now<=Date.parse("2027-01-07T00:00:00Z")));
- for(const e of scheduleBootstrap(now)){
- const match=events.find(x=>x.id===e.id||x.region===e.region&&x.scheduledAt?.slice(0,10)===e.scheduledAt.slice(0,10)&&category(x)!==null&&category(x)===category(e));
- if(!match)events.push(e);
- }
- events.sort((a,b)=>Date.parse(a.scheduledAt)-Date.parse(b.scheduledAt));
- const reclassified=events.map(e=>({...e,status:e.firstActual?"RELEASED":Date.parse(e.scheduledAt)>now?"UPCOMING":"AWAITING_ACTUAL"}));
+ const events=(Array.isArray(calendar?.events)?calendar.events:[]).filter(e=>e&&typeof e.title==="string"&&Number.isFinite(Date.parse(e.scheduledAt))&&(e.scheduleBasis!=="DATED_OFFICIAL_BOOTSTRAP"||e.firstActual||Date.parse(e.scheduledAt)>=now-14*86400000&&now<=Date.parse("2027-01-07T00:00:00Z")));
+ const authoritative=events.filter(e=>e.scheduleBasis!=="DATED_OFFICIAL_BOOTSTRAP");
+ const retained=events.filter(e=>e.scheduleBasis!=="DATED_OFFICIAL_BOOTSTRAP"||e.firstActual||!authoritative.some(x=>sameRelease(x,e)));
+ for(const e of scheduleBootstrap(now))if(!retained.some(x=>sameRelease(x,e)))retained.push(e);
+ retained.sort((a,b)=>Date.parse(a.scheduledAt)-Date.parse(b.scheduledAt));
+ const reclassified=retained.map(e=>({...e,status:e.firstActual?"RELEASED":Date.parse(e.scheduledAt)>now?"UPCOMING":"AWAITING_ACTUAL"}));
  return {events:reclassified,upcoming:reclassified.filter(e=>e.status==="UPCOMING"),released:reclassified.filter(e=>e.status==="RELEASED"),awaiting:reclassified.filter(e=>e.status==="AWAITING_ACTUAL")};
 }
