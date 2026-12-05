@@ -34,3 +34,22 @@ export function mergeCreatorDossiers(snapshot,input,now=Date.now()){
  }
  return {...snapshot,creatorDossierStatus:"CONNECTED",intelligence:{...snapshot.intelligence,records:(snapshot.intelligence?.records??[]).map(r=>{const d=map.get(r.id);return r.kind==="CREATOR"&&r.transcriptStatus!=="UNAVAILABLE"&&d&&r.publisher===d.publisher&&Date.parse(r.publishedAt)===Date.parse(d.publishedAt)?{...r,dossier:d}:r;})}};
 }
+
+// Report-derived review recovery is stored independently of the rotating upstream
+// cache. Never downgrade a reviewed record to pending; a newer genuine review
+// wins. The source marker is display context, not proof of new retrieval.
+export function mergeRecoveredCreatorFeed(snapshot,recovered,dossiers,now=Date.now()){
+ if(!recovered||!Array.isArray(recovered.records)||recovered.records.length>30||!Array.isArray(recovered.dossiers)||recovered.dossiers.length>30||!Number.isFinite(Date.parse(recovered.refreshed_at))||Date.parse(recovered.refreshed_at)>now+60000)return Array.isArray(dossiers)?mergeCreatorDossiers(snapshot,dossiers,now):{...snapshot,creatorDossierStatus:"UNAVAILABLE"};
+ const validated=mergeCreatorFeed({...snapshot,intelligence:{...snapshot.intelligence,records:[]}},recovered,now).intelligence.records;
+ const existing=new Map((snapshot.intelligence?.records??[]).map(r=>[r.id,r]));
+ for(const r of validated){
+  const old=existing.get(r.id),raw=recovered.records.find(x=>x.id===r.id);
+  if(old&&old.transcriptStatus!=="UNAVAILABLE"&&(r.transcriptStatus==="UNAVAILABLE"||Date.parse(old.retrievedAt)>=Date.parse(r.retrievedAt)))continue;
+  existing.set(r.id,{...r,sourceReportMarker:typeof raw?.sourceReportMarker==="string"&&/^CMI-[A-Za-z0-9_-]{1,90}$/.test(raw.sourceReportMarker)?raw.sourceReportMarker:null,recoveredReview:true});
+ }
+ const base={...snapshot,intelligence:{...snapshot.intelligence,records:[...existing.values()].sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt))},creatorRecoveredAt:recovered.refreshed_at};
+ // A current dossier from the ordinary pipeline takes precedence.
+ const all=new Map(recovered.dossiers.map(d=>[d.video_id,d]));
+ for(const d of Array.isArray(dossiers)?dossiers:[])all.set(d.video_id,d);
+ return mergeCreatorDossiers(base,[...all.values()].slice(0,100),now);
+}
