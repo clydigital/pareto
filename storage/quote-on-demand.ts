@@ -32,7 +32,7 @@ export async function handleQuote(req:Request,env:(name:string)=>string|undefine
   if(!Array.isArray(rows)||rows.length!==1||!Number.isSafeInteger(rows[0].revision))return reply(403,{status:"DENIED"});
   const body=obj(await read(new Response(req.body),1024)),symbol=body.symbol,provider=body.market==="US"?"TWELVE":body.market==="MY"?"ISAHAM":null;
   if(!provider||typeof symbol!=="string"||(provider==="TWELVE"?!US.has(symbol):!/^\d{4}$/.test(symbol)))return reply(400,{status:"INVALID"});
-  if(env("PARETO_ON_DEMAND_QUOTES")!=="yes")return reply(200,{status:"NOT_ENABLED"});
+  if(env("PARETO_ON_DEMAND_QUOTES")==="no")return reply(200,{status:"NOT_ENABLED"});
   const a=(env("TWELVE_DATA_API_KEY")??"").trim(),b=(env("TWELVEDATA_API_KEY")??"").trim();
   const i=(env("ISAHAM_API_KEY")??"").trim(),j=(env("iSaham_API_KEY")??"").trim();
   const key=provider==="TWELVE"?(a&&b&&a!==b?"":a||b):(i&&j&&i!==j?"":i||j);
