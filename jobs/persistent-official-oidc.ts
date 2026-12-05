@@ -3,6 +3,7 @@ import {importMarketSeed} from "./market-seed.ts";
 import {prepareHostedPacket} from "../research/hosted-packet.ts";
 import {collectionHealth} from "../research/collection-health.ts";
 import {collectHostedMarket} from "./hosted-market-pilot.ts";
+import {collectBulkMarket} from "../collectors/massive-bulk-market.ts";
 import {officialDashboard} from "../research/official-dashboard.ts";
 import {mkdtemp,writeFile,readFile,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -68,10 +69,12 @@ try{
  if(official.version!==1)throw Error("Official cache not initialized");
  let market:{cache:any;receipt:{status:string;attempts:number|null;results:{id:string;status:string}[]}}={cache:official,receipt:{status:activation.requested&&!activation.eligible?activation.status:"NOT_RUN",attempts:0,results:[]}};
  if(l.marketDue){try{market=await collectHostedMarket(official,process.env,fetch);}catch{market={cache:official,receipt:{status:"FAILED",attempts:null,results:[]}};}}
+ let bulkStatus="NOT_RUN";
+ if(l.marketDue){try{const b=await collectBulkMarket(market.cache,process.env,fetch);market.cache=b.cache;bulkStatus=b.status;}catch{bulkStatus="FAILED";}}
  const now=new Date(),health=collectionHealth(receipt,market.receipt,now);
- const payload={...market.cache,collectionHealth:health,officialReceipt:l.officialDue?receipt:l.payload.officialReceipt??l.payload.receipt??null,marketReceipt:l.marketDue?{...market.receipt,asOf:now.toISOString()}:l.payload.marketReceipt??null,automation:{asOf:now.toISOString(),marketScheduled:activation.scheduledOptIn,marketCredential:activation.credential,marketRequestCap24h:24,officialCooldownHours:6,marketMinimumMinutes:30,scheduledChecksPerDay:3,scheduleTimesMYT:["09:47","16:47","23:47"],scheduleDays:"DAILY_INCLUDING_WEEKENDS",scope:"DAILY_WEEKLY_RESEARCH"}};
+ const payload={...market.cache,bulkReceipt:l.marketDue?{status:bulkStatus,asOf:now.toISOString()}:l.payload.bulkReceipt??null,collectionHealth:health,officialReceipt:l.officialDue?receipt:l.payload.officialReceipt??l.payload.receipt??null,marketReceipt:l.marketDue?{...market.receipt,asOf:now.toISOString()}:l.payload.marketReceipt??null,automation:{asOf:now.toISOString(),marketScheduled:activation.scheduledOptIn,marketCredential:activation.credential,marketRequestCap24h:24,officialCooldownHours:6,marketMinimumMinutes:30,scheduledChecksPerDay:3,scheduleTimesMYT:["09:47","16:47","23:47"],scheduleDays:"DAILY_INCLUDING_WEEKENDS",scope:"DAILY_WEEKLY_RESEARCH"}};
  const r=await publish(l,payload,now);
- console.log(JSON.stringify({status:r.status,revision:r.revision,coverage:health.status,receipt,market:market.receipt}));
+ console.log(JSON.stringify({status:r.status,revision:r.revision,coverage:health.status,receipt,market:market.receipt,bulkStatus}));
  }
  }else throw Error("Explicit collection approval required");
 }catch{console.error("Private cache operation failed; no raw credentials or content logged.");process.exitCode=1;}

@@ -1,9 +1,18 @@
 import {marketInput} from "../jobs/hosted-market-pilot.ts";
 import {mergeOfficial} from "../core/official-evidence.ts";
 import {readModel} from "../web/read-model.ts";
+import {readBulkMarket} from "../collectors/massive-bulk-market.ts";
 // Project only the official cache. No private vault, portfolio or research draft.
 export function officialDashboard(cache:unknown,now:Date){
  const o=mergeOfficial({},{},{},cache,now);
  const m=marketInput(cache),hasMarket=Object.keys(m.history).length+Object.keys(m.compass).length+Object.keys(m.quotes).length>0;
- return {...readModel(m.history,now,m.quotes,{},m.compass,{},o.macro,o.calendar,{},{},o.intelligence),brain:null,refreshReceipt:(cache as any)?.collectionHealth??{},marketReceipt:(cache as any)?.marketReceipt??null,officialReceipt:(cache as any)?.officialReceipt??(cache as any)?.receipt??null,automation:(cache as any)?.automation??null,xWire:{status:"UNAVAILABLE",posts:[],attempts:[]},official:{positioning:o.positioning,changes:o.changes,receipt:o.receipt},hostedScope:hasMarket?"MARKET_AND_OFFICIAL":"OFFICIAL_ONLY"};
+ const model=readModel(m.history,now,m.quotes,{},m.compass,{},o.macro,o.calendar,{},{},o.intelligence);
+ const bulkMarket=readBulkMarket(cache,now);
+ const rows=model.rows.map(r=>{
+  const b=bulkMarket.rows.find(x=>x.symbol===r.symbol);
+  if(!b||b.close===null||r.status==="INDICATIVE"&&r.session===model.expectedSession&&r.returns)return r;
+  // Return-only fallback; no promotion to ready technical history or live quote.
+  return {...r,price:b.close,session:b.session,returns:b.returns,sourceUrl:bulkMarket.sourceUrl,status:"INDICATIVE",reason:"Massive completed close only; technical history unavailable or stale",scan:null,momentum:r.momentum.map(x=>({...x,status:"UNAVAILABLE" as const,k:null,d:null}))};
+ });
+ return {...model,rows,bulkMarket,bulkReceipt:(cache as any)?.bulkReceipt??null,brain:null,refreshReceipt:(cache as any)?.collectionHealth??{},marketReceipt:(cache as any)?.marketReceipt??null,officialReceipt:(cache as any)?.officialReceipt??(cache as any)?.receipt??null,automation:(cache as any)?.automation??null,xWire:{status:"UNAVAILABLE",posts:[],attempts:[]},official:{positioning:o.positioning,changes:o.changes,receipt:o.receipt},hostedScope:hasMarket||bulkMarket.coveredSessions>0?"MARKET_AND_OFFICIAL":"OFFICIAL_ONLY"};
 }
