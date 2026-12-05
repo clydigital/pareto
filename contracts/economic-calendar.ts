@@ -9,7 +9,7 @@ export function readCalendar(input:unknown,now:Date){
  const r=obj(input),raw=r.version===1&&Array.isArray(r.events)&&r.events.length<=500?r.events:[];
  const items=[],seen=new Set<string>(),duplicates=new Set<string>();
  for(const x of raw){const e=obj(x),t=stamp(e.scheduledAt),checked=stamp(e.scheduleCheckedAt);
- if(!str(e.id,100)||!str(e.title)||!str(e.period,60)||!["US","EU","JP","UK","CN","MY","GLOBAL"].includes(String(e.region))||!["HIGH","MEDIUM","LOW"].includes(String(e.importance))||!["percent","index","thousands","millions","bps","decision"].includes(String(e.unit))||!Number.isFinite(t)||!Number.isFinite(checked)||checked>+now||!safeSource(e.scheduleUrl))continue;
+ if(!str(e.id,100)||!str(e.title)||!str(e.period,60)||!["US","EU","JP","UK","CN","MY","AU","CA","NZ","CH","GLOBAL"].includes(String(e.region))||!["HIGH","MEDIUM","LOW"].includes(String(e.importance))||!["percent","index","thousands","millions","bps","decision"].includes(String(e.unit))||!Number.isFinite(t)||!Number.isFinite(checked)||checked>+now||!safeSource(e.scheduleUrl))continue;
  if(seen.has(e.id)){duplicates.add(e.id);continue;}seen.add(e.id);
  const forecasts=(Array.isArray(e.forecasts)?e.forecasts:[]).map(v=>value(v,now)).filter((v):v is Value=>!!v&&stamp(v.at)<t).sort((a,b)=>stamp(b.at)-stamp(a.at));
  let forecast=forecasts[0]??null;if(forecast&&forecasts.some(v=>stamp(v.at)===stamp(forecast!.at)&&v.value!==forecast!.value))forecast=null;
