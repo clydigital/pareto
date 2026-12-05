@@ -32,6 +32,23 @@ const visible=()=>snapshot.rows.filter(r=>(group==="All"||r.group===group)&&(!se
 const filterBar=()=>'<div class="toolbar">'+["All","Indices","Sectors","Themes","Macro proxies","Bonds","Equities"].map(g=>btn(g,"group",g,g===group)).join("")+'</div>';
 
 let screenFilter="All",screenSort=5;
+
+function sectorComparison(){
+ const syms=["XLB","XLC","XLE","XLF","XLI","XLK","XLP","XLRE","XLU","XLV","XLY"],benchmarks=["SPY","RSP","QQQ"];
+ // Compare one consistent source/session. Prefer the dedicated bulk tape when present.
+ const bulk=snapshot.bulkMarket,br=Array.isArray(bulk?.rows)?bulk.rows:[];
+ const bulkReady=bulk?.session===snapshot.expectedSession&&br.some(r=>r.symbol==="SPY"&&r.returns);
+ const data=bulkReady?br:snapshot.rows;
+ const get=s=>data.find(r=>r.symbol===s);
+ const ref=get("SPY"),source=bulkReady?bulk.source:ref?.sourceUrl;
+ const eligible=r=>r&&r.session===snapshot.expectedSession&&(bulkReady||r.status==="INDICATIVE"&&r.sourceUrl===source)&&[1,3,5].every(n=>Number.isFinite(r.returns?.[n]));
+ const rows=syms.map(s=>({s,r:get(s)})).sort((a,b)=>{const x=eligible(a.r)?a.r.returns[5]:null,y=eligible(b.r)?b.r.returns[5]:null;return Number.isFinite(x)&&Number.isFinite(y)?y-x:Number.isFinite(x)?-1:Number.isFinite(y)?1:a.s.localeCompare(b.s);});
+ const count=rows.filter(x=>eligible(x.r)).length,values=rows.filter(x=>eligible(x.r)).map(x=>x.r.returns[5]);
+ const pp=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)?(a-b>0?"+":"")+(a-b).toFixed(2)+" pp":"—";
+ const out=rows.map(({s,r})=>[ticker(rowFor(s)),fmt(r?.price??r?.close),...[1,3,5].map(n=>'<span class="'+tone(eligible(r)?r.returns[n]:null)+'">'+pct(eligible(r)?r.returns[n]:null)+'</span>'),...benchmarks.flatMap(b=>[1,3,5].map(n=>pp(eligible(r)?r.returns[n]:null,eligible(get(b))?get(b).returns[n]:null)))]);
+ return card("XL sector rotation · "+count+"/11 matched",'<div class="inside"><p><b>'+count*3+'/33</b> complete return cells · '+values.filter(x=>x>0).length+'/'+count+' advancing over 5 sessions · '+(values.length>=2?"leader–laggard spread "+(Math.max(...values)-Math.min(...values)).toFixed(2)+" pp":"spread unavailable")+'</p><p class="small">Completed session '+esc(snapshot.expectedSession??"unknown")+' · '+esc(source??"source unavailable")+' · same-source price returns, not fund flows.</p></div>'+table(["Sector","Close","1D","3D","5D",...benchmarks.flatMap(b=>[1,3,5].map(n=>b+" "+n+"D"))],out),"Relative returns in percentage points; unmatched or incomplete observations are excluded from ranks.");
+}
+
 function screenerPage(){
  const filters=["All","Oversold","Overbought","EMA reclaim","Above 50D","Below 50D","Unavailable"];
  const valid=r=>r.status==="INDICATIVE"&&r.session===snapshot.expectedSession;
@@ -55,7 +72,7 @@ function screenerPage(){
  card("Cached opportunities · "+rows.length+" of "+snapshot.rows.length+" instruments",out.length?table(["Instrument","Latest price","1D","3D","5D","Daily Stoch RSI","50D band","Close session"],out):empty("No matching verified observations."),"Price returns use completed sessions; ranking excludes stale/missing data. Short EMA history cannot qualify as a reclaim. Research candidates, not trade decisions.");
 }
 
-function markets(){const rows=visible();return '<div class="toolbar">'+["Table","Price cards"].map(v=>btn(v,"view",v,v===view)).join("")+'</div>'+filterBar()+(view==="Price cards"?'<div class="cards">'+rows.map(r=>'<button class="quote" data-instrument="'+esc(r.symbol)+'">'+rail(r)+'</button>').join("")+'</div>':card("Price and completed-session returns",table(["Instrument","Latest · USD","Quote change","Close 1D","Close 3D","Close 5D","Quote time","Status"],rows.map(r=>[ticker(r),fmt(current(r)),pct(displayQuote(r)?.changePct),...([1,3,5].map(n=>'<span class="'+tone(r.returns?.[n])+'">'+pct(r.returns?.[n])+'</span>')),esc(quoteTime(r)),esc(quoteStatus(r))])),"Quote change uses provider previous close; completed candle returns are separate."))}
+function markets(){const rows=visible();return (group==="All"||group==="Sectors"?sectorComparison():"")+'<div class="toolbar">'+["Table","Price cards"].map(v=>btn(v,"view",v,v===view)).join("")+'</div>'+filterBar()+(view==="Price cards"?'<div class="cards">'+rows.map(r=>'<button class="quote" data-instrument="'+esc(r.symbol)+'">'+rail(r)+'</button>').join("")+'</div>':card("Price and completed-session returns",table(["Instrument","Latest · USD","Quote change","Close 1D","Close 3D","Close 5D","Quote time","Status"],rows.map(r=>[ticker(r),fmt(current(r)),pct(displayQuote(r)?.changePct),...([1,3,5].map(n=>'<span class="'+tone(r.returns?.[n])+'">'+pct(r.returns?.[n])+'</span>')),esc(quoteTime(r)),esc(quoteStatus(r))])),"Quote change uses provider previous close; completed candle returns are separate."))}
 function legacyMomentumCell(m){if(!m||m.status!=="INDICATIVE")return '<span class="small">— · unavailable</span>';return '<b>D '+fmt(m.d)+'</b> <span class="'+tone(m.deltaD)+'">'+(m.deltaD>0?"+":"")+fmt(m.deltaD)+' pts</span><div class="small">K '+fmt(m.k)+' · '+esc(m.zone)+' · '+esc(m.cross==='NONE'?"No cross":m.cross+" cross")+'</div><div class="small">'+esc(m.asOf)+' · '+esc(m.zoneChange.replaceAll("_"," "))+'</div>';}
 function fourCell(q){const b=q?.bands.find(b=>b.period===period);return q?.status==="INDICATIVE"&&b?.status==="READY"?esc(b.position??"—")+'<div class="small">'+fmt(b.ema)+' · '+esc(q.asOf)+'</div>':'<span class="small">'+esc(q?.status==="STALE"?"Stale":b?"Short history":"Unavailable")+'</span>';}
 function momentumTable(r){return table(["Frame","%K","%D","ΔK pts","ΔD pts","D zone","Cross","Zone change","As of"],r.momentum.map(m=>[esc(m.frame),fmt(m.k),fmt(m.d),fmt(m.deltaK),fmt(m.deltaD),esc(m.zone),esc(m.cross),esc(m.zoneChange.replaceAll("_"," ")),esc(m.asOf??"—")]));}
