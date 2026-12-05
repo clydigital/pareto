@@ -21,6 +21,8 @@
     "official": "node --experimental-strip-types jobs/official-refresh.ts",
     "preview:build": "node --experimental-strip-types jobs/build-public-preview.ts",
     "brain": "node --experimental-strip-types jobs/research-brain.ts",
-    "brain:prepare": "node --experimental-strip-types jobs/prepare-brain.ts"
+    "brain:prepare": "node --experimental-strip-types jobs/prepare-brain.ts",
+    "owner:build": "npm run preview:build && node -e \"require('node:fs').copyFileSync('web/owner-reader.js','dist-preview/owner-reader.js')\"",
+    "owner:start": "node web/owner-server.js"
   }
 }
