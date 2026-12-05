@@ -27,7 +27,7 @@ export function parseBiquoteCalendar(raw,now=Date.now(),from=now-14*DAY,to=now+1
  if(raw.length&&!events.length)throw Error("No validated biquote events");
  return {events,asOf:new Date(now).toISOString(),rejected:raw.length-events.length,sourceTimeBasis:"RETRIEVED_AT_NOT_PROVIDER_GENERATION"};
 }
-const quoteSymbols={EURUSD:"EUR/USD",USDJPY:"USD/JPY",XAUUSD:"Gold / USD (OTC)",US500:"S&P 500 CFD",NAS100:"Nasdaq 100 CFD"};
+const quoteSymbols={EURUSD:"EUR/USD",USDJPY:"USD/JPY",XAUUSD:"Gold / USD (OTC)",US500:"S&P 500 CFD",USTEC:"Nasdaq 100 CFD"};
 export function parseBiquoteQuotes(raw,now=Date.now()){
  if(!raw||typeof raw!=="object"||Array.isArray(raw))throw Error("Invalid biquote quote response");
  const quotes=[];
