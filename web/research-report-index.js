@@ -61,3 +61,21 @@ export function reviewQueue(reports,snapshot,now=Date.now()){
   return [{...c,label:c.kind==="MARKET"?marketNames[c.instrument]:c.instrument.slice(3),status:Date.parse(c.reviewBy)<=now?"REVIEW_DUE":"DRAFT",technical:technicalRead(c,snapshot,now)}];
  }).sort((a,b)=>Date.parse(b.asOf)-Date.parse(a.asOf));
 }
+
+// Bounded per-reader, in-memory transport fallback. A successful empty response
+// clears previous data; a failed read retains only the last accepted response.
+export function createReadCache(clock=()=>new Date().toISOString()){
+ const cache=new Map(),sequence=new Map();
+ return async function(key,load,accept=Array.isArray){
+  const seq=(sequence.get(key)??0)+1;sequence.set(key,seq);
+  try{
+   const data=await load();if(!accept(data))throw Error("Invalid response shape");
+   const checkedAt=clock();
+   if(sequence.get(key)===seq)cache.set(key,{data,lastSuccess:checkedAt});
+   return {data,state:"READABLE",checkedAt,lastSuccess:checkedAt};
+  }catch{
+   const prior=cache.get(key),checkedAt=clock();
+   return prior?{...prior,state:"RETAINED",checkedAt}:{data:null,state:"UNAVAILABLE",checkedAt,lastSuccess:null};
+  }
+ };
+}
