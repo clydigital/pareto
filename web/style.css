@@ -14,3 +14,16 @@
 
 /* V0.5 · reusable exception-first components */
 .section-title{display:flex;align-items:end;justify-content:space-between;gap:12px;margin:0 0 10px}.section-title h2,.v05-title{font:400 25px/1.2 Georgia,serif}.v05-compass{grid-template-columns:repeat(3,minmax(0,1fr))}.v05-horizons{display:grid;gap:4px;margin-top:10px}.horizon-mini{display:flex;flex-direction:column;gap:3px;background:#f4f5ee;border:1px solid #e3e7dd;border-radius:5px;padding:5px 8px;text-align:left;min-width:0}.horizon-mini>span:first-child{display:flex;align-items:baseline;justify-content:space-between;gap:7px;font-size:12px}.horizon-mini small{font-size:11px;color:var(--muted)}.horizon-mini svg,.mom-bar{width:100%;height:8px;display:block;border-radius:4px}.mom-label{display:flex;justify-content:space-between;gap:6px;align-items:center;font-size:12px}.mom-bar{margin:5px 0}.regime-counts{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.regime-counts span{background:#e9ebe3;padding:5px 9px;border-radius:5px;font-size:13px;font-weight:650}.regime-counts .support{color:var(--green);background:#e2eee3}.regime-counts .challenge{color:var(--red);background:#f4e6e3}.regime-list{border-top:1px solid var(--line);margin:8px 0 12px}.regime-item{display:flex;justify-content:space-between;align-items:start;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}.regime-item>div{min-width:0}.regime-item p{margin:5px 0}.story-row{padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.story-row h3{margin:0}.tool-field{display:flex;flex-direction:column;font-size:13px;font-weight:600;gap:5px;margin-bottom:12px}.tool-field input{width:100%}.tool-output{padding:10px;background:#edf0e7;margin:12px 0 0;border-radius:5px;font-variant-numeric:tabular-nums}.ps-tech{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px}.ps-tech>div{min-width:0}.ps-tech .small{font-size:11px;overflow-wrap:anywhere}.card h3{overflow-wrap:anywhere}td{max-width:420px;overflow-wrap:anywhere}.v05-compass .bias-bottom{margin-top:auto}@media(max-width:1100px){.v05-compass{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:640px){.v05-compass{grid-template-columns:1fr}.section-title{align-items:start;flex-direction:column}.ps-tech{grid-template-columns:1fr!important}.regime-item .tag{font-size:10px}.regime-item{gap:6px}.horizon-mini>span:first-child{flex-wrap:wrap}}
+
+/* Keep long archived research and price rails inside their own columns. */
+.ps-page,.ps-page .card,.ps-page .inside,.ps-page .tablewrap{min-width:0;max-width:100%}
+.ps-page .tablewrap{overflow-x:auto}
+.ps-page .tablewrap table{white-space:normal;min-width:520px}
+.ps-page .tablewrap th,.ps-page .tablewrap td{white-space:normal;overflow-wrap:anywhere;vertical-align:top}
+.ps-page .tablewrap table:has(th:nth-child(6)){min-width:760px}
+.ps-page .tablewrap td{max-width:32ch}
+.ps-page .ps-card,.ps-page .ps-card>*{min-width:0;overflow-wrap:anywhere}
+.ps-page .ps-top>div,.ps-page .ps-values>div{min-width:0}
+.ps-page .ps-values{grid-template-columns:minmax(0,1fr) minmax(96px,140px)}
+.ps-page .ps-top{flex-wrap:wrap}
+@media(max-width:420px){.ps-page .ps-values{grid-template-columns:minmax(0,1fr)}.ps-page .ps-rail{max-width:160px}}
