@@ -64,3 +64,88 @@ export const readBiquoteQuotes=boundedReader(async(transport,clock)=>{
  const u=new URL("https://biquote.io/api/latest");for(const s of Object.keys(quoteSymbols))u.searchParams.append("symbols",s);
  return parseBiquoteQuotes(await boundedJson(u.href,transport,100000),clock());
 },5*60000,{quotes:[],status:"UNAVAILABLE"});
+
+// Provider candle calculations are intentionally separate from exchange ETF
+// analytics. The provider's UTC open-time buckets are not official sessions.
+const techPeriods=[20,50,100,200],techWidths=[1,1,.5,.25];
+const techStamp=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?Z$/.test(x)?Date.parse(x):NaN;
+const techDay=t=>new Date(t).toISOString().slice(0,10);
+const weekStart=t=>{const d=new Date(t);d.setUTCHours(0,0,0,0);d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));return +d;};
+const monthStart=t=>{const d=new Date(t);return Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1);};
+const monthIndex=t=>{const d=new Date(t);return d.getUTCFullYear()*12+d.getUTCMonth();};
+// Same first-close EMA, population SD and 5x warm-up convention as core.
+export function brokerEmaBand(closes,n,m){
+ if(closes.length<n||closes.some(x=>!Number.isFinite(x)||x<=0))return null;
+ let ema=closes[0],alpha=2/(n+1);for(const x of closes.slice(1))ema+=alpha*(x-ema);
+ const tail=closes.slice(-n),mean=tail.reduce((a,b)=>a+b,0)/n,sd=Math.sqrt(tail.reduce((a,b)=>a+(b-mean)**2,0)/n);
+ return {ema,sd,lower:ema-m*sd,upper:ema+m*sd,status:closes.length>=5*n?"READY":"SHORT_WARMUP"};
+}
+// Numerical parity with the core's Wilder 14 / Stoch 14 / SMA 3 / SMA 3.
+export function brokerStochRsi(closes){
+ const n=14,out=closes.map(()=>null);
+ if(closes.length<=n||closes.some(c=>!Number.isFinite(c)||c<=0))return out;
+ const rs=closes.map(()=>null),raw=closes.map(()=>null),ks=closes.map(()=>null);
+ const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+ const rsi=(g,l)=>l===0?g===0?50:100:100-100/(1+g/l);
+ let g=0,l=0;for(let i=1;i<=n;i++){const d=closes[i]-closes[i-1];g+=Math.max(d,0)/n;l+=Math.max(-d,0)/n;}rs[n]=rsi(g,l);
+ for(let i=n+1;i<closes.length;i++){const d=closes[i]-closes[i-1];g=(g*(n-1)+Math.max(d,0))/n;l=(l*(n-1)+Math.max(-d,0))/n;rs[i]=rsi(g,l);}
+ for(let i=2*n-1;i<rs.length;i++){const w=rs.slice(i-n+1,i+1),lo=Math.min(...w),hi=Math.max(...w);if(hi>lo)raw[i]=100*(rs[i]-lo)/(hi-lo);}
+ for(let i=2;i<raw.length;i++){const w=raw.slice(i-2,i+1);if(w.every(x=>x!==null))ks[i]=avg(w);}
+ for(let i=2;i<ks.length;i++){const w=ks.slice(i-2,i+1);if(w.every(x=>x!==null))out[i]={k:ks[i],d:avg(w)};}
+ return out;
+}
+function brokerMomentum(bars,frame){
+ const closes=bars.map(b=>b.close),points=brokerStochRsi(closes),a=points.at(-1),p=points.at(-2);
+ if(!a||!p)return {frame,status:"UNAVAILABLE",sampleCount:bars.length};
+ return {frame,status:"INDICATIVE",asOf:bars.at(-1).at,sampleCount:bars.length,k:a.k,d:a.d,deltaK:a.k-p.k,deltaD:a.d-p.d,zone:a.d>=80?"OVERBOUGHT":a.d<=20?"OVERSOLD":"MID",cross:p.k<=p.d&&a.k>a.d?"BULLISH":p.k>=p.d&&a.k<a.d?"BEARISH":"NONE"};
+}
+// Use only the contiguous supplied tail. Exclude the first (possibly partial)
+// higher period and all open/current periods. Broker holidays / chart parity
+// are not independently verified; never call these exchange-ready signals.
+function brokerPeriods(bars,frame,now){
+ if(frame==="D")return bars;
+ const key=frame==="W"?weekStart:monthStart,current=key(now),m=new Map();
+ for(const b of bars){const k=key(b.t);if(k<current)m.set(k,b);}
+ const a=[...m].slice(1),tail=[];
+ for(let i=a.length-1;i>=0;i--){
+  if(tail.length){const next=a[i+1][0],before=a[i][0];if(frame==="W"?next-before!==7*DAY:monthIndex(next)-monthIndex(before)!==1)break;}
+  tail.unshift(a[i][1]);
+ }
+ return tail;
+}
+export function parseBiquoteTechnical(raw,symbol,now=Date.now()){
+ if(!Object.hasOwn(quoteSymbols,symbol)||!raw||raw.symbol!==symbol||raw.interval!=="1d"||!Array.isArray(raw.bars)||raw.bars.length>1001)throw Error("Invalid daily candle response");
+ const seen=new Map();let rejected=0,open=0;
+ for(const b of raw.bars){
+  const t=techStamp(b?.openTime),values=[b?.open,b?.high,b?.low,b?.close];
+  if(!Number.isFinite(t)||t>now||typeof b?.isOpen!=="boolean"||values.some(x=>!numeric(x)||x<=0)||b.high<Math.max(b.open,b.close,b.low)||b.low>Math.min(b.open,b.close,b.high)){rejected++;continue;}
+  if(b.isOpen){open++;continue;}
+  // Conservatively omit the latest UTC day's candle even if flagged closed.
+  if(techDay(t)>=techDay(now)){open++;continue;}
+  const k=techDay(t),old=seen.get(k);if(old){if(old.t!==t||old.close!==b.close||old.open!==b.open||old.high!==b.high||old.low!==b.low)throw Error("Conflicting daily candles");continue;}
+  seen.set(k,{t,at:b.openTime,open:b.open,high:b.high,low:b.low,close:b.close});
+ }
+ if(rejected)throw Error("Invalid candle in source history");
+ const sorted=[...seen.values()].sort((a,b)=>a.t-b.t);if(!sorted.length)throw Error("No completed candles");
+ const bars=[];for(let i=sorted.length-1;i>=0;i--){if(bars.length&&sorted[i+1].t-sorted[i].t>7*DAY)break;bars.unshift(sorted[i]);}
+ const last=bars.at(-1),status=now-last.t>6*DAY?"STALE":"INDICATIVE";
+ const frames=["D","W","M"].map(frame=>{
+  const a=brokerPeriods(bars,frame,now),closes=a.map(b=>b.close);
+  // Higher-period bands are anchored to the latest completed period; compare
+  // with the latest daily close, as in Pareto's existing scanner.
+  const bands=techPeriods.map((period,i)=>{const v=brokerEmaBand(closes,period,techWidths[i]);return v?{period,multiplier:techWidths[i],...v,position:last.close>v.upper?"ABOVE":last.close<v.lower?"BELOW":"INSIDE",sampleCount:a.length,required:5*period}: {period,multiplier:techWidths[i],status:"INSUFFICIENT",sampleCount:a.length,required:5*period};});
+  return {frame,anchorAt:a.at(-1)?.at??null,bars:a.length,bands,momentum:brokerMomentum(a,frame)};
+ });
+ const returns=Object.fromEntries([1,3,5].map(n=>[n,bars.length>n?100*(last.close/bars.at(-1-n).close-1):null]));
+ return {symbol,label:quoteSymbols[symbol],status,asOf:last.at,close:last.close,returns,frames,closedBars:bars.length,excludedOpen:open,excludedEarlier:sorted.length-bars.length,source:"Biquote indicative mid candles"};
+}
+// At most five read-only requests per half-hour per tab. Each source has its
+// own fallback state; one failed symbol never discards another's observations.
+const techReaders=Object.fromEntries(Object.keys(quoteSymbols).map(symbol=>[symbol,boundedReader(async(transport,clock)=>{
+ const u=new URL("https://biquote.io/api/"+symbol+"/ohlc");u.searchParams.set("interval","1d");u.searchParams.set("limit","500");
+ return {result:parseBiquoteTechnical(await boundedJson(u.href,transport,350000),symbol,clock())};
+},30*60000,{result:null,status:"UNAVAILABLE"})]));
+export async function readBiquoteTechnical(transport=fetch,clock=()=>Date.now()){
+ const entries=await Promise.all(Object.entries(techReaders).map(async([symbol,read])=>({symbol,label:quoteSymbols[symbol],...await read(transport,clock)})));
+ return {entries,expected:entries.length,readable:entries.filter(x=>x.result&&x.status==="READABLE").length,asOf:new Date(clock()).toISOString()};
+}
