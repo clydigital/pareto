@@ -1,3 +1,4 @@
+import {gzipSync,gunzipSync} from "node:zlib";
 import {PILOT_ETFS,HISTORY_SYMBOLS,type HistorySymbol,type History,type DailyBar} from "./us-etf-history.ts";
 import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
 import {scheduledUsEquityCloseHourET,usEquitySessionCalendarBasis} from "../core/bluebelly-us-equity-trading-calendar.ts";
@@ -12,9 +13,14 @@ export function parseTwelveHistory(symbol:HistorySymbol,raw:unknown,now:Date):Hi
  if(!(HISTORY_SYMBOLS as readonly string[]).includes(symbol)||!Number.isFinite(+now))throw Error("Invalid history identity");
  const r=obj(raw),p=obj(r.payload),m=obj(p.meta),retrieved=typeof r.retrievedAt==="string"?Date.parse(r.retrievedAt):NaN,expected=expectedHomeEtfSession(now);
  if(r.provider!=="Twelve Data"||!Number.isFinite(retrieved)||retrieved>+now||!expected||p.status!=="ok"||m.symbol!==symbol||m.interval!=="1day"||m.currency!=="USD"||m.type!==historyAssetType(symbol)||m.exchange_timezone!=="America/New_York"||!mics.has(String(m.mic_code)) )throw Error("History metadata unavailable or mismatched");
- const packed=p.format==="PACKED_OHLC_V1";
+ const compressed=p.format==="PACKED_OHLC_GZIP_V2",packed=p.format==="PACKED_OHLC_V1"||compressed;
  if(p.format!==undefined&&!packed)throw Error("Unknown history encoding");
- const rows=packed?p.packedValues:p.values;
+ let rows=packed?p.packedValues:p.values;
+ if(compressed){
+  if(p.values!==undefined||p.packedValues!==undefined||typeof p.compressedValues!=="string"||p.compressedValues.length>400000||!(/^[A-Za-z0-9+/]+={0,2}$/.test(p.compressedValues)))throw Error("Invalid compressed history");
+  const bytes=Buffer.from(p.compressedValues,"base64");if(bytes.toString("base64")!==p.compressedValues)throw Error("Noncanonical history encoding");
+  rows=JSON.parse(gunzipSync(bytes,{maxOutputLength:600000}).toString("utf8"));
+ }else if(p.compressedValues!==undefined)throw Error("Unexpected compressed history");
  if(!Array.isArray(rows)||rows.length>5000||packed&&p.values!==undefined||!packed&&p.packedValues!==undefined)throw Error("Invalid history encoding");
  const byDay=new Map<string,DailyBar>();
  for(const row of rows){
@@ -45,7 +51,7 @@ export async function fetchTwelveHistory(symbol:HistorySymbol,key:string,transpo
  try{while(true){const c=await reader.read();if(c.done)break;size+=c.value.byteLength;if(size>2000000)throw Error("History body exceeds limit");body+=decoder.decode(c.value,{stream:true});}body+=decoder.decode();}
  finally{await reader.cancel().catch(()=>{});}
  let payload:unknown;try{payload=JSON.parse(body);}catch{throw Error("Invalid history response");}
- const now=clock(),record={provider:"Twelve Data",retrievedAt:now.toISOString(),payload};parseTwelveHistory(symbol,record,now);return record;
+ const now=clock(),record={provider:"Twelve Data",retrievedAt:now.toISOString(),depthRequested:outputsize,payload};parseTwelveHistory(symbol,record,now);return record;
 }
 
 /** Canonical private-cache encoding. Preserve capture time, validated identity,
@@ -53,5 +59,9 @@ export async function fetchTwelveHistory(symbol:HistorySymbol,key:string,transpo
  * No compression of prices, no new observations, no expansion of public access. */
 export function packTwelveHistory(symbol:HistorySymbol,raw:unknown,now:Date){
  const h=parseTwelveHistory(symbol,raw,now),r=obj(raw),m=obj(obj(r.payload).meta);
- return {provider:"Twelve Data",...(r.provenance==="CONNECTOR_CSV_PLUS_EXACT_REFERENCE"?{provenance:r.provenance}:{}),retrievedAt:h.retrievedAt,payload:{status:"ok",meta:{symbol,interval:"1day",currency:"USD",type:m.type,exchange_timezone:m.exchange_timezone,mic_code:m.mic_code},format:"PACKED_OHLC_V1",packedValues:h.bars.slice(-1000).map(b=>[new Date(b.time*1000).toISOString().slice(0,10),b.open!,b.high!,b.low!,b.close,...(b.volume===undefined?[]:[b.volume])])}};
+ const packedValues=h.bars.slice(-1000).map(b=>[new Date(b.time*1000).toISOString().slice(0,10),b.open!,b.high!,b.low!,b.close,...(b.volume===undefined?[]:[b.volume])]);
+ const plain=JSON.stringify(packedValues),compressedValues=gzipSync(plain,{level:9}).toString("base64");
+ const encoding=compressedValues.length+64<plain.length?{format:"PACKED_OHLC_GZIP_V2",compressedValues}:{format:"PACKED_OHLC_V1",packedValues};
+ const depthRequested=Number.isInteger(r.depthRequested)&&Number(r.depthRequested)>=30&&Number(r.depthRequested)<=5000?Number(r.depthRequested):undefined;
+ return {provider:"Twelve Data",...(r.provenance==="CONNECTOR_CSV_PLUS_EXACT_REFERENCE"?{provenance:r.provenance}:{}),...(depthRequested===undefined?{}:{depthRequested}),retrievedAt:h.retrievedAt,payload:{status:"ok",meta:{symbol,interval:"1day",currency:"USD",type:m.type,exchange_timezone:m.exchange_timezone,mic_code:m.mic_code},...encoding}};
 }
