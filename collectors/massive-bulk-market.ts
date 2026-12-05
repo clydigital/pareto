@@ -78,3 +78,25 @@ export async function collectBulkMarket(cache:unknown,env:NodeJS.ProcessEnv,tran
  if(Buffer.byteLength(JSON.stringify(next))>1800000)return {cache,status:"SIZE_LIMIT_RETAINED"};
  return {cache:next,status};
 }
+
+/** One-time owner-authorized connector bootstrap. Retain only the existing
+ * allowlisted symbols, not the full grouped response. Use the same parser as
+ * the scheduled collector; envelope is a compact connector projection. */
+export function importBulkMarketSeed(cache:unknown,raw:unknown,now:Date){
+ const c=obj(cache),s=obj(raw),retrieved=new Date(s.retrievedAt),results:{id:string;status:string}[]=[];
+ if(c.version!==1||s.kind!=="MASSIVE_GROUPED_CONNECTOR"||s.adjusted!==false||typeof s.id!=="string"||!/^connector-[A-Za-z0-9-]{1,80}$/.test(s.id)||!Number.isFinite(+retrieved)||+retrieved>+now||!Array.isArray(s.days)||s.days.length!==6)throw Error("Invalid bulk seed");
+ const expected=bulkSessions(retrieved),active=bulkSessions(now),seen=new Set<string>(),p=readDays(c,now);
+ for(const x of s.days){
+  const d=obj(x),session=d.session;
+  if(typeof session!=="string"||!expected.includes(session)||seen.has(session)||!Array.isArray(d.results)||d.results.length>symbols.size||d.results.some((r:unknown)=>!symbols.has(obj(r).T)))throw Error("Invalid bulk seed day");
+  seen.add(session);
+  const parsed=parseGroupedDay({status:"OK",adjusted:false,results:d.results},session,retrieved);
+  if(!active.includes(session)){results.push({id:session,status:"EXPIRED"});continue;}
+  const old=p.days[session];
+  p.days[session]=old&&Date.parse(old.retrievedAt)>+retrieved?{...old,closes:{...parsed.closes,...old.closes}}:{...parsed,closes:{...old?.closes,...parsed.closes}};
+  results.push({id:session,status:"ACQUIRED"});
+ }
+ const entries=obj(c.entries),next={...c,connectorSeedId:s.id,entries:{...entries,"bulk-market":cacheEntry(p,now,entries["bulk-market"])},bulkReceipt:{status:results.some(r=>r.status==="ACQUIRED")?"CONNECTOR_SEED":"EXPIRED_SEED",asOf:retrieved.toISOString()}};
+ if(Buffer.byteLength(JSON.stringify(next))>1800000)throw Error("Bulk seed exceeds cache bound");
+ return {payload:next,results};
+}
