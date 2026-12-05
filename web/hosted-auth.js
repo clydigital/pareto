@@ -1,4 +1,4 @@
-import {mergeCreatorFeed} from "./shared-creator-feed.js";
+import {mergeCreatorFeed,mergeCreatorDossiers} from "./shared-creator-feed.js";
 import {readPortfolioArchive} from "./portfolio-archive.js";
 import {readPowerStackReview} from "./power-stack-review.js";
 import {readReportIndex,reviewQueue} from "./research-report-index.js";
@@ -117,6 +117,7 @@ window.paretoReadSnapshot=async()=>{
  const creator=await request("/rest/v1/pareto_creator_feed?select=refreshed_at,records&singleton=eq.true",{headers:headers(t)});
  if(epoch!==sessionEpoch)throw Error("Session changed");
  enriched=mergeCreatorFeed(s,Array.isArray(creator)&&creator.length===1?creator[0]:null);
+ try{const dossiers=await request("/rest/v1/pareto_public_creator_dossiers?select=video_id,publisher,published_at,reviewed_at,rows,quality&order=reviewed_at.desc&limit=100",{headers:headers(t)});enriched=mergeCreatorDossiers(enriched,dossiers);}catch{enriched={...enriched,creatorDossierStatus:"UNAVAILABLE"};}
  }catch{enriched={...s,creatorFeedStatus:"UNAVAILABLE"};}
  const [researchVault,thesisMemory,portfolioArchive,edition,powerStackReview,xArchive]=await Promise.all([vaultPromise,thesisPromise,portfolioPromise,editionPromise,decisionPromise,xPromise]);
  if(epoch!==sessionEpoch||token!==t||Date.now()>=expiry)throw Error("Session changed");
@@ -128,7 +129,17 @@ window.paretoReadSnapshot=async()=>{
  }catch{if(epoch===sessionEpoch)clearSession("Private snapshot unavailable. Sign in again.");}
  }
  const r=await fetch("./api/snapshot.json",{cache:"no-store"});if(!r.ok)throw Error("Preview unavailable");const s=await r.json();
- return {...s,hostedNotice:token?"Signed in; awaiting first official collection.":"Public empty-state preview. Sign in for authorized official research."};
+ let open={...s,publicResearch:true,hostedNotice:"Public creator research · no sign-in required. Private account data and licensed market feeds are not included."};
+ try{
+ const rows=await request("/rest/v1/pareto_public_creator_feed?select=refreshed_at,records&singleton=eq.true",{headers:headers(null)});
+ open=mergeCreatorFeed(open,Array.isArray(rows)&&rows.length===1?rows[0]:null);
+ }catch{open={...open,creatorFeedStatus:"UNAVAILABLE"};}
+ try{
+ const dossiers=await request("/rest/v1/pareto_public_creator_dossiers?select=video_id,publisher,published_at,reviewed_at,rows,quality&order=reviewed_at.desc&limit=100",{headers:headers(null)});
+ open=mergeCreatorDossiers(open,dossiers);
+ }catch{open={...open,creatorDossierStatus:"UNAVAILABLE"};}
+ $("mode").textContent="Public research";
+ return open;
 };
 
 void completeGoogle();

@@ -21,3 +21,16 @@ export function mergeCreatorFeed(snapshot,row,now=Date.now()){
  }
  return {...snapshot,intelligence:{...snapshot.intelligence,records:[...records.values()].sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt))},creatorFeedStatus:now-Date.parse(row.refreshed_at)>4*3600000?"STALE":"CONNECTED",creatorFeedAt:row.refreshed_at};
 }
+
+const dossierKinds=new Set(["event","key_player","mechanism","scenario","asset_exposure","verification","trade_idea","next_test","countercase","change"]);
+const bases=new Set(["CREATOR_VIEW","VERIFIED","ANALYSIS","UNRESOLVED"]);
+export function mergeCreatorDossiers(snapshot,input,now=Date.now()){
+ if(!Array.isArray(input)||input.length>100)return {...snapshot,creatorDossierStatus:"UNAVAILABLE"};
+ const map=new Map();
+ for(const x of input){
+  if(!x||!roster.has(x.publisher)||!/^([A-Za-z0-9_-]{11})$/.test(x.video_id)||!Array.isArray(x.rows)||x.rows.length>30||!s(x.quality,1200)||!Number.isFinite(Date.parse(x.published_at))||!Number.isFinite(Date.parse(x.reviewed_at))||Date.parse(x.reviewed_at)<Date.parse(x.published_at)||Date.parse(x.reviewed_at)>now+60000)continue;
+  const rows=x.rows.filter(r=>r&&dossierKinds.has(r.kind)&&bases.has(r.basis)&&s(r.label,160)&&s(r.text,1000)).map(r=>({kind:r.kind,basis:r.basis,label:r.label,text:r.text,evidenceUrl:typeof r.evidenceUrl==="string"&&/^https:\/\/[^\s]+$/.test(r.evidenceUrl)&&r.evidenceUrl.length<=500?r.evidenceUrl:null}));
+  if(rows.length)map.set("bb-youtube-"+x.video_id,{publisher:x.publisher,publishedAt:x.published_at,reviewedAt:x.reviewed_at,rows,quality:x.quality});
+ }
+ return {...snapshot,creatorDossierStatus:"CONNECTED",intelligence:{...snapshot.intelligence,records:(snapshot.intelligence?.records??[]).map(r=>{const d=map.get(r.id);return r.kind==="CREATOR"&&r.transcriptStatus!=="UNAVAILABLE"&&d&&r.publisher===d.publisher&&Date.parse(r.publishedAt)===Date.parse(d.publishedAt)?{...r,dossier:d}:r;})}};
+}
