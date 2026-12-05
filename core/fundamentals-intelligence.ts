@@ -3,16 +3,17 @@ const obj=(x:unknown):Record<string,unknown>=>x&&typeof x==="object"&&!Array.isA
 const str=(x:unknown,max=200):x is string=>typeof x==="string"&&!!x.trim()&&x.length<=max;
 const date=(x:unknown)=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(x)?Date.parse(x):NaN;
 const known=(x:unknown,now:Date)=>Number.isFinite(date(x))&&date(x)<=+now;
-const instrument=(x:unknown):x is string=>typeof x==="string"&&/^(US|MY):[A-Z0-9][A-Z0-9.-]{0,23}$/.test(x);
+const instrument=(x:unknown):x is string=>typeof x==="string"&&/^(US|MY|TW):[A-Z0-9][A-Z0-9.-]{0,23}$/.test(x);
 const list=(x:unknown,max:number)=>Array.isArray(x)&&x.length<=max?x:[];
 const themes=["AI hardware","AI software / cloud","Non-AI technology","Power / grid","Water / cooling","Energy","Cybersecurity","Other"] as const;
-const metrics={REVENUE:"currency",NET_INCOME:"currency",GROSS_PROFIT:"currency",OPERATING_INCOME:"currency",OCF:"currency",CAPEX:"currency",GROSS_MARGIN:"percent",OPERATING_MARGIN:"percent",FCF:"currency",EBITDA:"currency",DEBT:"currency",LONG_TERM_DEBT:"currency",CASH:"currency",MARKET_CAP:"currency",PE:"multiple",FORWARD_PE:"multiple",EV_EBITDA:"multiple",PEG:"multiple",REVENUE_GROWTH:"percent",EPS_GROWTH:"percent",FCF_MARGIN:"percent",ROIC:"percent"} as const;
+const metrics={REVENUE:"currency",NET_INCOME:"currency",GROSS_PROFIT:"currency",OPERATING_INCOME:"currency",OCF:"currency",CAPEX:"currency",GROSS_MARGIN:"percent",OPERATING_MARGIN:"percent",FCF:"currency",EBITDA:"currency",DEBT:"currency",LONG_TERM_DEBT:"currency",CASH:"currency",MARKET_CAP:"currency",PE:"multiple",FORWARD_PE:"multiple",EV_EBITDA:"multiple",PEG:"multiple",REVENUE_GROWTH:"percent",REVENUE_MOM:"percent",EPS_GROWTH:"percent",FCF_MARGIN:"percent",ROIC:"percent"} as const;
 type MetricId=keyof typeof metrics;
 export function readFundamentals(input:unknown,now:Date){
  const r=obj(input),raw=r.version===1?list(r.companies,300):[],companies=raw.flatMap(x=>{
- const c=obj(x);if(!instrument(c.id)||!str(c.name,100)||!themes.includes(c.theme as typeof themes[number])||c.currency!==(c.id.startsWith("US:")?"USD":"MYR"))return [];
+ const c=obj(x);if(!instrument(c.id)||!str(c.name,100)||!themes.includes(c.theme as typeof themes[number])||c.currency!==(c.id.startsWith("US:")?"USD":c.id.startsWith("TW:")?"TWD":"MYR"))return [];
  const rows=list(c.metrics,500).flatMap(x=>{const m=obj(x);
- if(!str(m.id,40)||!Object.hasOwn(metrics,m.id)||typeof m.value!=="number"||!Number.isFinite(m.value)||Math.abs(m.value)>1e16||m.unit!==metrics[m.id as MetricId]||m.unit==="currency"&&m.currency!==c.currency||!["TTM","FY","QUARTER","FORWARD","POINT_IN_TIME"].includes(String(m.basis))||!str(m.period,60)||!known(m.publishedAt,now)||!known(m.observedAt,now)||date(m.publishedAt)>date(m.observedAt)||!safeSource(m.url)||!str(m.source,120)||!str(m.definition,300))return [];
+ if(!str(m.id,40)||!Object.hasOwn(metrics,m.id)||typeof m.value!=="number"||!Number.isFinite(m.value)||Math.abs(m.value)>1e16||m.unit!==metrics[m.id as MetricId]||m.unit==="currency"&&m.currency!==c.currency||!["TTM","FY","QUARTER","MONTH","FORWARD","POINT_IN_TIME"].includes(String(m.basis))||!str(m.period,60)||!known(m.publishedAt,now)||!known(m.observedAt,now)||date(m.publishedAt)>date(m.observedAt)||!safeSource(m.url)||!str(m.source,120)||!str(m.definition,300))return [];
+ if(m.basis==="MONTH"&&(!c.id.startsWith("TW:")||!["REVENUE","REVENUE_GROWTH","REVENUE_MOM"].includes(String(m.id))))return [];
  if(m.basis==="FORWARD"&&m.id!=="FORWARD_PE"&&m.id!=="EPS_GROWTH"&&m.id!=="REVENUE_GROWTH"&&m.id!=="EBITDA"&&m.id!=="REVENUE"&&m.id!=="PEG")return [];
  if(m.id==="FORWARD_PE"&&m.basis!=="FORWARD")return [];
  return [{id:m.id,value:m.value,unit:String(m.unit),basis:String(m.basis),period:m.period,publishedAt:m.publishedAt as string,observedAt:m.observedAt as string,source:m.source,url:m.url,definition:m.definition}];
