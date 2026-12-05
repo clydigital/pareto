@@ -1,3 +1,4 @@
+import {mergeCalendarBootstrap} from "./calendar-bootstrap.js";
 import {mergeCreatorFeed} from "./shared-creator-feed.js";
 import {readPortfolioArchive} from "./portfolio-archive.js";
 import {readPowerStackReview} from "./power-stack-review.js";
@@ -122,7 +123,7 @@ window.paretoReadSnapshot=async()=>{
  if(epoch!==sessionEpoch||token!==t||Date.now()>=expiry)throw Error("Session changed");
  const stale=Date.now()-Date.parse(s.generatedAt)>24*3600000;
  $("mode").textContent=stale?"Private · stale snapshot":"Private · research snapshot";
- return {...enriched,...(edition??{}),xWire:mergeXArchive(s.xWire,xArchive),thesisMemory,portfolioArchive,powerStackReview,researchVault:{...researchVault,reviews:reviewQueue(researchVault.reports,s)},hostedNotice:"Private "+(s.hostedScope==="MARKET_AND_OFFICIAL"?"market and official":"official-source")+" snapshot captured "+s.generatedAt+(stale?" · STALE (over 24 hours old)":"")+" · revision "+row.revision+". All quote and technical statuses are as of snapshot capture, not streaming. Other lanes may be unconnected."};
+ return {...enriched,...(edition??{}),calendar:mergeCalendarBootstrap(enriched.calendar),xWire:mergeXArchive(s.xWire,xArchive),thesisMemory,portfolioArchive,powerStackReview,researchVault:{...researchVault,reviews:reviewQueue(researchVault.reports,s)},hostedNotice:"Private "+(s.hostedScope==="MARKET_AND_OFFICIAL"?"market and official":"official-source")+" snapshot captured "+s.generatedAt+(stale?" · STALE (over 24 hours old)":"")+" · revision "+row.revision+". All quote and technical statuses are as of snapshot capture, not streaming. Other lanes may be unconnected."};
  }
  $("mode").textContent="Private · awaiting data";
  }catch{if(epoch===sessionEpoch)clearSession("Private snapshot unavailable. Sign in again.");}
