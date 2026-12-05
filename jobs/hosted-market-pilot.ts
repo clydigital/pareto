@@ -5,6 +5,7 @@ import {twelveKey} from "../runtime/credentials.ts";
 import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
 import {EXTRA_HISTORY_SYMBOLS,PILOT_ETFS,type HistorySymbol} from "../collectors/us-etf-history.ts";
 import {cacheEntry} from "../collectors/official-sources.ts";
+import {readBulkMarket} from "../collectors/massive-bulk-market.ts";
 // Keep the existing priority order, but admit every registered ETF into the hosted cache.
 const priority=["SPY","QQQ","SMH","RSP","IWM","GLD",...EXTRA_HISTORY_SYMBOLS] as const;
 export const HISTORY:readonly HistorySymbol[]=[...new Set<HistorySymbol>([...priority,...PILOT_ETFS])];
@@ -24,14 +25,16 @@ type Lane="history"|"compass"|"quote";
 type Job={lane:Lane;symbol:string;key:string};
 export function planHostedMarket(cache:unknown,now:Date){
  const p=marketInput(cache),jobs:Job[]=[];
+ const bulk=readBulkMarket(cache,now),bulkCovered=new Set(bulk.rows.filter(r=>r.close!==null&&r.returns[1]!==null).map(r=>r.symbol));
+ const bulkReady=bulkCovered.size>=25;
  const add=(lane:Lane,symbol:string,due:boolean)=>{const key=lane+"|"+symbol,attempt=Date.parse(String(p.lastTried[key]??""));if(due&&(!Number.isFinite(attempt)||+now-attempt>=30*60000))jobs.push({lane,symbol,key});};
  for(const s of HISTORY){let current=false;try{const h=parseTwelveHistory(s,p.history[s],now);current=h.status==="CURRENT"&&h.asOf===expectedHomeEtfSession(now);}catch{}add("history",s,!current);}
  for(const s of COMPASS){const q=parseCompassQuote(s,p.compass[s],now);add("compass",s,!["RECENT","LAST_SESSION"].includes(q.status));}
- for(const s of QUOTES){const raw=obj(p.quotes[s]),q=parseTwelveQuote(s,raw.payload,new Date(String(raw.retrievedAt??"")),now);add("quote",s,!q||!["RECENT","LAST_SESSION"].includes(q.status));}
+ for(const s of QUOTES){const raw=obj(p.quotes[s]),q=parseTwelveQuote(s,raw.payload,new Date(String(raw.retrievedAt??"")),now);add("quote",s,!bulkCovered.has(s)&&(!q||!["RECENT","LAST_SESSION"].includes(q.status)));}
  const last=(j:Job)=>{const t=Date.parse(String(p.lastTried[j.key]??""));return Number.isFinite(t)?t:-Infinity;};
  const order=(a:Job,b:Job)=>{const x=last(a),y=last(b);return x===y?KEYS.indexOf(a.key)-KEYS.indexOf(b.key):x<y?-1:1;};
  const h=jobs.filter(j=>j.lane==="history").sort(order),q=jobs.filter(j=>j.lane!=="history").sort(order);
- const chosen=[...h.splice(0,3),...q.splice(0,3)];return [...chosen,...[...h,...q].sort(order)].slice(0,6);
+ const chosen=[...h.splice(0,bulkReady?4:3),...q.splice(0,bulkReady?2:3)];return [...chosen,...[...h,...q].sort(order)].slice(0,6);
 }
 export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()){
  if(env.PARETO_MARKET_APPROVED!=="yes")return {cache,receipt:{status:"NOT_APPROVED",attempts:0,results:[]}};

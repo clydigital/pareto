@@ -48,3 +48,6 @@ test("Compass exposes matching private drafts without promoting bias weights",as
  assert.match(result.drawer,/not an approved market bias/);
  assert.equal(result.matching.due,false);assert.equal(result.wrongHorizon,null);assert.equal(result.approved,null);assert.equal(result.expired.due,true);assert.equal(result.disconnected,null);assert.equal(result.count,0);
 });
+
+import {bulkMarketActivation} from "../runtime/credentials.ts";
+test("Massive activation independent of Twelve and explicit opt-in",()=>{const env={MASSIVE_API_KEY:"fixture",PARETO_BULK_MARKET:"yes",PARETO_MARKET_APPROVED:"yes"};assert.equal(marketActivation(env).eligible,false);assert.equal(bulkMarketActivation(env).eligible,true);assert.equal(bulkMarketActivation({...env,PARETO_BULK_MARKET:"no"}).eligible,false);assert.equal(bulkMarketActivation({...env,MASSIVE_API_KEY:""}).status,"NO_CREDENTIAL");assert.ok(!JSON.stringify(bulkMarketActivation(env)).includes("fixture"));});
