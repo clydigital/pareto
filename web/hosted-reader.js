@@ -1,3 +1,4 @@
+import {readBiquoteCalendar,readBiquoteQuotes} from "./biquote-public.js";
 import {attachCalendarValues} from "./calendar-values.js";
 import {readProviderCalendar} from "./provider-calendar.js";
 import {mergeCalendarBootstrap} from "./calendar-bootstrap.js";
@@ -62,9 +63,9 @@ window.paretoReadSnapshot=async()=>{
  ["creators",()=>read("/rest/v1/pareto_public_creator_feed?select=refreshed_at,records&singleton=eq.true"),array],
  ["dossiers",()=>read("/rest/v1/pareto_public_creator_dossiers?select=video_id,publisher,published_at,reviewed_at,rows,quality&order=reviewed_at.desc&limit=100"),array]
  ];
- const providerPromise=readProviderCalendar();
+ const providerPromise=readProviderCalendar(),biquotePromise=readBiquoteCalendar(),biquoteQuotesPromise=readBiquoteQuotes();
  const results=Object.fromEntries(await Promise.all(jobs.map(async ([key,load,accept])=>[key,await cachedRead(key,load,accept)])));
  const base=results.base.data;if(!base)throw Error("Base schema unavailable");
  const delivery=Object.fromEntries(Object.entries(results).map(([key,{state,checkedAt,lastSuccess}])=>[key,{state,checkedAt,lastSuccess}]));
- return {...assembleResearch(base,results.context.data,lanes.map(lane=>({lane,rows:results["report:"+lane].data,state:results["report:"+lane].state})),results.creators.data,results.dossiers.data,new Date(),delivery),providerCalendar:await providerPromise};
+ return {...assembleResearch(base,results.context.data,lanes.map(lane=>({lane,rows:results["report:"+lane].data,state:results["report:"+lane].state})),results.creators.data,results.dossiers.data,new Date(),delivery),providerCalendar:await providerPromise,biquoteCalendar:await biquotePromise,biquoteQuotes:await biquoteQuotesPromise};
 };

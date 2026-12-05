@@ -18,6 +18,7 @@ export function mergeOfficial(macro:unknown,calendar:unknown,intel:unknown,cache
  const get=(id:string)=>{const e=obj(entries[id]);return typeof e.checkedAt==="string"&&Number.isFinite(Date.parse(e.checkedAt))&&Date.parse(e.checkedAt)<=+now?e.value:null;};
  const observations=FRED_SERIES.flatMap(s=>{const v=get(s[0]);return Array.isArray(v)?v.filter(x=>obj(x).id===s[1]&&obj(x).unit===s[2]):[];});
  for(const [key,id] of [["treasury-real","US10Y_REAL"],["jgb2y","JP02Y"],["de2y","DE02Y"],["boj-policy","BOJ_POLICY"]]){const v=get(key);if(Array.isArray(v))observations.push(...v.filter(x=>obj(x).id===id&&obj(x).unit==="percent"));}
+ for(const [key,ids] of [["my-fx",["MY_USDMYR_BNM","MY_SGDMYR_BNM"]],["my-cpi",["MY_CPI_MOM","MY_CPI_YOY"]]] as const){const v=get(key);if(Array.isArray(v))observations.push(...v.filter(x=>ids.includes(obj(x).id)));}
  const treasury=obj(get("treasury")),old=obj(m.nominal);
  const newest=(x:any)=>Array.isArray(x.payload)?String(x.payload.at(-1)?.date??""):"";
  const nominal=treasury.provider==="US Treasury"&&newest(treasury)>=newest(old)?treasury:m.nominal;
