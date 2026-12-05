@@ -7,3 +7,23 @@ test("Treasury XML source and no inferred nominal yields",()=>{const t=parseTrea
 test("BLS Eastern time converted to UTC and merged without invented forecast",()=>{const events=parseBlsCalendar("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:test\r\nSUMMARY:Employment Situation\r\nDTSTART;TZID=America/New_York:20261204T083000\r\nEND:VEVENT\r\nEND:VCALENDAR",now);assert.equal(events[0].scheduledAt,"2026-12-04T13:30:00.000Z");const c={version:1,entries:{bls:cacheEntry(events,now)}};assert.equal(mergeOfficial({}, {}, {},c,now).calendar.events[0].forecasts.length,0);});
 test("CFTC positioning actual net and weekly change; no invented percentile with short sample",()=>{const a={cftc_contract_market_code:"088691",noncomm_positions_long_all:"100",noncomm_positions_short_all:"50",open_interest_all:"200"};const r=cotSummary(parseCot([{...a,report_date_as_yyyy_mm_dd:"2026-11-24"},{...a,noncomm_positions_long_all:"90",report_date_as_yyyy_mm_dd:"2026-11-17"}],now));assert.equal(r[0].net,50);assert.equal(r[0].weeklyNetChange,10);assert.equal(r[0].percentile,null);});
 test("SEC exact issuer and filing leads, no claimed financial interpretation",()=>{const r={cik:"1318605",tickers:["TSLA"],filings:{recent:{accessionNumber:["0001318605-26-000001"],form:["8-K"],acceptanceDateTime:["2026-12-02T18:00:00Z"],primaryDocument:["doc.htm"],filingDate:["2026-12-02"]}}};assert.equal(parseSecFilings("TSLA",r,now).length,1);assert.throws(()=>parseSecFilings("NVDA",r,now));});
+
+import {parseBlsScheduleHtml,parseBeaScheduleHtml,calendarMonths} from "../collectors/official-sources.ts";
+import {mergeCalendarBootstrap,scheduleBootstrap} from "../web/calendar-bootstrap.js";
+import {readCalendar} from "../contracts/economic-calendar.ts";
+test("BLS HTML fallback reads exact Eastern times, excludes holidays, rejects wrong month",()=>{
+ const url="https://www.bls.gov/schedule/2026/12_sched_list.htm",html='<h1>December 2026</h1><table><tr><td>Thursday, December 10, 2026</td><td>08:30 AM</td><td>Consumer Price Index for November 2026</td></tr><tr><td>Friday, December 25, 2026</td><td>&nbsp;</td><td>Christmas Day</td></tr></table>';
+ const r=parseBlsScheduleHtml(html,2026,12,url,now);assert.equal(r.length,1);assert.equal(r[0].scheduledAt,"2026-12-10T13:30:00.000Z");assert.equal(r[0].period,"November 2026");assert.throws(()=>parseBlsScheduleHtml(html,2027,1,url,now));
+});
+test("BEA schedule checks correct year and supports rolling year boundary",()=>{
+ const url="https://www.bea.gov/news/schedule",html='<table><tr><th>Year 2026</th><th></th><th>Release</th></tr><tr><td>December 23 <span>8:30 AM</span></td><td>News</td><td>Personal Income and Outlays, November 2026</td></tr></table>';
+ const rows=parseBeaScheduleHtml(html,2026,url,now);assert.equal(rows[0].scheduledAt,"2026-12-23T13:30:00.000Z");assert.equal(rows[0].importance,"HIGH");assert.throws(()=>parseBeaScheduleHtml(html,2027,url,now));
+ assert.ok(calendarMonths(now).some(m=>m.year===2027&&m.month===1));
+ const cache={version:1,entries:{"bea-2026":cacheEntry(rows,now)}};assert.equal(mergeOfficial({}, {}, {},cache,now).calendar.events.length,1);
+});
+test("official bootstrap bounded, preserves actual values, expires instead of inventing future releases",()=>{
+ const t=Date.parse("2026-12-06T02:00:00Z"),r=scheduleBootstrap(t),fed=r.find(e=>e.id==="us-fed-2026-12")!;
+ assert.equal(fed.scheduledAt,"2026-12-09T19:00:00.000Z");assert.ok(r.length>=18);assert.ok(r.every(e=>e.forecast===null&&e.firstActual===null));assert.equal(scheduleBootstrap(Date.parse("2027-02-01T00:00:00Z")).length,0);
+ const e=r.find(e=>e.id==="us-cpi-2026-11")!,actual={...e,id:"other",title:"Consumer Price Index",firstActual:{value:0.3,at:"2026-12-10T13:30:00Z",source:"BLS",url:e.scheduleUrl},scheduleBasis:undefined};
+ const merged=mergeCalendarBootstrap({events:[actual]},Date.parse("2026-12-10T15:00:00Z"));assert.equal(merged.events.filter(x=>x.scheduledAt===e.scheduledAt&&/cpi|consumer price/i.test(x.title)).length,1);assert.equal(merged.released[0].firstActual.value,0.3);
+});
