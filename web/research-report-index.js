@@ -4,16 +4,16 @@ const statuses=new Set(["PARTIAL","RECOVERED","LIMITED","COMPLETE","UNAVAILABLE"
 const bounded=(x,max)=>typeof x==="string"&&x.trim().length>0&&x.length<=max;
 const marker=/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 const doc=/^https:\/\/docs\.google\.com\/document\/d\/[A-Za-z0-9_-]{10,150}\/edit$/;
-export function readReportIndex(input,now=Date.now()){
+export function readReportIndex(input,now=Date.now(),display=false){
  if(!Array.isArray(input)||input.length>25)throw Error("Invalid report index");
  const seen=new Set();
  return input.map(r=>{
   if(!r||!lanes.has(r.lane)||!statuses.has(r.status)||typeof r.marker!=="string"||!marker.test(r.marker)||seen.has(r.marker)||
     typeof r.report_day!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(r.report_day)||!Number.isFinite(Date.parse(r.report_day))||
-    !bounded(r.title,200)||!bounded(r.summary,1200)||!bounded(r.limitations,1200)||typeof r.report_url!=="string"||!doc.test(r.report_url))
+    !bounded(r.title,200)||!bounded(r.summary,1200)||!bounded(r.limitations,1200)||(!display&&(typeof r.report_url!=="string"||!doc.test(r.report_url))))
      throw Error("Invalid report pointer");
   seen.add(r.marker);
-  const report={lane:r.lane,status:r.status,marker:r.marker,report_day:r.report_day,title:r.title,summary:r.summary,limitations:r.limitations,report_url:r.report_url};
+  const report={lane:r.lane,status:r.status,marker:r.marker,report_day:r.report_day,title:r.title,summary:r.summary,limitations:r.limitations,report_url:display?null:r.report_url,...(display&&bounded(r.body,100000)?{body:r.body}:{})};
   if(r.review_candidates===undefined)return report;
   const raw=r.review_candidates;
   const parsed=Array.isArray(raw)&&raw.length<=8?raw.map(x=>parseReview(x,now)).filter(Boolean):[];
