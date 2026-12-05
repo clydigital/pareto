@@ -8,7 +8,7 @@ import {readFile,stat} from "node:fs/promises";
 import {readModel} from "./read-model.ts";
 const port=Number(process.env.PARETO_PORT??4173);
 if(!Number.isInteger(port)||port<1024||port>65535)throw Error("Invalid local port");
-const routes:Record<string,[string,string]>={"/":["index.html","text/html; charset=utf-8"],"/style.css":["style.css","text/css; charset=utf-8"],"/app.js":["app.js","text/javascript; charset=utf-8"],"/live-widgets.html":["live-widgets.html","text/html; charset=utf-8"],"/live-widgets.js":["live-widgets.js","text/javascript; charset=utf-8"]};
+const routes:Record<string,[string,string]>={"/":["index.html","text/html; charset=utf-8"],"/style.css":["style.css","text/css; charset=utf-8"],"/app.js":["app.js","text/javascript; charset=utf-8"]};
 createServer(async(req,res)=>{
  res.setHeader("Cache-Control","no-store");
  res.setHeader("X-Content-Type-Options","nosniff");
@@ -39,7 +39,6 @@ createServer(async(req,res)=>{
    res.setHeader("Content-Type","application/json");res.end(JSON.stringify({...readModel(input,new Date(),quotes,biases,compass,fourHour,official.macro,official.calendar,portfolio,fundamentals,official.intelligence),refreshReceipt:receipt,xWire,brain,official:{positioning:official.positioning,changes:official.changes,receipt:official.receipt}}));return;
   }
   const route=routes[req.url??""];if(!route){res.writeHead(404).end();return;}
-  if(req.url==="/live-widgets.html"){res.setHeader("Content-Security-Policy","default-src 'none'; script-src 'self' https://s3.tradingview.com; style-src 'unsafe-inline'; img-src https://*.tradingview.com https://*.tradingview-widget.com data:; frame-src https://*.tradingview.com https://*.tradingview-widget.com; connect-src https://*.tradingview.com https://*.tradingview-widget.com; frame-ancestors 'self'; sandbox allow-scripts allow-popups; base-uri 'none'; form-action 'none'; object-src 'none'");}
   res.setHeader("Content-Type",route[1]);res.end(await readFile(new URL(route[0],import.meta.url)));
  }catch{res.writeHead(503).end("Local input unavailable");}
 }).listen(port,"127.0.0.1",()=>console.log("Pareto local terminal: http://127.0.0.1:"+port));
