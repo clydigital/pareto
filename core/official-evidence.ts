@@ -26,6 +26,7 @@ export function mergeOfficial(macro:unknown,calendar:unknown,intel:unknown,cache
  const known=new Set(observations.map(r=>obj(r).id+"|"+obj(r).date));
  for(const [series,specs] of Object.entries(BLS_DIRECT)){const rows=get("bls-direct-"+series);if(Array.isArray(rows))for(const r of rows){const x=obj(r),key=x.id+"|"+x.date;if(!known.has(key)&&specs.some(s=>s[0]===x.id&&s[1]===x.unit)&&x.url==="https://data.bls.gov/timeseries/"+series){observations.push(r);known.add(key);}}}
  const companies=Object.keys(SEC_FACT_ISSUERS).flatMap(s=>{const x=get("sec-facts-"+s);return obj(x).id==="US:"+s&&Array.isArray(obj(x).metrics)?[x]:[];});
+ const twse=get("twse-revenue-2330");if(obj(twse).id==="TW:2330"&&Array.isArray(obj(twse).metrics))companies.push(twse);
  const treasury=obj(get("treasury")),old=obj(m.nominal);
  const newest=(x:any)=>Array.isArray(x.payload)?String(x.payload.at(-1)?.date??""):"";
  const nominal=treasury.provider==="US Treasury"&&newest(treasury)>=newest(old)?treasury:m.nominal;
