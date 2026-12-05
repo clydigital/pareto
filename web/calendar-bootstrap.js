@@ -16,6 +16,9 @@ const seeds=[
 ["us-ppi-2026-11","US PPI","November 2026","US","HIGH","percent","2026-12-15T08:30:00-05:00",bls],
 ["us-retail-2026-11","US retail sales","November 2026","US","HIGH","percent","2026-12-16T08:30:00-05:00",census],
 ["us-industrial-2026-11","Industrial production","November 2026","US","MEDIUM","percent","2026-12-16T09:15:00-05:00",fed],
+["uk-boe-2026-12","Bank of England policy decision","December 2026","UK","HIGH","percent","2026-12-17T12:00:00+00:00","https://www.bankofengland.co.uk/events/upcoming-events"],
+["eu-ecb-2026-12","ECB policy decision","December 2026","EU","HIGH","percent","2026-12-17T14:15:00+01:00","https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html"],
+["eu-ecb-presser-2026-12","ECB press conference","December 2026","EU","HIGH","decision","2026-12-17T14:45:00+01:00","https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html"],
 ["us-import-prices-2026-11","US import and export prices","November 2026","US","MEDIUM","percent","2026-12-17T08:30:00-05:00",bls],
 ["us-gdp-2026-q3-3","GDP third estimate","Q3 2026","US","HIGH","percent","2026-12-23T08:30:00-05:00",bea],
 ["us-pce-2026-11","Personal income and outlays (PCE)","November 2026","US","HIGH","percent","2026-12-23T08:30:00-05:00",bea],
@@ -27,7 +30,11 @@ export function scheduleBootstrap(now=Date.now()){
 }
 function category(e){
  const t=e.title.toLowerCase();
- if(/press conference/.test(t))return "fed-presser";
+ if(/fomc press conference/.test(t))return "fed-presser";
+ if(/ecb press conference/.test(t))return "ecb-presser";
+ if(/ecb.*(?:policy|rate) decision/.test(t))return "ecb";
+ if(/bank of england.*(?:policy|rate) decision/.test(t))return "boe";
+ if(/rba.*(?:policy|rate) decision/.test(t))return "rba";
  if(/fomc minutes/.test(t))return "fed-minutes";
  if(/fomc.*(?:decision|meeting)/.test(t))return "fed";
  if(/job openings|jolts/.test(t))return "jolts";
@@ -47,7 +54,7 @@ function category(e){
 // A newly captured schedule wins over a dated bootstrap; no source timestamps
 // are invented. Never replace a released event with a schedule-only row.
 export function mergeCalendarBootstrap(calendar,now=Date.now()){
- const events=[...(Array.isArray(calendar?.events)?calendar.events:[])];
+ const events=(Array.isArray(calendar?.events)?calendar.events:[]).filter(e=>e&&Number.isFinite(Date.parse(e.scheduledAt))&&(e.scheduleBasis!=="DATED_OFFICIAL_BOOTSTRAP"||Date.parse(e.scheduledAt)>=now-14*86400000&&now<=Date.parse("2027-01-07T00:00:00Z")));
  for(const e of scheduleBootstrap(now)){
  const match=events.find(x=>x.id===e.id||x.region===e.region&&x.scheduledAt?.slice(0,10)===e.scheduledAt.slice(0,10)&&category(x)!==null&&category(x)===category(e));
  if(!match)events.push(e);
