@@ -1,3 +1,4 @@
+import {importBulkMarketSeed} from "../collectors/massive-bulk-market.ts";
 import {HISTORY,marketInput} from "./hosted-market-pilot.ts";
 import {parseTwelveHistory} from "../collectors/twelve-data-history.ts";
 import {cacheEntry} from "../collectors/official-sources.ts";
@@ -5,6 +6,7 @@ const obj=(x:unknown):Record<string,any>=>x&&typeof x==="object"&&!Array.isArray
 const mics=new Set(["ARCX","XNYS","XNAS","XNGS","XNMS","XNCM","XASE","BATS","CBOE","IEXG"]);
 export function importMarketSeed(cache:unknown,raw:unknown,now:Date){
  const c=obj(cache),s=obj(raw);
+ if(s.kind==="MASSIVE_GROUPED_CONNECTOR")return importBulkMarketSeed(c,s,now);
  if(c.version!==1||typeof s.id!=="string"||!/^connector-[A-Za-z0-9-]{1,80}$/.test(s.id)||!Array.isArray(s.records)||s.records.length<1||s.records.length>6||!Number.isFinite(Date.parse(s.retrievedAt))||Date.parse(s.retrievedAt)>+now)throw Error("Invalid market seed");
  const p=marketInput(c),seen=new Set<string>(),results:{id:string;status:string}[]=[];
  for(const x of s.records){
