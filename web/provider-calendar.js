@@ -4,7 +4,7 @@ export const CALENDAR_CREDIT="https://showmytrades.com/tools/economic-calendar";
 const regions={USD:"US",EUR:"EU",GBP:"UK",JPY:"JP",CNY:"CN",AUD:"AU",CAD:"CA",NZD:"NZ",CHF:"CH"};
 const validTime=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(x)&&Number.isFinite(Date.parse(x));
 const label=(v,max)=>typeof v==="string"&&v.trim().length>0&&v.length<=max;
-const numberString=x=>typeof x==="string"&&x.length<=40&&/^[-+−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:%|[KMBT]|bps|bp)?$/i.test(x.trim())?x.trim():null;
+const numberString=x=>typeof x==="string"&&x.length<=40&&/^[-+−]?[$€£¥]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:%|[KMBT]|bps|bp)?$/i.test(x.trim())?x.trim():null;
 function quantity(x){
  if(!x)return null;
  const m=x.replaceAll(",","").replace("−","-").match(/^([-+]?\d+(?:\.\d+)?)\s*(%|[KMBT]|bps|bp)?$/i);
@@ -30,17 +30,23 @@ export function parseProviderCalendar(p,now=Date.now()){
  return {events,asOf:p.generated_at,serverAt:p.server_time_iso,rejected:p.events.length-events.length};
 }
 // Retain completed events already observed in the tab, not cancelled or vanished future events.
-// A post-release capture never overwrites a verified earlier forecast for the same event/time.
+// Keep captured pre-release forecasts distinct from the provider-reported final estimate.
 export function mergeProviderCalendar(prior,next,now=Date.now()){
  const previous=new Map((prior?.events??[]).map(e=>[e.id,e]));
  const fresh=next.events.map(e=>{
   const old=previous.get(e.id),v=e.providerValues;
   if(!old||old.scheduledAt!==e.scheduledAt||old.period!==e.period||old.title!==e.title)return e;
   const p=old.providerValues,at=Date.parse(e.scheduledAt),wasPre=p.forecastBasis==="PRE_RELEASE_OBSERVED"&&p.forecast!==null;
-  if(Date.parse(e.scheduleCheckedAt)>=at&&wasPre){
-   v.forecast=p.forecast;v.forecastBasis=p.forecastBasis;
+  if(Date.parse(e.scheduleCheckedAt)>=at){
+   const captured=p.capturedForecast??(wasPre?p.forecast:null);
+   if(captured!==null&&captured!==undefined){
+    v.capturedForecast=captured;
+    if(!v.forecast){v.forecast=captured;v.forecastBasis="PRE_RELEASE_OBSERVED";}
+    else if(v.forecast===captured)v.forecastBasis="PRE_RELEASE_OBSERVED";
+   }
+   const prior=p.priorBeforeRelease??(p.previousBasis==="PRE_RELEASE_OBSERVED"?p.previous:null);
+   if(prior!==null&&prior!==undefined){v.priorBeforeRelease=prior;v.revisedPrior=v.previous&&v.previous!==prior?v.previous:null;}
   }
-  if(Date.parse(e.scheduleCheckedAt)>=at&&p.previousBasis==="PRE_RELEASE_OBSERVED"&&p.previous!==null){v.priorBeforeRelease=p.previous;v.revisedPrior=v.previous&&v.previous!==p.previous?v.previous:null;}
   if(!v.actual&&p.actual){v.actual=p.actual;v.actualRetained=true;}
   v.surprise=v.actual?difference(v.actual,v.forecast):null;
   return e;
