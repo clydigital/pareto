@@ -123,3 +123,11 @@ sql("set role anon;select * from public.pareto_research_editions;",admin,false);
 assert.equal(sql("set role authenticated;set request.jwt.claim.sub='22222222-2222-4222-8222-222222222222';select count(*) from public.pareto_research_editions;"),"0");
 assert.equal(sql("set role authenticated;set request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';select count(*) from public.pareto_research_editions;"),"1");
 sql("set role service_role;update public.pareto_research_editions set edition_id='changed';",admin,false);
+
+sql("create table public.power_stack_intelligence_editions(owner_user_id uuid not null,edition_as_of timestamptz not null,payload jsonb not null,created_at timestamptz not null default now());alter table public.power_stack_intelligence_editions enable row level security;grant select on public.power_stack_intelligence_editions to authenticated;create policy fixture_ps_owner on public.power_stack_intelligence_editions for select to authenticated using(owner_user_id=(select auth.uid()));");
+sql("insert into public.power_stack_intelligence_editions(owner_user_id,edition_as_of,payload) values ('11111111-1111-4111-8111-111111111111','2026-12-03T00:00:00Z','{\"contract\":\"ps-investment-intelligence/1\",\"decisionWatch\":[{\"ticker\":\"TSLA\",\"group\":\"CONSIDER\",\"asOf\":\"2026-12-02\",\"summary\":\"Fixture\",\"amount\":123}],\"history\":[]}'),('22222222-2222-4222-8222-222222222222','2026-12-04T00:00:00Z','{\"contract\":\"ps-investment-intelligence/1\",\"decisionWatch\":[],\"history\":[]}');");
+sql(readFileSync(new URL("../storage/power-stack-review-archive.sql",import.meta.url),"utf8"));
+sql("set role anon;select * from public.pareto_power_stack_review_archive;",admin,false);
+assert.equal(sql("set role authenticated;set request.jwt.claim.sub='22222222-2222-4222-8222-222222222222';select count(*) from public.pareto_power_stack_review_archive;"),"0");
+assert.equal(sql("set role authenticated;set request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';select jsonb_array_length(decision_watch) from public.pareto_power_stack_review_archive;"),"1");
+assert.equal(sql("set role authenticated;set request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';select (decision_watch->0)?'amount' from public.pareto_power_stack_review_archive;"),"f");
