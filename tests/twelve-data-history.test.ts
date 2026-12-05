@@ -27,3 +27,10 @@ test("stock identity is distinct from ETF; private packed representation preserv
  const m=readModel({TSLA:packed},now);assert.equal(m.coverage.available,1);assert.equal(m.coverage.total,31);assert.equal(m.rows.find(r=>r.symbol==="TSLA")?.status,"INDICATIVE");
  assert.equal(m.rows.find(r=>r.symbol==="TSLA")?.scan?.observations.find(o=>o.frame==="D"&&o.period===200),undefined);
 });
+
+import {scheduledUsEquityCloseHourET} from "../core/bluebelly-us-equity-trading-calendar.ts";
+test("long compressed history preserves exact numerical values and rejects corrupted encoding",()=>{
+ const r=make("SPY");const days:string[]=[];for(let t=Date.parse("2026-12-02T00:00:00Z");days.length<1000;t-=86400000){const d=new Date(t).toISOString().slice(0,10);if(scheduledUsEquityCloseHourET(d)!==null)days.push(d);}
+ r.payload.values=days.map((datetime,i)=>({datetime,open:String(100+i/107),high:String(101+i/107),low:String(99+i/107),close:String(100+i/107),volume:String(1000+i)}));
+ const p=packTwelveHistory("SPY",r,now);assert.equal(p.payload.format,"PACKED_OHLC_GZIP_V2");assert.deepEqual(parseTwelveHistory("SPY",p,now),parseTwelveHistory("SPY",r,now));assert.throws(()=>parseTwelveHistory("SPY",{...p,payload:{...p.payload,compressedValues:"bad"}},now));
+});
