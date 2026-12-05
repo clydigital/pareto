@@ -29,6 +29,15 @@ function readXArchive(rows,now=Date.now()){
  return {status:now-t>12*3600000?"STALE_ARCHIVE":"DISCOVERY_ARCHIVE",asOf:a.source_at,posts,attempts:[]};
 }
 
+function mergeXArchive(live,archive,now=Date.now()){
+ if(!archive)return live??{status:"UNAVAILABLE",posts:[],attempts:[]};
+ const records=new Map(archive.posts.map(p=>[p.id,p]));
+ for(const p of Array.isArray(live?.posts)?live.posts:[]){if(p&&typeof p.handle==="string"&&/^[A-Za-z0-9_]{1,15}$/.test(p.handle)&&/^\d{6,25}$/.test(p.id)&&p.url==="https://x.com/"+p.handle+"/status/"+p.id&&p.provider==="FxEmbed"&&typeof p.text==="string"&&p.text.trim()&&p.text.length<=300&&Number.isFinite(Date.parse(p.publishedAt))&&Date.parse(p.publishedAt)<=Date.parse(p.retrievedAt)&&Date.parse(p.retrievedAt)<=now)records.set(p.id,p);}
+ const posts=[...records.values()].sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt));
+ const latest=[archive.asOf,live?.asOf].filter(x=>Number.isFinite(Date.parse(x))&&Date.parse(x)<=now).sort().at(-1);
+ return {status:!posts.length?"UNAVAILABLE":posts.some(p=>now-Date.parse(p.publishedAt)<=12*3600000)?"DISCOVERY_PREVIEW":"STALE_FALLBACK",asOf:latest,posts,attempts:Array.isArray(live?.attempts)?live.attempts:[]};
+}
+
 async function ownerResearchIndex(t){
  try{
   const rows=await request("/rest/v1/pareto_research_report_index?select=lane,marker,report_day,status,title,report_url,summary,limitations,review_candidates&order=report_day.desc,created_at.desc&limit=25",{headers:headers(t)});
@@ -113,7 +122,7 @@ window.paretoReadSnapshot=async()=>{
  if(epoch!==sessionEpoch||token!==t||Date.now()>=expiry)throw Error("Session changed");
  const stale=Date.now()-Date.parse(s.generatedAt)>24*3600000;
  $("mode").textContent=stale?"Private · stale snapshot":"Private · research snapshot";
- return {...enriched,...(edition??{}),...(xArchive?{xWire:xArchive}:{}),thesisMemory,portfolioArchive,powerStackReview,researchVault:{...researchVault,reviews:reviewQueue(researchVault.reports,s)},hostedNotice:"Private "+(s.hostedScope==="MARKET_AND_OFFICIAL"?"market and official":"official-source")+" snapshot captured "+s.generatedAt+(stale?" · STALE (over 24 hours old)":"")+" · revision "+row.revision+". All quote and technical statuses are as of snapshot capture, not streaming. Other lanes may be unconnected."};
+ return {...enriched,...(edition??{}),xWire:mergeXArchive(s.xWire,xArchive),thesisMemory,portfolioArchive,powerStackReview,researchVault:{...researchVault,reviews:reviewQueue(researchVault.reports,s)},hostedNotice:"Private "+(s.hostedScope==="MARKET_AND_OFFICIAL"?"market and official":"official-source")+" snapshot captured "+s.generatedAt+(stale?" · STALE (over 24 hours old)":"")+" · revision "+row.revision+". All quote and technical statuses are as of snapshot capture, not streaming. Other lanes may be unconnected."};
  }
  $("mode").textContent="Private · awaiting data";
  }catch{if(epoch===sessionEpoch)clearSession("Private snapshot unavailable. Sign in again.");}
