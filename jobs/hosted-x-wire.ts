@@ -13,7 +13,7 @@ function retained(cache:unknown,now:Date){
 }
 export function readHostedX(cache:unknown,now:Date){
  const p=retained(cache,now),asOf=p.posts.map(p=>p.retrievedAt).sort().at(-1)??null;
- return {status:!asOf?"UNAVAILABLE":+now-Date.parse(asOf)>12*3600000?"STALE_PREVIEW":"DISCOVERY_PREVIEW",asOf,posts:p.posts,attempts:p.attempts};
+ return {status:!asOf?"UNAVAILABLE":p.posts.some(p=>+now-Date.parse(p.publishedAt)<=12*3600000)?"DISCOVERY_PREVIEW":"STALE_PREVIEW",asOf,posts:p.posts,attempts:p.attempts};
 }
 export async function collectHostedX(cache:unknown,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()){
  if(env.PARETO_OFFICIAL_APPROVED!=="yes"||env.PARETO_X_AUTO==="no")return {cache,status:"NOT_APPROVED",requests:0};
