@@ -1,3 +1,4 @@
+import {mergeCalendarBootstrap} from "../web/calendar-bootstrap.js";
 import {readHostedX} from "../jobs/hosted-x-wire.ts";
 import {marketInput} from "../jobs/hosted-market-pilot.ts";
 import {mergeOfficial} from "../core/official-evidence.ts";
@@ -16,5 +17,5 @@ export function officialDashboard(cache:unknown,now:Date){
   // Return-only fallback; no promotion to ready technical history or live quote.
   return {...r,price:b.close,session:b.session,returns:b.returns,sourceUrl:bulkMarket.sourceUrl,status:"INDICATIVE",reason:"Massive completed close only; technical history unavailable or stale",scan:null,momentum:r.momentum.map(x=>({...x,status:"UNAVAILABLE" as const,k:null,d:null}))};
  });
- return {...model,rows,priceCoverage:{available:rows.filter(r=>r.price!==null&&r.session===model.expectedSession).length,total:rows.length},bulkMarket,earningsArchive:readEarningsArchive((cache as any)?.earningsArchive,now),bulkReceipt:(cache as any)?.bulkReceipt??null,brain:null,refreshReceipt:(cache as any)?.collectionHealth??{},marketReceipt:(cache as any)?.marketReceipt??null,officialReceipt:(cache as any)?.officialReceipt??(cache as any)?.receipt??null,automation:(cache as any)?.automation??null,xWire:readHostedX(cache,now),official:{positioning:o.positioning,changes:o.changes,receipt:o.receipt},hostedScope:hasMarket||bulkMarket.coveredSessions>0?"MARKET_AND_OFFICIAL":"OFFICIAL_ONLY"};
+ return {...model,calendar:mergeCalendarBootstrap(model.calendar,+now),rows,priceCoverage:{available:rows.filter(r=>r.price!==null&&r.session===model.expectedSession).length,total:rows.length},bulkMarket,earningsArchive:readEarningsArchive((cache as any)?.earningsArchive,now),bulkReceipt:(cache as any)?.bulkReceipt??null,brain:null,refreshReceipt:(cache as any)?.collectionHealth??{},marketReceipt:(cache as any)?.marketReceipt??null,officialReceipt:(cache as any)?.officialReceipt??(cache as any)?.receipt??null,automation:(cache as any)?.automation??null,xWire:readHostedX(cache,now),official:{positioning:o.positioning,changes:o.changes,receipt:o.receipt},hostedScope:hasMarket||bulkMarket.coveredSessions>0?"MARKET_AND_OFFICIAL":"OFFICIAL_ONLY"};
 }
