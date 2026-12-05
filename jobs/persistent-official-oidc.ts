@@ -1,3 +1,4 @@
+import {collectHostedX} from "./hosted-x-wire.ts";
 import {marketActivation,bulkMarketActivation} from "../runtime/credentials.ts";
 import {importMarketSeed} from "./market-seed.ts";
 import {prepareHostedPacket} from "../research/hosted-packet.ts";
@@ -75,6 +76,7 @@ try{
  if(l.marketDue&&activation.eligible){try{market=await collectHostedMarket(official,process.env,fetch);}catch{market={cache:official,receipt:{status:"FAILED",attempts:null,results:[]}};}}
  let bulkStatus=bulkActivation.status;
  if(l.marketDue&&bulkActivation.eligible){try{const b=await collectBulkMarket(market.cache,process.env,fetch);market.cache=b.cache;bulkStatus=b.status;}catch{bulkStatus="FAILED";}}
+ if(l.officialDue){try{const x=await collectHostedX(market.cache,process.env,fetch);market.cache=x.cache;console.log(JSON.stringify({lane:"x_wire",status:x.status,requests:x.requests}));}catch{console.log(JSON.stringify({lane:"x_wire",status:"UNAVAILABLE"}));}}
  const now=new Date(),health=collectionHealth(receipt,market.receipt,now);
  const payload={...market.cache,bulkReceipt:l.marketDue?{status:bulkStatus,asOf:now.toISOString()}:l.payload.bulkReceipt??null,collectionHealth:health,officialReceipt:l.officialDue?receipt:l.payload.officialReceipt??l.payload.receipt??null,marketReceipt:l.marketDue?{...market.receipt,asOf:now.toISOString()}:l.payload.marketReceipt??null,automation:{asOf:now.toISOString(),marketScheduled:activation.scheduledOptIn,marketCredential:activation.credential,bulkConfigured:bulkActivation.configured,bulkRequested:bulkActivation.requested,bulkRequestCap24h:4,marketRequestCap24h:24,officialCooldownHours:6,marketMinimumMinutes:30,scheduledChecksPerDay:3,scheduleTimesMYT:["09:47","16:47","23:47"],scheduleDays:"DAILY_INCLUDING_WEEKENDS",scope:"DAILY_WEEKLY_RESEARCH"}};
  const r=await publish(l,payload,now);
