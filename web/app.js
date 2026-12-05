@@ -152,7 +152,7 @@ function researchReviewPanel(kind,compact=false){
  }).join(""):empty("No qualified review candidates supplied."))+'</div>',
  "Unapproved qualitative research; no probability weights, verified entry triggers, holdings, allocations or orders. Dated outlook coverage is tracked separately.");
 }
-function reportLink(r){return r.report_url?'<a href="'+esc(r.report_url)+'" target="_blank" rel="noopener noreferrer">Open source report</a>':btn("Read report","report",r.marker);}
+function reportLink(r){return r.report_url?'<a href="'+esc(r.report_url)+'" target="_blank" rel="noopener noreferrer">Read source report</a>':btn("Read source report","report",r.marker);}
 function reportDetail(marker){const r=snapshot.researchVault?.reports.find(x=>x.marker===marker);if(!r)return;detail(r.title,card("Research summary",'<div class="inside"><p>'+esc(r.summary)+'</p><p><b>Limitations:</b> '+esc(r.limitations)+'</p></div>')+card("Research findings",r.body?'<div class="inside research-body">'+esc(r.body)+'</div>':empty("Full report content has not yet been imported. Summary and limitations are available.")),"creator");}
 function reportIndex(lanes=null,compact=false){
  const v=snapshot.researchVault;
