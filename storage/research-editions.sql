@@ -31,6 +31,14 @@ begin
  or jsonb_typeof(p_edition->'assessments') is distinct from 'array'
  or jsonb_typeof(p_edition->'unavailable') is distinct from 'array' then raise exception 'Invalid edition envelope';end if;
  if jsonb_array_length(p_edition->'assessments')+jsonb_array_length(p_edition->'unavailable')<>18 then raise exception 'Incomplete edition';end if;
+ if exists(select 1 from jsonb_array_elements((p_edition->'assessments')||(p_edition->'unavailable')) a
+   where jsonb_typeof(a)<>'object' or coalesce(a->>'market','') not in ('XAUUSD','SPX','NDX','SEMIS','USDJPY','EURUSD')
+     or coalesce(a->>'horizon','') not in ('1–5 sessions','2–6 weeks','3–6 months'))
+ or (select count(distinct (a->>'market',a->>'horizon')) from jsonb_array_elements((p_edition->'assessments')||(p_edition->'unavailable')) a)<>18
+ then raise exception 'Invalid or duplicate research slot';end if;
+ if exists(select 1 from jsonb_array_elements(p_edition->'unavailable') a
+   where coalesce(length(btrim(a->>'reason')),0)=0 or length(a->>'reason')>300)
+ then raise exception 'Invalid unavailable reason';end if;
  eid=p_edition->>'editionId';stamp=(p_edition->>'asOf')::timestamptz;
  if eid is null or eid !~ '^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$' or lower(eid)='latest' or stamp is null or stamp>now() then raise exception 'Invalid edition identity';end if;
  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(uid::text,5101));
