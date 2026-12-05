@@ -77,6 +77,12 @@ async function completeGoogle(){
  }
 }
 window.paretoIsSignedIn=()=>!!token&&Date.now()<expiry;
+window.paretoRequestQuote=async(market,symbol)=>{
+ const t=token,epoch=sessionEpoch;if(!t||Date.now()>=expiry)return {status:"SIGN_IN_REQUIRED"};
+ try{const result=await request("/functions/v1/pareto-quote",{method:"POST",headers:{...headers(t),"Content-Type":"application/json"},body:JSON.stringify({market,symbol})});
+ if(epoch!==sessionEpoch||token!==t||Date.now()>=expiry)return {status:"SIGN_IN_REQUIRED"};return result;
+ }catch{return {status:"UNAVAILABLE"};}
+};
 window.paretoReadSnapshot=async()=>{
  const t=token,epoch=sessionEpoch;
  if(t&&Date.now()<expiry){
