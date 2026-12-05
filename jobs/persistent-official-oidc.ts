@@ -1,4 +1,4 @@
-import {marketActivation} from "../runtime/credentials.ts";
+import {marketActivation,bulkMarketActivation} from "../runtime/credentials.ts";
 import {importMarketSeed} from "./market-seed.ts";
 import {prepareHostedPacket} from "../research/hosted-packet.ts";
 import {collectionHealth} from "../research/collection-health.ts";
@@ -51,8 +51,8 @@ async function seedIfPending(){
  return true;
 }
 const mode=process.env.PARETO_PERSIST_MODE??"check";
-const activation=marketActivation();
-console.log(JSON.stringify({lane:"market_activation",...activation}));
+const activation=marketActivation(),bulkActivation=bulkMarketActivation();
+console.log(JSON.stringify({lane:"market_activation",...activation,bulk:bulkActivation}));
 const dir=await mkdtemp(join(tmpdir(),"pareto-oidc-"));
 try{
  if(mode==="check"){await seedIfPending();const r=await call("check");if(r.status!=="CONNECTED"||!Number.isSafeInteger(r.revision))throw Error("Check rejected");console.log(JSON.stringify({status:r.status,revision:r.revision,committedAt:r.committedAt}));}
@@ -60,7 +60,7 @@ try{
  try{const creator=await call("creator_refresh");console.log(JSON.stringify({lane:"shared_creator_feed",status:creator.status,records:creator.records??null,reviewed:creator.reviewed??null}));}catch{console.log(JSON.stringify({lane:"shared_creator_feed",status:"UNAVAILABLE"}));}
  try{const thesis=await call("thesis_refresh");console.log(JSON.stringify({lane:"shared_thesis_memory",status:thesis.status,versions:thesis.versions??null,stories:thesis.stories??null}));}catch{console.log(JSON.stringify({lane:"shared_thesis_memory",status:"UNAVAILABLE"}));}
  await seedIfPending();
- const l=await call("acquire_lanes",{market:activation.eligible});if(l.status==="DEFERRED")console.log(JSON.stringify({status:"DEFERRED",reason:l.reason??"NOT_DUE"}));
+ const l=await call("acquire_lanes",{market:activation.eligible||bulkActivation.eligible});if(l.status==="DEFERRED")console.log(JSON.stringify({status:"DEFERRED",reason:l.reason??"NOT_DUE"}));
  else{
  if(!/^[0-9a-f-]{36}$/.test(l.lease??"")||!Number.isSafeInteger(l.revision)||!l.payload||typeof l.payload!=="object"||Array.isArray(l.payload))throw Error("Invalid lease");
  if(typeof l.officialDue!=="boolean"||typeof l.marketDue!=="boolean"||!l.officialDue&&!l.marketDue)throw Error("Invalid due lanes");
@@ -72,11 +72,11 @@ try{
  }
  if(official.version!==1)throw Error("Official cache not initialized");
  let market:{cache:any;receipt:{status:string;attempts:number|null;results:{id:string;status:string}[]}}={cache:official,receipt:{status:activation.requested&&!activation.eligible?activation.status:"NOT_RUN",attempts:0,results:[]}};
- if(l.marketDue){try{market=await collectHostedMarket(official,process.env,fetch);}catch{market={cache:official,receipt:{status:"FAILED",attempts:null,results:[]}};}}
- let bulkStatus="NOT_RUN";
- if(l.marketDue){try{const b=await collectBulkMarket(market.cache,process.env,fetch);market.cache=b.cache;bulkStatus=b.status;}catch{bulkStatus="FAILED";}}
+ if(l.marketDue&&activation.eligible){try{market=await collectHostedMarket(official,process.env,fetch);}catch{market={cache:official,receipt:{status:"FAILED",attempts:null,results:[]}};}}
+ let bulkStatus=bulkActivation.status;
+ if(l.marketDue&&bulkActivation.eligible){try{const b=await collectBulkMarket(market.cache,process.env,fetch);market.cache=b.cache;bulkStatus=b.status;}catch{bulkStatus="FAILED";}}
  const now=new Date(),health=collectionHealth(receipt,market.receipt,now);
- const payload={...market.cache,bulkReceipt:l.marketDue?{status:bulkStatus,asOf:now.toISOString()}:l.payload.bulkReceipt??null,collectionHealth:health,officialReceipt:l.officialDue?receipt:l.payload.officialReceipt??l.payload.receipt??null,marketReceipt:l.marketDue?{...market.receipt,asOf:now.toISOString()}:l.payload.marketReceipt??null,automation:{asOf:now.toISOString(),marketScheduled:activation.scheduledOptIn,marketCredential:activation.credential,marketRequestCap24h:24,officialCooldownHours:6,marketMinimumMinutes:30,scheduledChecksPerDay:3,scheduleTimesMYT:["09:47","16:47","23:47"],scheduleDays:"DAILY_INCLUDING_WEEKENDS",scope:"DAILY_WEEKLY_RESEARCH"}};
+ const payload={...market.cache,bulkReceipt:l.marketDue?{status:bulkStatus,asOf:now.toISOString()}:l.payload.bulkReceipt??null,collectionHealth:health,officialReceipt:l.officialDue?receipt:l.payload.officialReceipt??l.payload.receipt??null,marketReceipt:l.marketDue?{...market.receipt,asOf:now.toISOString()}:l.payload.marketReceipt??null,automation:{asOf:now.toISOString(),marketScheduled:activation.scheduledOptIn,marketCredential:activation.credential,bulkConfigured:bulkActivation.configured,bulkRequested:bulkActivation.requested,bulkRequestCap24h:4,marketRequestCap24h:24,officialCooldownHours:6,marketMinimumMinutes:30,scheduledChecksPerDay:3,scheduleTimesMYT:["09:47","16:47","23:47"],scheduleDays:"DAILY_INCLUDING_WEEKENDS",scope:"DAILY_WEEKLY_RESEARCH"}};
  const r=await publish(l,payload,now);
  console.log(JSON.stringify({status:r.status,revision:r.revision,coverage:health.status,receipt,market:market.receipt,bulkStatus}));
  }
