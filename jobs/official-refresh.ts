@@ -1,3 +1,5 @@
+import {SEC_FACT_ISSUERS,fetchSecCompanyFacts} from "../collectors/sec-companyfacts.ts";
+import {BLS_DIRECT,fetchBlsDirect} from "../collectors/bls-direct.ts";
 import {fetchWeeklyPetroleum} from "../collectors/eia-weekly.ts";
 import {fetchMalaysiaMacro} from "../collectors/malaysia-macro.ts";
 import {vintageJobs} from "../web/calendar-values.js";
@@ -25,6 +27,7 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  if(s[0].startsWith("BAML")&&env.PARETO_ICE_DATA_APPROVED!=="yes"){results.push({id:s[0],status:"RIGHTS_UNCONFIRMED"});continue;}
  await run(s[0],s[5],()=>fetchFred(s,env.FRED_API_KEY!,transport,clock()));
  }
+ for(const s of Object.keys(BLS_DIRECT) as (keyof typeof BLS_DIRECT)[])await run("bls-direct-"+s,24,()=>fetchBlsDirect(s,transport,clock()));
  await run("my-fx",12,()=>fetchMalaysiaMacro("fx",transport,clock()));
  await run("my-cpi",24,()=>fetchMalaysiaMacro("cpi",transport,clock()));
  await run("my-labour",24,()=>fetchMalaysiaMacro("labour",transport,clock()));
@@ -70,6 +73,15 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  await run("cftc",24,async()=>{const u=new URL(CFTC_URL);u.searchParams.set("$where","cftc_contract_market_code in ('088691','067651')");u.searchParams.set("$order","report_date_as_yyyy_mm_dd DESC");u.searchParams.set("$limit","120");return parseCot(JSON.parse(await boundedText(u,transport,{accept:"application/json"})),clock());});
  if(env.SEC_USER_AGENT&&/@/.test(env.SEC_USER_AGENT)&&env.SEC_USER_AGENT.length<200){for(const s of Object.keys(SEC_ISSUERS) as (keyof typeof SEC_ISSUERS)[])await run("sec-"+s,6,async()=>parseSecFilings(s,JSON.parse(await boundedText(new URL("https://data.sec.gov/submissions/CIK"+SEC_ISSUERS[s]+".json"),transport,{"User-Agent":env.SEC_USER_AGENT!,accept:"application/json"})),clock()));}
  else results.push({id:"sec",status:"CONTACT_REQUIRED"});
+ // Compact admitted issuer facts only; never store full companyfacts payloads.
+ const factKeys=Object.keys(SEC_FACT_ISSUERS) as (keyof typeof SEC_FACT_ISSUERS)[];
+ if(env.SEC_USER_AGENT&&/@/.test(env.SEC_USER_AGENT)&&env.SEC_USER_AGENT.length<200){
+  const key="sec-facts-attempts",raw=entries[key]?.value;
+  const tried:Record<string,string>=raw&&typeof raw==="object"&&!Array.isArray(raw)?Object.fromEntries(Object.entries(raw).filter(([k,v])=>factKeys.includes(k as any)&&typeof v==="string"&&Number.isFinite(Date.parse(v)))) as Record<string,string>:{};
+  const due=factKeys.filter(s=>(!entries["sec-facts-"+s]||+clock()-Date.parse(entries["sec-facts-"+s].checkedAt)>=24*3600000)&&(!tried[s]||+clock()-Date.parse(tried[s])>=12*3600000)).sort((a,b)=>Date.parse(tried[a]??"1970-01-01")-Date.parse(tried[b]??"1970-01-01")).slice(0,3);
+  for(const s of due){tried[s]=clock().toISOString();await run("sec-facts-"+s,24,()=>fetchSecCompanyFacts(s,env.SEC_USER_AGENT!,transport,clock()));}
+  if(due.length)entries[key]=cacheEntry(tried,clock(),entries[key]);
+ }else results.push({id:"sec-companyfacts",status:"CONTACT_REQUIRED"});
  const record={...old,version:1,entries,receipt:{asOf:clock().toISOString(),results}};
  const body=JSON.stringify(record);if(Buffer.byteLength(body)>2000000)throw Error("Official cache exceeds bound");await writeFile(tmp,body,{mode:0o600,flag:"wx"});await rename(tmp,join(dir,"official-cache.json"));return record.receipt;
  }finally{await unlink(tmp).catch(()=>{});await handle.close();await unlink(lock);}

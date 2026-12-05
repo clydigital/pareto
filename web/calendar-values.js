@@ -30,8 +30,9 @@ export function vintageJobs(events,now){
  }
  return [...out.values()];
 }
+const blsEquivalent={US_CPI_MOM:"CUSR0000SA0",US_CORE_CPI_MOM:"CUSR0000SA0L1E",US_PAYROLLS:"CES0000000001",US_UNEMPLOYMENT:"LNS14000000",US_PPI_MOM:"WPSFD4"};
 function validObservation(r,m,asOf){
- if(!r||r.id!==m.id||r.unit!==m.unit||!Number.isFinite(r.value)||![m.ref,m.prior].includes(r.date)||typeof r.url!=="string"||r.url!=="https://fred.stlouisfed.org/series/"+m.series)return false;
+ if(!r||r.id!==m.id||r.unit!==m.unit||!Number.isFinite(r.value)||![m.ref,m.prior].includes(r.date)||typeof r.url!=="string"||(r.url!=="https://fred.stlouisfed.org/series/"+m.series&&(!blsEquivalent[m.id]||r.url!=="https://data.bls.gov/timeseries/"+blsEquivalent[m.id])))return false;
  return Number.isFinite(Date.parse(r.publishedAt))&&Date.parse(r.publishedAt)<=asOf;
 }
 function observationValue(r){return r?{value:r.value,at:r.publishedAt,referenceDate:r.date,source:r.source,url:r.url,basis:"CURRENT_VINTAGE"}:null;}

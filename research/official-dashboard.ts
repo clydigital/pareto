@@ -10,7 +10,7 @@ import {readEarningsArchive} from "../core/earnings-archive.ts";
 export function officialDashboard(cache:unknown,now:Date){
  const o=mergeOfficial({},{},{},cache,now);
  const m=marketInput(cache),hasMarket=Object.keys(m.history).length+Object.keys(m.compass).length+Object.keys(m.quotes).length>0;
- const model=readModel(m.history,now,m.quotes,{},m.compass,{},o.macro,o.calendar,{},{},o.intelligence);
+ const model=readModel(m.history,now,m.quotes,{},m.compass,{},o.macro,o.calendar,{},o.fundamentals,o.intelligence);
  const bulkMarket=readBulkMarket(cache,now);
  const rows=model.rows.map(r=>{
   const b=bulkMarket.rows.find(x=>x.symbol===r.symbol);
