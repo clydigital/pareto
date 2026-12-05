@@ -27,3 +27,20 @@ test("official bootstrap bounded, preserves actual values, expires instead of in
  const e=r.find(e=>e.id==="us-cpi-2026-11")!,actual={...e,id:"other",title:"Consumer Price Index",firstActual:{value:0.3,at:"2026-12-10T13:30:00Z",source:"BLS",url:e.scheduleUrl},scheduleBasis:undefined};
  const merged=mergeCalendarBootstrap({events:[actual]},Date.parse("2026-12-10T15:00:00Z"));assert.equal(merged.events.filter(x=>x.scheduledAt===e.scheduledAt&&/cpi|consumer price/i.test(x.title)).length,1);assert.equal(merged.released[0].firstActual.value,0.3);
 });
+
+test("calendar duplicate merge preserves initial actual when newer schedule is found and ignores malformed title",()=>{
+ const t=new Date("2026-12-11T00:00:00Z"),at="2026-12-10T13:30:00.000Z",url="https://www.bls.gov/schedule/2026/12_sched_list.htm";
+ const base={id:"cpi-record",title:"Consumer Price Index",period:"November 2026",region:"US",importance:"HIGH",unit:"percent",scheduledAt:at,scheduleCheckedAt:"2026-12-05T00:00:00Z",scheduleUrl:url,forecasts:[],releases:[{value:0.3,at,source:"BLS",url}]};
+ const next={...base,id:"cpi-schedule",title:"Consumer Price Index for November 2026",scheduleCheckedAt:"2026-12-10T18:00:00Z",releases:[]};
+ const bad={...next,id:"bad",title:123};
+ const cache={version:1,entries:{bls:cacheEntry([next,bad],t)}};
+ const merged=readCalendar(mergeOfficial({},{events:[base]},{},cache,t).calendar,t);
+ assert.equal(merged.events.length,1);assert.equal(merged.released.length,1);assert.equal(merged.released[0].firstActual?.value,0.3);assert.equal(merged.released[0].scheduleCheckedAt,next.scheduleCheckedAt);
+});
+test("rescheduled authoritative event supersedes dated fallback for identical reference period only",()=>{
+ const t=Date.parse("2026-12-06T03:00:00Z"),seed=scheduleBootstrap(t).find(e=>e.id==="us-cpi-2026-11")!;
+ const newer={...seed,id:"official-cpi",title:"Consumer Price Index for November 2026",scheduledAt:"2026-12-11T13:30:00.000Z",scheduleBasis:undefined};
+ const unrelated={...newer,id:"other-month",period:"December 2026",title:"Consumer Price Index for December 2026",scheduledAt:"2027-01-12T13:30:00.000Z"};
+ const merged=mergeCalendarBootstrap({events:[seed,newer,unrelated]},t);
+ assert.equal(merged.events.filter(e=>e.id===seed.id).length,0);assert.equal(merged.events.filter(e=>e.id===newer.id).length,1);assert.equal(merged.events.filter(e=>e.id===unrelated.id).length,1);
+});
