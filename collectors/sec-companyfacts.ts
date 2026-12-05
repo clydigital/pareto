@@ -16,7 +16,7 @@ const obj=(x:any)=>x&&typeof x==="object"&&!Array.isArray(x)?x:{};
 // Conservative next-day cutoff (05:00 UTC = midnight EST, or 01:00 EDT).
 const availableAfter=(date:string)=>new Date(Date.parse(date)+29*3600000).toISOString();
 const days=(a:string,b:string)=>(Date.parse(b)-Date.parse(a))/86400000+1;
-const tags={REVENUE:["RevenueFromContractWithCustomerExcludingAssessedTax","Revenues","SalesRevenueNet"],NET_INCOME:["NetIncomeLoss"],GROSS_PROFIT:["GrossProfit"],OPERATING_INCOME:["OperatingIncomeLoss"],OCF:["NetCashProvidedByUsedInOperatingActivities"],CAPEX:["PaymentsToAcquirePropertyPlantAndEquipment"],CASH:["CashAndCashEquivalentsAtCarryingValue"]} as const;
+const tags={REVENUE:["RevenueFromContractWithCustomerExcludingAssessedTax","Revenues","SalesRevenueNet"],NET_INCOME:["NetIncomeLoss"],GROSS_PROFIT:["GrossProfit"],OPERATING_INCOME:["OperatingIncomeLoss"],OCF:["NetCashProvidedByUsedInOperatingActivities"],CAPEX:["PaymentsToAcquirePropertyPlantAndEquipment"],CASH:["CashAndCashEquivalentsAtCarryingValue"],DEBT_CURRENT:["LongTermDebtCurrent"],DEBT_NONCURRENT:["LongTermDebtNoncurrent"]} as const;
 type Fact={start?:string;end:string;filed:string;accn:string;form:string;val:number;tag:string};
 type Metric={id:string;value:number;unit:string;currency?:string;basis:string;period:string;publishedAt:string;observedAt:string;source:string;url:string;definition:string};
 function facts(raw:any,aliases:readonly string[],now:Date,instant=false):Fact[]{
@@ -41,7 +41,7 @@ function same(f:Fact,g:Fact){return f.start===g.start&&f.end===g.end&&f.accn===g
 export function parseSecCompanyFacts(symbol:Symbol,payload:unknown,now:Date){
  const [cik,name,theme]=SEC_FACT_ISSUERS[symbol],p=obj(payload),gaap=obj(obj(p.facts)["us-gaap"]);
  if(String(p.cik).padStart(10,"0")!==cik||!Object.keys(gaap).length)throw Error("SEC companyfacts identity mismatch");
- const series=Object.fromEntries(Object.entries(tags).map(([id,t])=>[id,facts(gaap,t,now,id==="CASH")])) as Record<string,Fact[]>;
+ const series=Object.fromEntries(Object.entries(tags).map(([id,t])=>[id,facts(gaap,t,now,["CASH","DEBT_CURRENT","DEBT_NONCURRENT"].includes(id))])) as Record<string,Fact[]>;
  const metrics:Metric[]=[];
  const add=(id:string,f:Fact,basis:string,value:number,definition:string,unit="currency")=>{
   if(!Number.isFinite(value)||Math.abs(value)>1e16)return;
@@ -62,7 +62,9 @@ export function parseSecCompanyFacts(symbol:Symbol,payload:unknown,now:Date){
   if(candidates.length===1&&candidates[0].val>0)add("REVENUE_GROWTH",revenue,basis,100*(revenue.val/candidates[0].val-1),"Same-filing comparable period revenue growth","percent");
  }
  const cash=latest(series.CASH);if(cash)add("CASH",cash,"POINT_IN_TIME",cash.val,"Cash and cash equivalents at period end");
- // Debt components are deliberately not summed without a verified issuer-specific definition.
+ // Match both long-term-debt components to one filing and balance-sheet date. Not total debt.
+ const debt=latest(series.DEBT_NONCURRENT.filter(f=>series.DEBT_CURRENT.some(g=>same(f,g)&&g.val>=0)&&f.val>=0));
+ if(debt){const current=series.DEBT_CURRENT.find(g=>same(debt,g))!;add("LONG_TERM_DEBT",debt,"POINT_IN_TIME",debt.val+current.val,"Current plus noncurrent long-term debt; not total borrowing or lease liabilities");}
  if(!metrics.length)throw Error("No admitted SEC facts");
  return {id:"US:"+symbol,name,theme,currency:"USD",metrics};
 }
