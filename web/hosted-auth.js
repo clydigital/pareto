@@ -22,6 +22,13 @@ async function ownerRow(t){
  if(!Array.isArray(rows)||rows.length!==1||!Number.isSafeInteger(rows[0].revision))throw Error("No authorized owner snapshot");
  return rows[0];
 }
+function readXArchive(rows,now=Date.now()){
+ const a=Array.isArray(rows)&&rows.length===1?rows[0]:null,t=Date.parse(a?.source_at);
+ if(!a||!Number.isFinite(t)||t>now||!Array.isArray(a.posts)||a.posts.length>300)return null;
+ const posts=a.posts.filter(p=>p&&/^\d{6,25}$/.test(p.id)&&/^[A-Za-z0-9_]{1,15}$/.test(p.handle)&&typeof p.url==="string"&&p.url.toLowerCase()===("https://x.com/"+p.handle+"/status/"+p.id).toLowerCase()&&Number.isFinite(Date.parse(p.publishedAt))&&Date.parse(p.publishedAt)<=Date.parse(p.retrievedAt)&&Date.parse(p.retrievedAt)<=now&&typeof p.text==="string"&&p.text.trim()&&p.text.length<=500).map(p=>({id:p.id,handle:p.handle,url:p.url,publishedAt:p.publishedAt,text:p.text,provider:"Bluebelly archive"}));
+ return {status:now-t>12*3600000?"STALE_ARCHIVE":"DISCOVERY_ARCHIVE",asOf:a.source_at,posts,attempts:[]};
+}
+
 async function ownerResearchIndex(t){
  try{
   const rows=await request("/rest/v1/pareto_research_report_index?select=lane,marker,report_day,status,title,report_url,summary,limitations,review_candidates&order=report_day.desc,created_at.desc&limit=25",{headers:headers(t)});
@@ -92,6 +99,7 @@ window.paretoReadSnapshot=async()=>{
  if(row.snapshot!==null){
  const s=row.snapshot;if(s.version!==1||!["OFFICIAL_ONLY","MARKET_AND_OFFICIAL"].includes(s.hostedScope)||!Array.isArray(s.rows)||!Array.isArray(s.biases)||!Number.isFinite(Date.parse(s.generatedAt))||Date.parse(s.generatedAt)>Date.now()+60000)throw Error("Invalid projection");
  const vaultPromise=ownerResearchIndex(t),portfolioPromise=ownerPortfolioArchive(t);
+ const xPromise=request("/rest/v1/pareto_x_archive?select=refreshed_at,source_at,posts&singleton=eq.true",{headers:headers(t)}).then(rows=>readXArchive(rows)).catch(()=>null);
  const decisionPromise=request("/rest/v1/pareto_power_stack_review_archive?select=edition_as_of,decision_watch,decision_history&limit=1",{headers:headers(t)}).then(rows=>readPowerStackReview(rows)).catch(()=>({status:"UNAVAILABLE",decisionWatch:[],history:[]}));
  const editionPromise=request("/rest/v1/pareto_research_editions?select=edition_id,as_of,published_at,edition_hash,edition&order=as_of.desc&limit=1",{headers:headers(t)}).then(rows=>hostedEdition(rows,new Date())).catch(()=>null);
  const thesisPromise=request("/rest/v1/pareto_thesis_memory?select=refreshed_at,versions,regimes&singleton=eq.true",{headers:headers(t)}).then(rows=>Array.isArray(rows)&&rows.length===1?rows[0]:null).catch(()=>null);
@@ -101,11 +109,11 @@ window.paretoReadSnapshot=async()=>{
  if(epoch!==sessionEpoch)throw Error("Session changed");
  enriched=mergeCreatorFeed(s,Array.isArray(creator)&&creator.length===1?creator[0]:null);
  }catch{enriched={...s,creatorFeedStatus:"UNAVAILABLE"};}
- const [researchVault,thesisMemory,portfolioArchive,edition,powerStackReview]=await Promise.all([vaultPromise,thesisPromise,portfolioPromise,editionPromise,decisionPromise]);
+ const [researchVault,thesisMemory,portfolioArchive,edition,powerStackReview,xArchive]=await Promise.all([vaultPromise,thesisPromise,portfolioPromise,editionPromise,decisionPromise,xPromise]);
  if(epoch!==sessionEpoch||token!==t||Date.now()>=expiry)throw Error("Session changed");
  const stale=Date.now()-Date.parse(s.generatedAt)>24*3600000;
  $("mode").textContent=stale?"Private · stale snapshot":"Private · research snapshot";
- return {...enriched,...(edition??{}),thesisMemory,portfolioArchive,powerStackReview,researchVault:{...researchVault,reviews:reviewQueue(researchVault.reports,s)},hostedNotice:"Private "+(s.hostedScope==="MARKET_AND_OFFICIAL"?"market and official":"official-source")+" snapshot captured "+s.generatedAt+(stale?" · STALE (over 24 hours old)":"")+" · revision "+row.revision+". All quote and technical statuses are as of snapshot capture, not streaming. Other lanes may be unconnected."};
+ return {...enriched,...(edition??{}),...(xArchive?{xWire:xArchive}:{}),thesisMemory,portfolioArchive,powerStackReview,researchVault:{...researchVault,reviews:reviewQueue(researchVault.reports,s)},hostedNotice:"Private "+(s.hostedScope==="MARKET_AND_OFFICIAL"?"market and official":"official-source")+" snapshot captured "+s.generatedAt+(stale?" · STALE (over 24 hours old)":"")+" · revision "+row.revision+". All quote and technical statuses are as of snapshot capture, not streaming. Other lanes may be unconnected."};
  }
  $("mode").textContent="Private · awaiting data";
  }catch{if(epoch===sessionEpoch)clearSession("Private snapshot unavailable. Sign in again.");}
