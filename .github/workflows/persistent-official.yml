@@ -16,8 +16,8 @@ on:
         type: boolean
         default: false
   schedule:
-    # 14:17 and 21:17 Asia/Kuala_Lumpur (UTC+8), seven days a week.
-    - cron: '17 6,13 * * *'
+    # 07:17, 14:17 and 21:17 Asia/Kuala_Lumpur (UTC+8), seven days a week.
+    - cron: '17 6,13,23 * * *'
   push:
     branches: [main]
     paths: ['.github/workflows/persistent-official.yml', 'jobs/market-seed.ts']
