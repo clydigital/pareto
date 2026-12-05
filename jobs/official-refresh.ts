@@ -4,7 +4,7 @@ import {open,writeFile,rename,unlink} from "node:fs/promises";
 import {randomUUID} from "node:crypto";
 import {vaultPath} from "../research/private-vault.ts";
 import {loadObject} from "./unified-refresh.ts";
-import {FRED_SERIES,fetchFred,fetchTreasury,parseBlsCalendar,BLS_URL,SEC_ISSUERS,parseSecFilings,CFTC_URL,parseCot,boundedText,cacheEntry,type CacheEntry} from "../collectors/official-sources.ts";
+import {FRED_SERIES,fetchFred,fetchTreasury,parseBlsCalendar,parseBlsScheduleHtml,parseBeaScheduleHtml,calendarMonths,BLS_URL,SEC_ISSUERS,parseSecFilings,CFTC_URL,parseCot,boundedText,cacheEntry,type CacheEntry} from "../collectors/official-sources.ts";
 export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()){
  const lock=join(dir,".official-lock"),handle=await open(lock,"wx",0o600),tmp=join(dir,".official-"+randomUUID());
  try{
@@ -25,6 +25,22 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  await run("de2y",6,()=>fetchInternational("DE",transport,clock()));
  await run("boj-policy",12,()=>fetchInternational("JP",transport,clock()));
  await run("bls",12,async()=>parseBlsCalendar(await boundedText(new URL(BLS_URL),transport,{accept:"text/calendar"}),clock()));
+ // Independent HTML schedules avoid making the iCalendar endpoint a single point of failure.
+ const months=calendarMonths(clock());
+ for(const {year,month} of months){
+  const path="/schedule/"+year+"/"+String(month).padStart(2,"0")+"_sched_list.htm",url="https://www.bls.gov"+path;
+  await run("bls-html-"+year+"-"+month,24,async()=>{
+   try{return parseBlsScheduleHtml(await boundedText(new URL(url),transport,{accept:"text/html"}),year,month,url,clock());}
+   catch{return parseBlsScheduleHtml(await boundedText(new URL("https://blsmon1.bls.gov"+path),transport,{accept:"text/html"}),year,month,"https://blsmon1.bls.gov"+path,clock());}
+  });
+ }
+ for(const year of [...new Set(months.map(m=>m.year))]){
+  const current=clock().getUTCFullYear();if(year!==current&&year!==current+1)continue;
+  const url="https://www.bea.gov/news/schedule"+(year===current?"":"/next-year");
+  await run("bea-"+year,24,async()=>parseBeaScheduleHtml(await boundedText(new URL(url),transport,{accept:"text/html"}),year,url,clock()));
+ }
+ // Expire only derived schedules outside the rolling view; source releases are untouched.
+ for(const id of Object.keys(entries))if(/^bls-html-\d{4}-\d{1,2}$/.test(id)&&!months.some(m=>id==="bls-html-"+m.year+"-"+m.month)||/^bea-\d{4}$/.test(id)&&!months.some(m=>id==="bea-"+m.year))delete entries[id];
  await run("cftc",24,async()=>{const u=new URL(CFTC_URL);u.searchParams.set("$where","cftc_contract_market_code in ('088691','067651')");u.searchParams.set("$order","report_date_as_yyyy_mm_dd DESC");u.searchParams.set("$limit","120");return parseCot(JSON.parse(await boundedText(u,transport,{accept:"application/json"})),clock());});
  if(env.SEC_USER_AGENT&&/@/.test(env.SEC_USER_AGENT)&&env.SEC_USER_AGENT.length<200){for(const s of Object.keys(SEC_ISSUERS) as (keyof typeof SEC_ISSUERS)[])await run("sec-"+s,6,async()=>parseSecFilings(s,JSON.parse(await boundedText(new URL("https://data.sec.gov/submissions/CIK"+SEC_ISSUERS[s]+".json"),transport,{"User-Agent":env.SEC_USER_AGENT!,accept:"application/json"})),clock()));}
  else results.push({id:"sec",status:"CONTACT_REQUIRED"});
