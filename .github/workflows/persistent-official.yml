@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
       market:
-        description: "Include six market requests; confirm shared provider quota and private data rights"
+        description: "Include up to six Twelve Data requests and one grouped Massive request; confirm provider quota and private data rights"
         type: boolean
         default: false
   schedule:
