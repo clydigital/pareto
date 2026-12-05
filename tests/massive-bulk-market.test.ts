@@ -1,0 +1,28 @@
+import test from "node:test";import assert from "node:assert/strict";
+import {bulkSessions,parseGroupedDay,readBulkMarket,collectBulkMarket} from "../collectors/massive-bulk-market.ts";
+const now=new Date("2026-12-05T12:00:00Z"),sessions=bulkSessions(now);
+const raw=(day:string,price=100)=>({status:"OK",adjusted:false,results:[{T:"XLK",c:price,t:Date.parse(day+"T21:00:00Z")},{T:"SPY",c:200,t:Date.parse(day+"T21:00:00Z")},{T:"PRIVATE",c:5,t:Date.parse(day+"T21:00:00Z")}]});
+test("six official sessions skip Thanksgiving and validate grouped price identity",()=>{
+ assert.deepEqual(sessions,["2026-12-04","2026-12-03","2026-12-02","2026-12-01","2026-11-30","2026-11-27"]);
+ const d=parseGroupedDay(raw(sessions[0]),sessions[0],now);
+ assert.deepEqual(d.closes,{XLK:100,SPY:200});
+ assert.throws(()=>parseGroupedDay({...raw(sessions[0]),adjusted:true},sessions[0],now));
+ assert.throws(()=>parseGroupedDay(raw(sessions[1]),sessions[0],now));
+});
+test("1/3/5 returns require all intervening sessions; no provider mixing",()=>{
+ const days=Object.fromEntries(sessions.map((s,i)=>[s,parseGroupedDay(raw(s,100-i),s,now)]));
+ const cache={entries:{"bulk-market":{value:{days}}}};
+ const r=readBulkMarket(cache,now).rows.find(x=>x.symbol==="XLK")!;
+ assert.equal(r.close,100);assert.equal(r.returns[1],(100/99-1)*100);assert.equal(r.returns[3],(100/97-1)*100);assert.equal(r.returns[5],(100/95-1)*100);
+ delete days[sessions[2]];
+ const q=readBulkMarket(cache,now).rows.find(x=>x.symbol==="XLK")!;
+ assert.equal(q.returns[3],null);assert.equal(q.returns[5],null);assert.notEqual(q.returns[1],null);
+});
+test("one bounded request per invocation and explicit approvals",async()=>{
+ const cache={version:1,entries:{}},env={PARETO_MARKET_APPROVED:"yes",PARETO_BULK_MARKET:"yes",MASSIVE_API_KEY:"fixture"};
+ let requests=0;const transport=(async(url:URL|string)=>{requests++;const d=new URL(String(url)).pathname.split("/").at(-1)!;return new Response(JSON.stringify(raw(d)),{status:200});}) as typeof fetch;
+ assert.equal((await collectBulkMarket(cache,{},transport,()=>now)).status,"NOT_APPROVED");
+ assert.equal(requests,0);
+ const next=await collectBulkMarket(cache,env,transport,()=>now);assert.equal(next.status,"ACQUIRED");assert.equal(requests,1);assert.equal(readBulkMarket(next.cache,now).coveredSessions,1);
+ const second=await collectBulkMarket(next.cache,env,transport,()=>now);assert.equal(requests,2);assert.equal(readBulkMarket(second.cache,now).coveredSessions,2);
+});
