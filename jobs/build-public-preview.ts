@@ -5,7 +5,7 @@ import {readModel} from "../web/read-model.ts";
 // No data paths, provider calls or process.env credentials. Build only a blank
 // read model to demonstrate page structure on a public static host.
 const dir="dist-preview";await mkdir(join(dir,"api"),{recursive:true});
-for(const name of ["style.css","app.js","hosted-config.js","hosted-auth.js","hosted-pkce.js","shared-creator-feed.js","research-report-index.js","portfolio-archive.js"])await copyFile(join("web",name),join(dir,name));
+for(const name of ["style.css","app.js","hosted-config.js","hosted-auth.js","hosted-pkce.js","shared-creator-feed.js","research-report-index.js","portfolio-archive.js","power-stack-review.js"])await copyFile(join("web",name),join(dir,name));
 const {readFile}=await import("node:fs/promises");
 // Reuse the actual validation contracts in the browser; build contains code only.
 for(const [source,dest] of [["contracts/market-bias.ts","market-bias.js"],["research/edition-contract.ts","edition-contract.js"],["web/hosted-edition.ts","hosted-edition.js"]]){
