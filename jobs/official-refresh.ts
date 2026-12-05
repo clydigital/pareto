@@ -1,3 +1,4 @@
+import {fetchTwseRevenue} from "../collectors/twse-revenue.ts";
 import {SEC_FACT_ISSUERS,fetchSecCompanyFacts} from "../collectors/sec-companyfacts.ts";
 import {BLS_DIRECT,fetchBlsDirect} from "../collectors/bls-direct.ts";
 import {fetchWeeklyPetroleum} from "../collectors/eia-weekly.ts";
@@ -28,6 +29,7 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  await run(s[0],s[5],()=>fetchFred(s,env.FRED_API_KEY!,transport,clock()));
  }
  for(const s of Object.keys(BLS_DIRECT) as (keyof typeof BLS_DIRECT)[])await run("bls-direct-"+s,24,()=>fetchBlsDirect(s,transport,clock()));
+ await run("twse-revenue-2330",24,()=>fetchTwseRevenue(transport,clock()));
  await run("my-fx",12,()=>fetchMalaysiaMacro("fx",transport,clock()));
  await run("my-cpi",24,()=>fetchMalaysiaMacro("cpi",transport,clock()));
  await run("my-labour",24,()=>fetchMalaysiaMacro("labour",transport,clock()));
