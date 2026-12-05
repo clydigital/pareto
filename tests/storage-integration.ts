@@ -139,3 +139,15 @@ sql("set role authenticated;select public.pareto_cache_research_context();",admi
 sql("set role anon;select public.pareto_cache_research_context();",admin,false);
 const ctxEarnings=JSON.parse(sql("set role service_role;select public.pareto_cache_research_context();"));
 assert.equal(ctxEarnings.versions.length,2);assert.equal(ctxEarnings.earnings.length,1);assert.equal(ctxEarnings.earnings[0].released_at,null);assert.equal(ctxEarnings.earnings[0].metric_key,"revenue");
+
+// On-demand reservation shares the existing atomic 24-hour budget; no browser grants.
+sql(readFileSync(new URL("../storage/quote-on-demand.sql",import.meta.url),"utf8"));
+sql("set role authenticated;select public.pareto_quote_reserve('TWELVE','SPY');",admin,false);
+sql("set role anon;select public.pareto_quote_reserve('ISAHAM','5183');",admin,false);
+sql("update pareto_research_private.official_cache set market_attempts=array[]::timestamptz[];");
+assert.equal(JSON.parse(sql("set role service_role;select public.pareto_quote_reserve('TWELVE','SPY');")).status,"RESERVED");
+assert.equal(JSON.parse(sql("set role service_role;select public.pareto_quote_reserve('TWELVE','SPY');")).status,"COOLDOWN");
+sql("update pareto_research_private.official_cache set market_attempts=array[now(),now()-interval '1 hour',now()-interval '2 hours',now()-interval '3 hours'];");
+assert.equal(JSON.parse(sql("set role service_role;select public.pareto_quote_reserve('TWELVE','QQQ');")).status,"QUOTA_LIMIT");
+assert.equal(JSON.parse(sql("set role service_role;select public.pareto_quote_reserve('ISAHAM','5183');")).status,"RESERVED");
+assert.equal(JSON.parse(sql("set role service_role;select public.pareto_quote_reserve('ISAHAM','BAD');")).status,"INVALID");
