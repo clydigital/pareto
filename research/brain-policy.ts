@@ -10,7 +10,7 @@ export const LANES={
  DOSSIER:{owner:"Market dossier synthesis",destinations:["Overview","Thesis Monitor","Market Compass","Intelligence"],focus:"One cohesive answer: what changed, why it matters, what investors price/reward/punish, what challenges the view and what to watch. US rates→bonds→tech/AI→oil/war; cross-asset confirmation, stock radar, earnings and catalysts."}
 } as const;
 export type Lane=keyof typeof LANES;
-export const CREATORS=["StockedUp","Wall Street Truth Bombs","FXEvolution","TraderNick","Traders Reality","MeetKevin"] as const;
+export const CREATORS=["StockedUp","Wall Street Truth Bombs","FXEvolution","TraderNick","MeetKevin","ClearValueTax"] as const;
 export const GAP_STATES=["ALREADY_COVERED","EXPLAIN_ONLY","MATERIAL_NEW_DELTA","TARGETED_RESEARCH","UNRESOLVED","NO_ACTION"] as const;
 export const THESIS_STATES=["CONFIRMED","WEAKENED","INVALIDATED","UNRESOLVED","EVOLVED"] as const;
 export const SOURCE_CLASSES=["PRIMARY","MARKET_DATA","REPORTING","CREATOR","SOCIAL","INTERPRETATION"] as const;

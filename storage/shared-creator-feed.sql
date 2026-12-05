@@ -19,13 +19,13 @@ begin
  select refreshed_at into old_at from public.pareto_creator_feed where singleton for update;
  if old_at is not null and old_at>now()-interval '30 minutes' then return jsonb_build_object('status','CACHED'); end if;
  with eligible as (
- select external_id, case publisher when 'FX Evolution' then 'FXEvolution' when 'Wall Street Truthbombs' then 'Wall Street Truth Bombs' else publisher end as creator,
+ select external_id, case publisher when 'FX Evolution' then 'FXEvolution' when 'Wall Street Truthbombs' then 'Wall Street Truth Bombs' when 'Clear Value Tax' then 'ClearValueTax' else publisher end as creator,
  title,published_at,created_at,updated_at,transcript_interpreted_at,recontextualized_summary,creator_logic,transcript_job_status,
  (transcript_status='ready' and transcript_job_status='completed' and video_review_status='reviewed'
  and transcript_interpreted_at between published_at and now() and transcript_retrieved_at between published_at and transcript_interpreted_at
  and transcript_evidence_id is not null and length(btrim(coalesce(recontextualized_summary,'')))>30) is true as reviewed
  from public.research_intake_items
- where item_type='video' and publisher in ('StockedUp','Wall Street Truthbombs','Wall Street Truth Bombs','FX Evolution','FXEvolution','TraderNick','Traders Reality','MeetKevin')
+ where item_type='video' and publisher in ('StockedUp','Wall Street Truthbombs','Wall Street Truth Bombs','FX Evolution','FXEvolution','TraderNick','MeetKevin','ClearValueTax','Clear Value Tax')
  and external_id~'^[A-Za-z0-9_-]{11}$'
  and url in ('https://www.youtube.com/watch?v='||external_id,'https://youtube.com/watch?v='||external_id)
  and published_at between now()-interval '30 days' and now()

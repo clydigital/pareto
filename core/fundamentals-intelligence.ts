@@ -27,7 +27,7 @@ export function readFundamentals(input:unknown,now:Date){
  const valid=companies.filter(c=>ids.get(c.id)===1);
  return {companies:valid,themes:themes.map(name=>({name,companies:valid.filter(c=>c.theme===name).map(c=>c.id)})),coverage:{companies:valid.length,withMetrics:valid.filter(c=>c.metrics.length>0).length}};
 }
-const creators=["StockedUp","Wall Street Truth Bombs","FXEvolution","TraderNick","Traders Reality","MeetKevin"] as const;
+const creators=["StockedUp","Wall Street Truth Bombs","FXEvolution","TraderNick","MeetKevin","ClearValueTax"] as const;
 export function readIntelligence(input:unknown,now:Date){
  const r=obj(input),raw=r.version===1?list(r.records,500):[],items=raw.flatMap(x=>{
  const s=obj(x);

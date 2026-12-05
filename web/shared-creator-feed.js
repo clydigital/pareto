@@ -1,8 +1,8 @@
-const roster=new Set(["StockedUp","Wall Street Truth Bombs","FXEvolution","TraderNick","Traders Reality","MeetKevin"]);
+const roster=new Set(["StockedUp","Wall Street Truth Bombs","FXEvolution","TraderNick","MeetKevin","ClearValueTax"]);
 const s=(x,n)=>typeof x==="string"&&x.trim().length>0&&x.length<=n;
 export function mergeCreatorFeed(snapshot,row,now=Date.now()){
  if(!row||!Array.isArray(row.records)||row.records.length>150||!Number.isFinite(Date.parse(row.refreshed_at))||Date.parse(row.refreshed_at)>now+60000)return {...snapshot,creatorFeedStatus:"UNAVAILABLE"};
- const records=new Map((snapshot.intelligence?.records??[]).map(r=>[r.id,r]));
+ const records=new Map((snapshot.intelligence?.records??[]).filter(r=>r.kind!=="CREATOR"||roster.has(r.publisher)).map(r=>[r.id,r]));
  for(const r of row.records){
  if(!r||!/^bb-youtube-[A-Za-z0-9_-]{11}$/.test(r.id)||r.kind!=="CREATOR"||!roster.has(r.publisher)||r.url!=="https://www.youtube.com/watch?v="+r.id.slice(11)||!s(r.title,200)||!s(r.summary,1000)||!s(r.whyItMatters,500)||!s(r.countercase,500)||!s(r.nextCheck,500))continue;
  const pub=Date.parse(r.publishedAt),ret=Date.parse(r.retrievedAt);
