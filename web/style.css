@@ -36,3 +36,5 @@
 
 .research-body{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;color:var(--ink)}
 
+
+.desk-brief{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.desk-brief>.story-row{border:1px solid var(--line);border-radius:9px;padding:13px;margin:0;min-width:0;overflow-wrap:anywhere}.desk-brief>.story-row:first-child{grid-column:1/-1;background:#f0f3ec}.desk-brief h3{font-size:17px;margin:0}.desk-brief details{margin-top:10px}@media(max-width:780px){.desk-brief{grid-template-columns:1fr}}

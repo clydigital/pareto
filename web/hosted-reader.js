@@ -20,14 +20,31 @@ export function assembleResearch(base,context,reportRows,creators,dossiers,now=n
  for(const key of ["generatedAt","expectedSession","macro","calendar","fundamentals","intelligence","official","earningsArchive"])if(c[key]!=null)s[key]=c[key];
  const edition=hostedEdition(items.has("edition")?[items.get("edition")]:[],now);
  const thesis=items.get("thesis")??null;
- let reports=[],status="UNAVAILABLE";
- try{if(Array.isArray(reportRows)){reports=readReportIndex(reportRows.map(r=>({...r.payload,body:r.body})),+now,true);status="CONNECTED";}}catch{}
+ let reports=[],status="UNAVAILABLE",rejected=0,failedLanes=[];
+ if(Array.isArray(reportRows)){
+  const batches=reportRows.every(r=>r&&Object.hasOwn(r,"lane")&&Object.hasOwn(r,"rows"))?reportRows:[{lane:"ALL",rows:reportRows}];
+  const seen=new Set();
+  for(const batch of batches){
+   if(!Array.isArray(batch.rows)){failedLanes.push(batch.lane);continue;}
+   for(const row of batch.rows)try{
+    const r=readReportIndex([{...row.payload,body:row.body}],+now,true)[0];
+    if(seen.has(r.marker))throw Error("Duplicate marker");
+    seen.add(r.marker);reports.push(r);
+   }catch{rejected++;}
+  }
+  reports.sort((a,b)=>b.report_day.localeCompare(a.report_day)||b.marker.localeCompare(a.marker));
+  status=failedLanes.length===batches.length?"UNAVAILABLE":rejected||failedLanes.length?"PARTIAL":"CONNECTED";
+ }
+ if(Array.isArray(s.macro?.metrics)){
+  const metrics=s.macro.metrics,recovered=metrics.filter(m=>Number.isFinite(m.value)).length,lagged=metrics.filter(m=>Number.isFinite(m.value)&&m.status==="STALE_OR_LAGGED").length;
+  s.macro={...s.macro,coverage:{total:metrics.length,available:recovered-lagged,recovered,lagged,missing:metrics.length-recovered}};
+ }
  const withCreators=mergeCreatorFeed(s,Array.isArray(creators)&&creators.length===1?creators[0]:null,+now);
  const enriched=Array.isArray(dossiers)?mergeCreatorDossiers(withCreators,dossiers,+now):{...withCreators,creatorDossierStatus:"UNAVAILABLE"};
- return {...enriched,...(edition??{}),thesisMemory:thesis,researchVault:{status,reports,reviews:reviewQueue(reports,s,+now)},hostedNotice:"Research desk · no sign-in required. Source dates and evidence status retained. Restricted provider feeds and account data are not included."};
+ return {...enriched,...(edition??{}),thesisMemory:thesis,researchVault:{status,reports,rejected,failedLanes,reviews:reviewQueue(reports,s,+now)},hostedNotice:"Research desk · no sign-in required. Source dates and evidence status retained. Restricted provider feeds and account data are not included."};
 }
 window.paretoReadSnapshot=async()=>{
  const base=await fetch("./api/snapshot.json",{cache:"no-store"});if(!base.ok)throw Error("Base schema unavailable");
- const [s,context,reports,creators,dossiers]=await Promise.all([base.json(),safe(display("select=key,payload&key=in.(context,thesis,edition)")),safe(display("select=key,payload,body&key=like.report:*&order=updated_at.desc&limit=25")),safe(read("/rest/v1/pareto_public_creator_feed?select=refreshed_at,records&singleton=eq.true")),safe(read("/rest/v1/pareto_public_creator_dossiers?select=video_id,publisher,published_at,reviewed_at,rows,quality&order=reviewed_at.desc&limit=100"))]);
+ const [s,context,reports,creators,dossiers]=await Promise.all([base.json(),safe(display("select=key,payload&key=in.(context,thesis,edition)")),Promise.all(["MACRO","INVESTIGATION","EVENTS","AI16","CREATOR"].map(async lane=>({lane,rows:await safe(display("select=key,payload,body&key=like.report:*&payload->>lane=eq."+lane+"&order=payload->>report_day.desc,payload->>marker.desc&limit=5"))}))),safe(read("/rest/v1/pareto_public_creator_feed?select=refreshed_at,records&singleton=eq.true")),safe(read("/rest/v1/pareto_public_creator_dossiers?select=video_id,publisher,published_at,reviewed_at,rows,quality&order=reviewed_at.desc&limit=100"))]);
  return assembleResearch(s,context,reports,creators,dossiers);
 };
