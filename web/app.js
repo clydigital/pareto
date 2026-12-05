@@ -37,16 +37,17 @@ function sectorComparison(){
  const syms=["XLB","XLC","XLE","XLF","XLI","XLK","XLP","XLRE","XLU","XLV","XLY"],benchmarks=["SPY","RSP","QQQ"];
  // Compare one consistent source/session. Prefer the dedicated bulk tape when present.
  const bulk=snapshot.bulkMarket,br=Array.isArray(bulk?.rows)?bulk.rows:[];
- const bulkReady=bulk?.session===snapshot.expectedSession&&br.some(r=>r.symbol==="SPY"&&r.returns);
+ const bulkReady=bulk?.session===snapshot.expectedSession&&br.some(r=>r.symbol==="SPY"&&Object.values(r.returns??{}).some(Number.isFinite));
  const data=bulkReady?br:snapshot.rows;
  const get=s=>data.find(r=>r.symbol===s);
  const ref=get("SPY"),source=bulkReady?bulk.source:ref?.sourceUrl;
- const eligible=r=>r&&r.session===snapshot.expectedSession&&(bulkReady||r.status==="INDICATIVE"&&r.sourceUrl===source)&&[1,3,5].every(n=>Number.isFinite(r.returns?.[n]));
- const rows=syms.map(s=>({s,r:get(s)})).sort((a,b)=>{const x=eligible(a.r)?a.r.returns[5]:null,y=eligible(b.r)?b.r.returns[5]:null;return Number.isFinite(x)&&Number.isFinite(y)?y-x:Number.isFinite(x)?-1:Number.isFinite(y)?1:a.s.localeCompare(b.s);});
- const count=rows.filter(x=>eligible(x.r)).length,values=rows.filter(x=>eligible(x.r)).map(x=>x.r.returns[5]);
+ const eligible=r=>r&&r.session===snapshot.expectedSession&&(bulkReady||r.status==="INDICATIVE"&&r.sourceUrl===source);
+ const value=(r,n)=>eligible(r)&&Number.isFinite(r.returns?.[n])?r.returns[n]:null;
+ const rows=syms.map(s=>({s,r:get(s)})).sort((a,b)=>{const x=value(a.r,5),y=value(b.r,5);return Number.isFinite(x)&&Number.isFinite(y)?y-x:Number.isFinite(x)?-1:Number.isFinite(y)?1:a.s.localeCompare(b.s);});
+ const cells=rows.reduce((sum,x)=>sum+[1,3,5].filter(n=>Number.isFinite(value(x.r,n))).length,0),count=rows.filter(x=>[1,3,5].every(n=>Number.isFinite(value(x.r,n)))).length,values=rows.map(x=>value(x.r,5)).filter(Number.isFinite);
  const pp=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)?(a-b>0?"+":"")+(a-b).toFixed(2)+" pp":"—";
- const out=rows.map(({s,r})=>[ticker(rowFor(s)),fmt(r?.price??r?.close),...[1,3,5].map(n=>'<span class="'+tone(eligible(r)?r.returns[n]:null)+'">'+pct(eligible(r)?r.returns[n]:null)+'</span>'),...benchmarks.flatMap(b=>[1,3,5].map(n=>pp(eligible(r)?r.returns[n]:null,eligible(get(b))?get(b).returns[n]:null)))]);
- return card("XL sector rotation · "+count+"/11 matched",'<div class="inside"><p><b>'+count*3+'/33</b> complete return cells · '+values.filter(x=>x>0).length+'/'+count+' advancing over 5 sessions · '+(values.length>=2?"leader–laggard spread "+(Math.max(...values)-Math.min(...values)).toFixed(2)+" pp":"spread unavailable")+'</p><p class="small">Completed session '+esc(snapshot.expectedSession??"unknown")+' · '+esc(source??"source unavailable")+' · same-source price returns, not fund flows.</p></div>'+table(["Sector","Close","1D","3D","5D",...benchmarks.flatMap(b=>[1,3,5].map(n=>b+" "+n+"D"))],out),"Relative returns in percentage points; unmatched or incomplete observations are excluded from ranks.");
+ const out=rows.map(({s,r})=>[ticker(rowFor(s)),fmt(r?.price??r?.close),...[1,3,5].map(n=>'<span class="'+tone(value(r,n))+'">'+pct(value(r,n))+'</span>'),...benchmarks.flatMap(b=>[1,3,5].map(n=>pp(value(r,n),value(get(b),n))))]);
+ return card("XL sector rotation · "+count+"/11 matched",'<div class="inside"><p><b>'+cells+'/33</b> complete return cells · '+values.filter(x=>x>0).length+'/'+values.length+' advancing over 5 sessions · '+(values.length>=2?"leader–laggard spread "+(Math.max(...values)-Math.min(...values)).toFixed(2)+" pp":"spread unavailable")+'</p><p class="small">Completed session '+esc(snapshot.expectedSession??"unknown")+' · '+esc(source??"source unavailable")+' · same-source price returns, not fund flows.</p></div>'+table(["Sector","Close","1D","3D","5D",...benchmarks.flatMap(b=>[1,3,5].map(n=>b+" "+n+"D"))],out),"Relative returns in percentage points; unmatched or incomplete observations are excluded from ranks.");
 }
 
 function screenerPage(){
