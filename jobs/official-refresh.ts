@@ -1,3 +1,4 @@
+import {fetchWeeklyPetroleum} from "../collectors/eia-weekly.ts";
 import {fetchMalaysiaMacro} from "../collectors/malaysia-macro.ts";
 import {vintageJobs} from "../web/calendar-values.js";
 import {mergeCalendarBootstrap} from "../web/calendar-bootstrap.js";
@@ -26,6 +27,9 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  }
  await run("my-fx",12,()=>fetchMalaysiaMacro("fx",transport,clock()));
  await run("my-cpi",24,()=>fetchMalaysiaMacro("cpi",transport,clock()));
+ await run("my-labour",24,()=>fetchMalaysiaMacro("labour",transport,clock()));
+ // Once per day, never poll around the release. EIA reserves the right to block anonymous automated clients.
+ await run("eia-weekly",24,()=>fetchWeeklyPetroleum(transport,clock(),env.EIA_USER_AGENT??env.SEC_USER_AGENT));
  await run("treasury",6,()=>fetchTreasury(transport,clock()));
  await run("treasury-real",6,()=>fetchTreasuryReal(transport,clock()));
  await run("jgb2y",6,async()=>parseJgb(await boundedText(new URL(JGB_URL),transport),clock()));
