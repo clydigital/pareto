@@ -174,13 +174,13 @@ function automationPanel(){
  const a=snapshot.automation,m=snapshot.marketReceipt,o=snapshot.officialReceipt,v=snapshot.researchVault,now=Date.now();
  const age=(stamp,h)=>{const t=Date.parse(stamp);return !Number.isFinite(t)?"UNVERIFIED":now-t>h*3600000?"CHECK REQUIRED":"RECENT RECEIPT";};
  return card("Unattended research health",table(["Lane","Last receipt","Status"],[
- ["Official macro",esc(o?.asOf??"—"),esc(age(o?.asOf,12))],
+ ["Official macro",esc(o?.asOf??"—"),esc(age(o?.asOf,20))],
  ["Market acquisition",esc(m?.asOf??"—"),esc((m?.status??"UNVERIFIED")+" · "+age(m?.asOf,26))],
  ["Creator review bridge",esc(snapshot.creatorFeedAt??"—"),esc(snapshot.creatorFeedStatus??"UNVERIFIED")],
- ["Historical thesis memory",esc(snapshot.thesisMemory?.refreshed_at??"—"),esc(age(snapshot.thesisMemory?.refreshed_at,6))],
+ ["Historical thesis memory",esc(snapshot.thesisMemory?.refreshed_at??"—"),esc(age(snapshot.thesisMemory?.refreshed_at,20))],
  ["Research reports",esc(v?.reports?.[0]?.report_day??"—"),esc(v?.status??"UNVERIFIED")],
  ["Evidence preparation",esc(snapshot.researchPreparation?.asOf??"—"),esc(snapshot.researchPreparation?.status??"UNVERIFIED")]
- ]),a?"Market schedule: "+(a.marketScheduled?"enabled":"paused")+" · "+a.marketRequestCap24h+" request reservations/day maximum. Receipt recency does not guarantee source freshness.":"Awaiting first automated runtime receipt. Source observations retain individual dates.");
+ ]),a?"Market schedule: "+(a.marketScheduled?"enabled":"paused")+" · "+(a.scheduledChecksPerDay===2?"Two checks daily (14:17 and 21:17 MYT), including weekends · ":"")+a.marketRequestCap24h+" provider requests per rolling 24h hard maximum. Receipt recency does not guarantee source freshness.":"Awaiting first automated runtime receipt. Source observations retain individual dates.");
 }
 function refreshHealth(){const r=snapshot.refreshReceipt;return card("Last acquisition run",r?.finishedAt?'<div class="inside"><p><b>'+esc(r.status)+'</b> · '+esc(r.finishedAt)+'</p><p>'+esc(r.research)+'</p></div>'+table(["Lane / instrument","Outcome"],(r.results??[]).map(x=>[esc(x.key),esc(x.status)])):empty("No unified refresh receipt. Collection has not been activated."));}
 function health(){return automationPanel()+refreshHealth()+card("Compass quote coverage",table(["Market","Provider","Price","Status","Observed"],snapshot.compassQuotes.map(q=>[esc(q.id),esc(q.provider),fmt(q.price),esc(q.status),esc(q.observedAt??"—")])))+card("Acquisition and calculation",table(["Instrument","Quote status","Quote time","History state","History session","Reason"],snapshot.rows.map(r=>[ticker(r),esc(quoteStatus(r)),esc(quoteTime(r)),stateTag(r),esc(r.session??"—"),esc(r.reason)])))+card("Independent integrations",empty(snapshot.hostedScope?"Private hosted snapshot. Official collection is scheduled, subject to cooldown and source availability. Market collection uses the existing bounded automatic lane. Shared creator reviews and Work reports are reused. Daily/weekly data and research delivery are the priority; 4H acquisition is deferred.":"Local reader: private portfolio, 4H and research edition inputs supported."))}
