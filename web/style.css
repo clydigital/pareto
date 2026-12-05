@@ -30,3 +30,5 @@
 
 .live-widget-frame{display:block;width:100%;height:760px;border:1px solid var(--line,#d4d9dc);border-radius:8px;background:#fff;}
 @media(max-width:780px){.live-widget-frame{height:800px;}}
+
+.calendar-high{color:#9a3c27;background:#fae7de;border-color:#e7c3b6}.calendar-frame{height:760px;}
