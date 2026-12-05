@@ -1,3 +1,5 @@
+import {SEC_FACT_ISSUERS} from "../collectors/sec-companyfacts.ts";
+import {BLS_DIRECT} from "../collectors/bls-direct.ts";
 import {petroleumSpecs} from "../collectors/eia-weekly.ts";
 import {FRED_SERIES,cotSummary,parseCot,type Observation} from "../collectors/official-sources.ts";
 const obj=(x:unknown):Record<string,any>=>x&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,any>:{};
@@ -20,6 +22,10 @@ export function mergeOfficial(macro:unknown,calendar:unknown,intel:unknown,cache
  const observations=FRED_SERIES.flatMap(s=>{const v=get(s[0]);return Array.isArray(v)?v.filter(x=>obj(x).id===s[1]&&obj(x).unit===s[2]):[];});
  for(const [key,id] of [["treasury-real","US10Y_REAL"],["jgb2y","JP02Y"],["de2y","DE02Y"],["boj-policy","BOJ_POLICY"]]){const v=get(key);if(Array.isArray(v))observations.push(...v.filter(x=>obj(x).id===id&&obj(x).unit==="percent"));}
  for(const [key,ids] of [["my-fx",["MY_USDMYR_BNM","MY_SGDMYR_BNM"]],["my-cpi",["MY_CPI_MOM","MY_CPI_YOY"]],["my-labour",["MY_UNEMPLOYMENT","MY_LABOUR_PARTICIPATION","MY_EMPLOYED"]],["eia-weekly",petroleumSpecs.map(s=>s[0])]] as const){const v=get(key);if(Array.isArray(v))observations.push(...v.filter(x=>ids.includes(obj(x).id)));}
+ // BLS fills gaps only: preserve existing FRED source identity when the same metric/period exists.
+ const known=new Set(observations.map(r=>obj(r).id+"|"+obj(r).date));
+ for(const [series,specs] of Object.entries(BLS_DIRECT)){const rows=get("bls-direct-"+series);if(Array.isArray(rows))for(const r of rows){const x=obj(r),key=x.id+"|"+x.date;if(!known.has(key)&&specs.some(s=>s[0]===x.id&&s[1]===x.unit)&&x.url==="https://data.bls.gov/timeseries/"+series){observations.push(r);known.add(key);}}}
+ const companies=Object.keys(SEC_FACT_ISSUERS).flatMap(s=>{const x=get("sec-facts-"+s);return obj(x).id==="US:"+s&&Array.isArray(obj(x).metrics)?[x]:[];});
  const treasury=obj(get("treasury")),old=obj(m.nominal);
  const newest=(x:any)=>Array.isArray(x.payload)?String(x.payload.at(-1)?.date??""):"";
  const nominal=treasury.provider==="US Treasury"&&newest(treasury)>=newest(old)?treasury:m.nominal;
@@ -30,5 +36,5 @@ export function mergeOfficial(macro:unknown,calendar:unknown,intel:unknown,cache
  for(const s of ["TSLA","NVDA","MSFT"]){const v=get("sec-"+s);if(Array.isArray(v))for(const r of v)if(typeof r?.id==="string"&&!records.has(r.id))records.set(r.id,r);}
  const rawCot=get("cftc");let positioning:any[]=[];if(Array.isArray(rawCot)){try{positioning=cotSummary(parseCot(rawCot.map(r=>({cftc_contract_market_code:r.code,report_date_as_yyyy_mm_dd:r.date,noncomm_positions_long_all:r.long,noncomm_positions_short_all:r.short,open_interest_all:r.openInterest})),now));}catch{}}
  const changes=Object.entries(entries).flatMap(([id,x])=>{const e=obj(x);return typeof e.changedAt==="string"&&typeof e.checkedAt==="string"?[{id,changedAt:e.changedAt,checkedAt:e.checkedAt}]:[];});
- return {macro:{...m,nominal,observations:[...(Array.isArray(m.observations)?m.observations:[]),...observations].slice(-5000)},calendar:{version:1,events:dedupeCalendar([...events.values()],now)},intelligence:{version:1,records:[...records.values()].slice(-500)},positioning,changes,receipt:obj(c.receipt)};
+ return {fundamentals:{version:1,companies},macro:{...m,nominal,observations:[...(Array.isArray(m.observations)?m.observations:[]),...observations].slice(-5000)},calendar:{version:1,events:dedupeCalendar([...events.values()],now)},intelligence:{version:1,records:[...records.values()].slice(-500)},positioning,changes,receipt:obj(c.receipt)};
 }
