@@ -28,8 +28,6 @@
 .ps-page .ps-top{flex-wrap:wrap}
 @media(max-width:420px){.ps-page .ps-values{grid-template-columns:minmax(0,1fr)}.ps-page .ps-rail{max-width:160px}}
 
-.live-widget-frame{display:block;width:100%;height:760px;border:1px solid var(--line,#d4d9dc);border-radius:8px;background:#fff;}
-@media(max-width:780px){.live-widget-frame{height:800px;}}
 
 /* Creator Intelligence: one grid item per video, with its freshness inside. */
 .creator-grid{padding:12px var(--pad);margin:0;align-items:stretch;grid-template-columns:repeat(2,minmax(0,1fr))}.creator-grid>.creator-card{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}.creator-grid>.creator-card>.button:last-child{align-self:flex-start;margin-top:auto}.creator-grid>.creator-card:last-child:nth-child(odd){grid-column:1/-1}.creator-card>.small+.small{margin-top:4px}.creator-card p{white-space:normal;overflow-wrap:anywhere}.creator-card h3{margin:10px 0 6px}
@@ -38,5 +36,3 @@
 
 .research-body{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;color:var(--ink)}
 
-/* Live Markets: native compact watchboard, no third-party script islands. */
-.live-board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.live-market{min-width:0;display:flex;flex-direction:column;gap:10px;border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--paper)}.live-market-head{display:flex;align-items:start;justify-content:space-between;gap:8px}.live-market-head b{font-size:15px;line-height:1.25}.live-market .live-value{min-width:0;overflow-wrap:anywhere}.live-value .price{font-size:26px;margin:0 0 5px}.live-market>button{align-self:flex-start;margin-top:auto}.live-link{white-space:nowrap;font-size:12px;text-decoration:none;color:var(--ink);padding:6px 9px}.live-tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.market-tool{border:1px solid var(--line);border-radius:8px;padding:12px;text-decoration:none;color:var(--ink);display:flex;flex-direction:column;gap:5px}.market-tool:hover,.live-link:hover{border-color:#78967a;background:var(--sage)}.market-tool b{font-size:15px}.market-tool span[aria-hidden]{float:right;color:var(--muted)}.market-tool:focus-visible,.live-link:focus-visible{outline:3px solid #698c70;outline-offset:2px}@media(max-width:1200px){.live-board,.live-tools{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){.live-board,.live-tools{grid-template-columns:1fr}.live-controls{padding:12px}}
