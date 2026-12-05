@@ -95,3 +95,51 @@ export function cacheEntry(value:unknown,now:Date,prior?:CacheEntry):CacheEntry{
  const stable=JSON.stringify(value,(k,v)=>["retrievedAt","publishedAt","observedAt","scheduleCheckedAt"].includes(k)&&typeof v==="string"&&k!=="publishedAt"?undefined:k==="publishedAt"&&typeof v==="string"&&Array.isArray(value)&&value.every(x=>obj(x).timeBasis==="OBSERVED_BY_NOT_RELEASE_TIME")?undefined:v);
  const h=hash(stable);return {checkedAt:now.toISOString(),hash:h,value,changedAt:prior?.hash===h?prior.changedAt:now.toISOString()};
 }
+
+const MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
+const htmlText=(s:string)=>s.replace(/<[^>]*>/g," ").replace(/&nbsp;|&#160;/gi," ").replace(/&amp;/g,"&").replace(/&#39;|&apos;/g,"'").replace(/&ndash;|&#8211;/g,"–").replace(/\s+/g," ").trim();
+function htmlRows(html:string){
+ if(html.length>2_000_000||/<title>[^<]*(access denied|forbidden|error)/i.test(html))throw Error("Schedule unavailable");
+ return [...html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(r=>[...r[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(c=>htmlText(c[1])));
+}
+function easternRelease(year:number,month:string,date:number,time:string){
+ const m=MONTHS.indexOf(month)+1,t=time.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+ if(!m||!t||date<1||date>31||+t[1]<1||+t[1]>12||+t[2]>59)return null;
+ const h=+t[1]%12+(t[3].toUpperCase()==="PM"?12:0),d=String(year)+String(m).padStart(2,"0")+String(date).padStart(2,"0")+"T"+String(h).padStart(2,"0")+t[2]+"00";
+ return icsTime(d,"America/New_York");
+}
+function scheduleRow(source:string,title:string,at:string,url:string,now:Date,period:string){
+ const t=Date.parse(at);if(t<+now-14*86400000||t>+now+45*86400000)return null;
+ const high=/consumer price index|employment situation|producer price index|job openings|employment cost index|personal income and outlays|GDP \(|advance monthly sales/i.test(title);
+ return {id:source+"-"+hash(title+"|"+period).slice(0,24),title:title.slice(0,160),period:period.slice(0,60),region:"US",importance:high?"HIGH":"MEDIUM",unit:"decision",scheduledAt:at,scheduleCheckedAt:now.toISOString(),scheduleUrl:url,forecasts:[],releases:[]};
+}
+export function parseBlsScheduleHtml(html:string,year:number,month:number,url:string,now:Date){
+ if(!htmlText(html).includes(MONTHS[month-1]+" "+year))throw Error("BLS month mismatch");
+ const rows=htmlRows(html).flatMap(c=>{
+  if(c.length<3)return [];
+  const d=c[0].match(/^(?:[A-Za-z]+,\s*)?([A-Za-z]+)\s+(\d{1,2}),\s*(\d{4})$/);
+  if(!d||+d[3]!==year||MONTHS.indexOf(d[1])+1!==month)return [];
+  const at=easternRelease(year,d[1],+d[2],c[1]),title=c[2];if(!at||!title)return [];
+  const split=title.match(/^(.+?) for (.+)$/i),row=scheduleRow("bls-html",split?.[1]??title,at,url,now,split?.[2]??"See official release");
+  return row?[row]:[];
+ });
+ if(!rows.length)throw Error("BLS schedule rows unavailable");
+ return rows.slice(0,100);
+}
+export function parseBeaScheduleHtml(html:string,year:number,url:string,now:Date){
+ if(!new RegExp("Year\\s+"+year+"\\b").test(htmlText(html)))throw Error("BEA year mismatch");
+ const rows=htmlRows(html).flatMap(c=>{
+  if(c.length<3)return [];
+  const d=c[0].match(/^([A-Za-z]+)\s+(\d{1,2})\s+(\d{1,2}:\d{2}\s*(?:AM|PM))$/i);
+  if(!d||!c[2])return [];
+  const at=easternRelease(year,d[1],+d[2],d[3]);if(!at)return [];
+  const row=scheduleRow("bea",c[2],at,url,now,"See official release");return row?[row]:[];
+ });
+ if(!rows.length)throw Error("BEA schedule rows unavailable");
+ return rows.slice(0,100);
+}
+export function calendarMonths(now:Date){
+ const d=new Date(+now-14*86400000),end=new Date(+now+45*86400000),months:{year:number;month:number}[]=[];
+ for(let y=d.getUTCFullYear(),m=d.getUTCMonth()+1;y<end.getUTCFullYear()||y===end.getUTCFullYear()&&m<=end.getUTCMonth()+1;){months.push({year:y,month:m});if(++m>12){m=1;y++;}}
+ return months;
+}

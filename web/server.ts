@@ -1,3 +1,4 @@
+import {mergeCalendarBootstrap} from "./calendar-bootstrap.js";
 import {readBrain} from "../research/read-brain.ts";
 import {readBounded} from "../research/private-vault.ts";
 import {mergeOfficial} from "../core/official-evidence.ts";
@@ -36,7 +37,7 @@ createServer(async(req,res)=>{
    const official=mergeOfficial(macro,calendar,intelligence,await privateInput("official-cache.json","PARETO_OFFICIAL_INPUT"),new Date());
    let brain=null;try{if(process.env.PARETO_RESEARCH_VAULT)brain=readBrain(await readBounded(join(process.env.PARETO_RESEARCH_VAULT,"brain-review.json")),new Date());}catch{}
    const receipt=await privateInput("refresh-receipt.json","PARETO_REFRESH_RECEIPT");
-   res.setHeader("Content-Type","application/json");res.end(JSON.stringify({...readModel(input,new Date(),quotes,biases,compass,fourHour,official.macro,official.calendar,portfolio,fundamentals,official.intelligence),refreshReceipt:receipt,xWire,brain,official:{positioning:official.positioning,changes:official.changes,receipt:official.receipt}}));return;
+   res.setHeader("Content-Type","application/json");const model=readModel(input,new Date(),quotes,biases,compass,fourHour,official.macro,official.calendar,portfolio,fundamentals,official.intelligence);res.end(JSON.stringify({...model,calendar:mergeCalendarBootstrap(model.calendar),refreshReceipt:receipt,xWire,brain,official:{positioning:official.positioning,changes:official.changes,receipt:official.receipt}}));return;
   }
   const route=routes[req.url??""];if(!route){res.writeHead(404).end();return;}
   res.setHeader("Content-Type",route[1]);res.end(await readFile(new URL(route[0],import.meta.url)));
