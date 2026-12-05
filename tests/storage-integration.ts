@@ -131,3 +131,11 @@ sql("set role anon;select * from public.pareto_power_stack_review_archive;",admi
 assert.equal(sql("set role authenticated;set request.jwt.claim.sub='22222222-2222-4222-8222-222222222222';select count(*) from public.pareto_power_stack_review_archive;"),"0");
 assert.equal(sql("set role authenticated;set request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';select jsonb_array_length(decision_watch) from public.pareto_power_stack_review_archive;"),"1");
 assert.equal(sql("set role authenticated;set request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';select (decision_watch->0)?'amount' from public.pareto_power_stack_review_archive;"),"f");
+
+
+sql("create table public.issuer_earnings_results(id text,ticker text,company_name text,fiscal_period text,filing_day date,released_at timestamptz,verification_status text);create table public.issuer_earnings_metrics(result_id text,metric_key text,accounting_basis text,period_basis text,value_numeric numeric,unit text,source_url text,captured_at timestamptz,verification_status text);grant select on public.issuer_earnings_results,public.issuer_earnings_metrics to service_role;insert into public.issuer_earnings_results values('r','NVDA','Fixture','Q3 FY2027','2026-11-17',null,'partial');insert into public.issuer_earnings_metrics values('r','revenue','SEC_US_GAAP','fiscal_quarter',100,'USD','https://www.sec.gov/fixture',now()-interval '1 day','verified'),('r','net_income','SEC_US_GAAP','fiscal_quarter',50,'USD','https://www.sec.gov/fixture',now()-interval '1 day','unverified');");
+sql(readFileSync(new URL("../storage/earnings-archive-context.sql",import.meta.url),"utf8"));
+sql("set role authenticated;select public.pareto_cache_research_context();",admin,false);
+sql("set role anon;select public.pareto_cache_research_context();",admin,false);
+const ctxEarnings=JSON.parse(sql("set role service_role;select public.pareto_cache_research_context();"));
+assert.equal(ctxEarnings.versions.length,2);assert.equal(ctxEarnings.earnings.length,1);assert.equal(ctxEarnings.earnings[0].released_at,null);assert.equal(ctxEarnings.earnings[0].metric_key,"revenue");
