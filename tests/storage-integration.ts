@@ -151,3 +151,17 @@ sql("update pareto_research_private.official_cache set market_attempts=array[now
 assert.equal(JSON.parse(sql("set role service_role;select public.pareto_quote_reserve('TWELVE','QQQ');")).status,"QUOTA_LIMIT");
 assert.equal(JSON.parse(sql("set role service_role;select public.pareto_quote_reserve('ISAHAM','5183');")).status,"RESERVED");
 assert.equal(JSON.parse(sql("set role service_role;select public.pareto_quote_reserve('ISAHAM','BAD');")).status,"INVALID");
+
+// Preserve last known source evidence; derived X bridge must remain owner-only.
+sql("create table public.x_wire_posts(post_id text,handle text,original_url text,published_at timestamptz,retrieved_at timestamptz,body text,original_verified boolean,intake_status text);grant select on public.x_wire_posts to service_role;insert into public.x_wire_posts values('12345678','KobeissiLetter','https://x.com/KobeissiLetter/status/12345678',now()-interval '10 days',now()-interval '9 days','Fixture discovery',false,'discovery');");
+sql("alter table public.research_intake_items add column claim_checks jsonb, add column expert_notes jsonb, add column transcript_motion_leads jsonb;");
+sql(readFileSync(new URL("../storage/creator-source-depth.sql",import.meta.url),"utf8"));
+sql(readFileSync(new URL("../storage/replacement-aware-feeds.sql",import.meta.url),"utf8"));
+sql("update public.pareto_creator_feed set refreshed_at=null where singleton;");
+assert.equal(JSON.parse(sql("set role service_role;select public.pareto_cache_creator_refresh();")).status,"REFRESHED");
+assert.equal(sql("select count(*) from public.pareto_creator_feed f cross join lateral jsonb_array_elements(f.records) r where r->>'transcriptStatus'='PARTIAL' and jsonb_typeof(r->'creatorDetails')='object';"),"1");
+sql("set role service_role;select public.pareto_cache_x_archive_refresh();");
+assert.equal(sql("set role service_role;select jsonb_array_length(posts) from public.pareto_x_archive;"),"1");
+sql("set role anon;select * from public.pareto_x_archive;",admin,false);
+assert.equal(sql("set role authenticated;set request.jwt.claim.sub='22222222-2222-4222-8222-222222222222';select count(*) from public.pareto_x_archive;"),"0");
+assert.equal(sql("set role authenticated;set request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';select count(*) from public.pareto_x_archive;"),"1");
