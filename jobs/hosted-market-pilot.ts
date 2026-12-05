@@ -9,9 +9,9 @@ import {readBulkMarket} from "../collectors/massive-bulk-market.ts";
 // Keep the existing priority order, but admit every registered ETF into the hosted cache.
 const priority=["SPY","QQQ","SMH","RSP","IWM","GLD",...EXTRA_HISTORY_SYMBOLS] as const;
 export const HISTORY:readonly HistorySymbol[]=[...new Set<HistorySymbol>([...priority,...PILOT_ETFS])];
-// New symbols first get a compact price/return window. Existing longer histories
-// retain their warm-up depth; the full technical store is a separate upgrade.
-export const COMPACT_HISTORY_BARS=70;
+// One full-depth request per selected symbol, compressed losslessly before storage.
+// 1000 bars meet conservative daily EMA warm-up; weekly/monthly require more.
+export const COMPACT_HISTORY_BARS=1005;
 export const COMPASS=["XAUUSD","USDJPY","EURUSD","SEMIS"] as const;
 export const QUOTES=["TSLA","TTWO","XYL","SMR","NUKZ","GRAB"] as const;
 const KEYS=[...HISTORY.map(s=>"history|"+s),...COMPASS.map(s=>"compass|"+s),...QUOTES.map(s=>"quote|"+s)];
@@ -28,7 +28,7 @@ export function planHostedMarket(cache:unknown,now:Date){
  const bulk=readBulkMarket(cache,now),bulkCovered=new Set(bulk.rows.filter(r=>r.close!==null&&r.returns[1]!==null).map(r=>r.symbol));
  const bulkReady=bulkCovered.size>=25;
  const add=(lane:Lane,symbol:string,due:boolean)=>{const key=lane+"|"+symbol,attempt=Date.parse(String(p.lastTried[key]??""));if(due&&(!Number.isFinite(attempt)||+now-attempt>=30*60000))jobs.push({lane,symbol,key});};
- for(const s of HISTORY){let current=false;try{const h=parseTwelveHistory(s,p.history[s],now);current=h.status==="CURRENT"&&h.asOf===expectedHomeEtfSession(now);}catch{}add("history",s,!current);}
+ for(const s of HISTORY){let current=false;try{const h=parseTwelveHistory(s,p.history[s],now);current=h.status==="CURRENT"&&h.asOf===expectedHomeEtfSession(now)&&(h.bars.length>=1000||Number(obj(p.history[s]).depthRequested)>=COMPACT_HISTORY_BARS);}catch{}add("history",s,!current);}
  for(const s of COMPASS){const q=parseCompassQuote(s,p.compass[s],now);add("compass",s,!["RECENT","LAST_SESSION"].includes(q.status));}
  for(const s of QUOTES){const raw=obj(p.quotes[s]),q=parseTwelveQuote(s,raw.payload,new Date(String(raw.retrievedAt??"")),now);add("quote",s,!bulkCovered.has(s)&&(!q||!["RECENT","LAST_SESSION"].includes(q.status)));}
  const last=(j:Job)=>{const t=Date.parse(String(p.lastTried[j.key]??""));return Number.isFinite(t)?t:-Infinity;};
@@ -61,12 +61,15 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  if(lane==="history"){
  const sym=s as HistorySymbol;
  let prior;try{prior=parseTwelveHistory(sym,p.history[s],clock());}catch{}
- const size=prior&&prior.bars.length>COMPACT_HISTORY_BARS?1005:COMPACT_HISTORY_BARS;
+ const size=COMPACT_HISTORY_BARS;
  const next=await fetchTwelveHistory(sym,key,bounded,size,clock),h=parseTwelveHistory(sym,next,clock());
  if(h.status!=="CURRENT")throw Error("History not current");
  // Preserve an equally dated longer record; new listings may have shorter histories.
  if(prior&&(prior.asOf>h.asOf||prior.asOf===h.asOf&&prior.bars.length>h.bars.length)){results.push({id:s,status:"RETAINED_NEWER"});continue;}
- p.history[s]=packTwelveHistory(sym,next,clock());
+ const packed=packTwelveHistory(sym,next,clock()),priorRaw=p.history[s];p.history[s]=packed;
+ // Do not lose other successful acquisitions if this symbol exceeds capacity.
+ const candidate={...c,entries:{...c.entries,"market-pilot":cacheEntry(p,clock(),c.entries["market-pilot"])} };
+ if(Buffer.byteLength(JSON.stringify(candidate))>1770000){if(priorRaw===undefined)delete p.history[s];else p.history[s]=priorRaw;results.push({id:s,status:"CACHE_LIMIT_RETAINED"});continue;}
  }else if(lane==="compass"){
  const id=s as CompassId,next=await fetchCompassQuote(id,key,bounded,clock),q=parseCompassQuote(id,next,clock()),old=parseCompassQuote(id,p.compass[id],clock());
  if(q.price===null||old.observedAt&&q.observedAt!<old.observedAt)throw Error("Quote not newer");

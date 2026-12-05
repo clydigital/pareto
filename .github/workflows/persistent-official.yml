@@ -48,6 +48,7 @@ jobs:
           PARETO_AUTO_MARKET: ${{ vars.PARETO_AUTO_MARKET != 'no' && 'yes' || 'no' }}
           PARETO_MARKET_APPROVED: ${{ (github.event_name == 'schedule' && vars.PARETO_AUTO_MARKET != 'no' || github.event_name == 'workflow_dispatch' && inputs.market) && 'yes' || 'no' }}
           PARETO_BULK_MARKET: ${{ vars.PARETO_AUTO_BULK != 'no' && 'yes' || 'no' }}
+          PARETO_X_AUTO: ${{ vars.PARETO_AUTO_X != 'no' && 'yes' || 'no' }}
           MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
           TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}

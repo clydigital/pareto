@@ -1,0 +1,42 @@
+import {X_ROSTER,fetchXPage} from "../collectors/x-wire.ts";
+const obj=(x:unknown):Record<string,any>=>x&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,any>:{};
+const roster=new Map(X_ROSTER.map(h=>[h.toLowerCase(),h]));
+type Post={id:string;handle:string;url:string;publishedAt:string;text:string;provider:"FxEmbed";attribution:"THIRD_PARTY_ONLY";retrievedAt:string};
+type Attempt={handle:string;provider:"FxEmbed";status:string;count:number;asOf:string};
+function retained(cache:unknown,now:Date){
+ const raw=obj(obj(cache).xHosted),posts:Post[]=[],attempts:Attempt[]=[];
+ if(Array.isArray(raw.posts)&&raw.posts.length<=150)for(const p of raw.posts){
+  if(p&&typeof p.handle==="string"&&roster.has(p.handle.toLowerCase())&&/^\d{6,25}$/.test(p.id)&&p.url==="https://x.com/"+p.handle+"/status/"+p.id&&typeof p.text==="string"&&p.text.trim()&&p.text.length<=300&&p.provider==="FxEmbed"&&p.attribution==="THIRD_PARTY_ONLY"&&Number.isFinite(Date.parse(p.publishedAt))&&Date.parse(p.publishedAt)<=Date.parse(p.retrievedAt)&&Date.parse(p.retrievedAt)<=+now)posts.push(p);
+ }
+ if(Array.isArray(raw.attempts)&&raw.attempts.length<=15)for(const a of raw.attempts)if(a&&typeof a.handle==="string"&&roster.has(a.handle.toLowerCase())&&a.provider==="FxEmbed"&&["PARTIAL","PREVIEW","EMPTY","UNAVAILABLE","DEFERRED"].includes(a.status)&&Number.isInteger(a.count)&&a.count>=0&&a.count<=40&&Number.isFinite(Date.parse(a.asOf))&&Date.parse(a.asOf)<=+now)attempts.push(a);
+ return {posts,attempts};
+}
+export function readHostedX(cache:unknown,now:Date){
+ const p=retained(cache,now),asOf=p.posts.map(p=>p.retrievedAt).sort().at(-1)??null;
+ return {status:!asOf?"UNAVAILABLE":p.posts.some(p=>+now-Date.parse(p.publishedAt)<=12*3600000)?"DISCOVERY_PREVIEW":"STALE_PREVIEW",asOf,posts:p.posts,attempts:p.attempts};
+}
+export async function collectHostedX(cache:unknown,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()){
+ if(env.PARETO_OFFICIAL_APPROVED!=="yes"||env.PARETO_X_AUTO==="no")return {cache,status:"NOT_APPROVED",requests:0};
+ const c=obj(cache),now=clock(),p=retained(c,now),posts=new Map(p.posts.map(x=>[x.id,x])),attempts=new Map(p.attempts.map(x=>[x.handle.toLowerCase(),x]));
+ const priority=["KobeissiLetter","FirstSquawk","zerohedge"];
+ const due=(h:string)=>{const t=Date.parse(attempts.get(h.toLowerCase())?.asOf??"");return !Number.isFinite(t)||+now-t>=6*3600000;};
+ const rank=(h:string)=>Date.parse(attempts.get(h.toLowerCase())?.asOf??"")||0;
+ const plan=[...priority.filter(due),...X_ROSTER.filter(h=>!priority.includes(h)&&due(h)).sort((a,b)=>rank(a)-rank(b)).slice(0,4)];
+ let requests=0,acquired=0,blocked=false;
+ for(const handle of plan){
+  if(blocked)break;requests++;
+  try{
+   const r=await fetchXPage("FxEmbed",handle,env,transport,now,24);
+   let count=0;
+   for(const post of r.posts){if(posts.has(post.id))continue;posts.set(post.id,{...post,provider:"FxEmbed",text:post.text.slice(0,300),retrievedAt:clock().toISOString()});count++;}
+   acquired+=count;attempts.set(handle.toLowerCase(),{handle,provider:"FxEmbed",status:r.posts.length?(r.possiblyTruncated?"PARTIAL":"PREVIEW"):"EMPTY",count:r.posts.length,asOf:now.toISOString()});
+  }catch(e){attempts.set(handle.toLowerCase(),{handle,provider:"FxEmbed",status:"UNAVAILABLE",count:0,asOf:now.toISOString()});if(e instanceof Error&&/HTTP (401|403|429)/.test(e.message))blocked=true;}
+ }
+ // Keep up to ten usable records per source, never evict another account or
+ // evict on a failed/empty request. Full legacy source archive stays separate.
+ const all=[...posts.values()].sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt)),byHandle=new Map<string,number>();
+ const kept=all.filter(x=>{const h=x.handle.toLowerCase(),n=byHandle.get(h)??0;if(n>=10)return false;byHandle.set(h,n+1);return true;});
+ const next={...c,xHosted:{posts:kept,attempts:[...attempts.values()]}};
+ if(Buffer.byteLength(JSON.stringify(next))>1800000)return {cache,status:"SIZE_LIMIT_RETAINED",requests};
+ return {cache:next,status:acquired?"ACQUIRED":requests?"NO_NEW_USABLE_POSTS":"NOT_DUE",requests};
+}
