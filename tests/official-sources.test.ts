@@ -44,3 +44,17 @@ test("rescheduled authoritative event supersedes dated fallback for identical re
  const merged=mergeCalendarBootstrap({events:[seed,newer,unrelated]},t);
  assert.equal(merged.events.filter(e=>e.id===seed.id).length,0);assert.equal(merged.events.filter(e=>e.id===newer.id).length,1);assert.equal(merged.events.filter(e=>e.id===unrelated.id).length,1);
 });
+
+import {attachCalendarValues,eventMetrics,vintageJobs} from "../web/calendar-values.js";
+import {parseCalendarVintage} from "../collectors/calendar-vintages.ts";
+test("exact monthly calendar values never substitute prior for actual or manufacture consensus",()=>{
+ const now=Date.parse("2026-12-06T12:00:00Z"),e=scheduleBootstrap(now).find(x=>x.id==="us-cpi-2026-11")!,m=eventMetrics(e)[0];
+ const obs={id:m.id,date:m.prior,value:.4,unit:m.unit,publishedAt:new Date(now).toISOString(),source:"FRED CPIAUCSL",url:"https://fred.stlouisfed.org/series/CPIAUCSL"};
+ const cal=attachCalendarValues({events:[e]},{metrics:[]},[obs],[],now,now);assert.equal(cal.events[0].metricReadings[0].priorLatest.value,.4);assert.equal(cal.events[0].metricReadings[0].latest,null);assert.equal(cal.events[0].forecast,null);
+ const later=Date.parse("2026-12-11T15:00:00Z"),jobs=vintageJobs([e],later),release=jobs.find(j=>j.series==="CPIAUCSL"&&j.date==="2026-12-10")!;
+ const prior=jobs.find(j=>j.series==="CPIAUCSL"&&j.date==="2026-12-09")!;
+ const envelope=(j:any,vals:any[])=>({units:j.transform,realtime_start:j.date,realtime_end:j.date,output_type:1,observations:vals.map(([date,value])=>({date,value:String(value),realtime_start:j.date,realtime_end:j.date}))});
+ const rows=[parseCalendarVintage(prior,envelope(prior,[[m.prior,.4]]),new Date(later)),parseCalendarVintage(release,envelope(release,[[m.prior,.3],[m.ref,.2]]),new Date(later))];
+ const result=attachCalendarValues({events:[e]},{},[],rows,later,later);const v=result.events[0].metricReadings[0];assert.equal(v.priorVintage.value,.4);assert.equal(v.revisedPrior.value,.3);assert.equal(v.releaseValue.value,.2);assert.equal(result.events[0].firstActual,null);assert.equal(result.events[0].surprise,null);assert.equal(result.released.length,1);
+ assert.throws(()=>parseCalendarVintage(release,{...envelope(release,[]),realtime_end:"2026-12-11"},new Date(later)));
+});
