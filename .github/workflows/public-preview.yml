@@ -1,4 +1,4 @@
-name: Pareto public empty-state preview
+name: Pareto research site
 on:
   workflow_dispatch:
   push:
@@ -6,6 +6,7 @@ on:
     paths: ['web/**', 'jobs/build-public-preview.ts', '.github/workflows/public-preview.yml']
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 concurrency:
@@ -33,7 +34,22 @@ jobs:
         with:
           path: dist-preview
           name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Publish empty-state preview
+      - name: Verify artifact is discoverable before deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+        shell: bash
+        run: |
+          for attempt in {1..10}; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts[].name' | grep -Fxq "$ARTIFACT"; then
+              echo "Deployment artifact visible: $ARTIFACT"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::Uploaded Pages artifact was not discoverable"
+          exit 1
+      - name: Publish research site
         id: deployment
         uses: actions/deploy-pages@v4
         with:
