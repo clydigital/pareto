@@ -3,9 +3,14 @@ import {fetchCompassQuote,parseCompassQuote,type CompassId} from "../collectors/
 import {fetchTwelveQuote,parseTwelveQuote,type QuoteSymbol} from "../collectors/twelve-data-quote.ts";
 import {twelveKey} from "../runtime/credentials.ts";
 import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
-import {EXTRA_HISTORY_SYMBOLS} from "../collectors/us-etf-history.ts";
+import {EXTRA_HISTORY_SYMBOLS,PILOT_ETFS,type HistorySymbol} from "../collectors/us-etf-history.ts";
 import {cacheEntry} from "../collectors/official-sources.ts";
-export const HISTORY=["SPY","QQQ","SMH","RSP","IWM","GLD",...EXTRA_HISTORY_SYMBOLS] as const;
+// Keep the existing priority order, but admit every registered ETF into the hosted cache.
+const priority=["SPY","QQQ","SMH","RSP","IWM","GLD",...EXTRA_HISTORY_SYMBOLS] as const;
+export const HISTORY:readonly HistorySymbol[]=[...new Set<HistorySymbol>([...priority,...PILOT_ETFS])];
+// New symbols first get a compact price/return window. Existing longer histories
+// retain their warm-up depth; the full technical store is a separate upgrade.
+export const COMPACT_HISTORY_BARS=70;
 export const COMPASS=["XAUUSD","USDJPY","EURUSD","SEMIS"] as const;
 export const QUOTES=["TSLA","TTWO","XYL","SMR","NUKZ","GRAB"] as const;
 const KEYS=[...HISTORY.map(s=>"history|"+s),...COMPASS.map(s=>"compass|"+s),...QUOTES.map(s=>"quote|"+s)];
@@ -51,10 +56,12 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  p.lastTried[jobKey]=now.toISOString();attempts++;
  try{
  if(lane==="history"){
- const sym=s as typeof HISTORY[number],next=await fetchTwelveHistory(sym,key,bounded,1005,clock),h=parseTwelveHistory(sym,next,clock());
+ const sym=s as HistorySymbol;
+ let prior;try{prior=parseTwelveHistory(sym,p.history[s],clock());}catch{}
+ const size=prior&&prior.bars.length>COMPACT_HISTORY_BARS?1005:COMPACT_HISTORY_BARS;
+ const next=await fetchTwelveHistory(sym,key,bounded,size,clock),h=parseTwelveHistory(sym,next,clock());
  if(h.status!=="CURRENT")throw Error("History not current");
  // Preserve an equally dated longer record; new listings may have shorter histories.
- let prior;try{prior=parseTwelveHistory(sym,p.history[s],clock());}catch{}
  if(prior&&(prior.asOf>h.asOf||prior.asOf===h.asOf&&prior.bars.length>h.bars.length)){results.push({id:s,status:"RETAINED_NEWER"});continue;}
  p.history[s]=packTwelveHistory(sym,next,clock());
  }else if(lane==="compass"){
