@@ -1,5 +1,18 @@
 import {FRED_SERIES,cotSummary,parseCot,type Observation} from "../collectors/official-sources.ts";
 const obj=(x:unknown):Record<string,any>=>x&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,any>:{};
+function dedupeCalendar(events:any[],now:Date){
+ const valid=events.filter(e=>e&&typeof e.title==="string"&&e.title.trim()&&typeof e.scheduledAt==="string"&&Number.isFinite(Date.parse(e.scheduledAt))&&typeof e.scheduleCheckedAt==="string"&&Number.isFinite(Date.parse(e.scheduleCheckedAt))&&Date.parse(e.scheduleCheckedAt)<=+now&&typeof e.region==="string");
+ const valueBearing=(e:any)=>(Array.isArray(e.releases)&&e.releases.length>0)||(Array.isArray(e.forecasts)&&e.forecasts.length>0);
+ const out:any[]=[];
+ for(const e of valid.sort((a,b)=>Number(valueBearing(b))-Number(valueBearing(a))||Date.parse(b.scheduleCheckedAt)-Date.parse(a.scheduleCheckedAt))){
+  const p=out.find(p=>p.region===e.region&&Date.parse(p.scheduledAt)===Date.parse(e.scheduledAt)&&(p.title===e.title||p.title.startsWith(e.title+" for ")||e.title.startsWith(p.title+" for ")));
+  if(!p){out.push({...e});continue;}
+  // Do not discard independently recorded vintages with potentially conflicting values.
+  if(valueBearing(p)&&valueBearing(e)){out.push({...e});continue;}
+  if(Date.parse(e.scheduleCheckedAt)>Date.parse(p.scheduleCheckedAt)){p.scheduleCheckedAt=e.scheduleCheckedAt;p.scheduleUrl=e.scheduleUrl;}
+ }
+ return out.slice(0,500);
+}
 export function mergeOfficial(macro:unknown,calendar:unknown,intel:unknown,cache:unknown,now:Date){
  const c=obj(cache),entries=c.version===1?obj(c.entries):{},m=obj(macro),cal=obj(calendar),i=obj(intel);
  const get=(id:string)=>{const e=obj(entries[id]);return typeof e.checkedAt==="string"&&Number.isFinite(Date.parse(e.checkedAt))&&Date.parse(e.checkedAt)<=+now?e.value:null;};
@@ -15,5 +28,5 @@ export function mergeOfficial(macro:unknown,calendar:unknown,intel:unknown,cache
  for(const s of ["TSLA","NVDA","MSFT"]){const v=get("sec-"+s);if(Array.isArray(v))for(const r of v)if(typeof r?.id==="string"&&!records.has(r.id))records.set(r.id,r);}
  const rawCot=get("cftc");let positioning:any[]=[];if(Array.isArray(rawCot)){try{positioning=cotSummary(parseCot(rawCot.map(r=>({cftc_contract_market_code:r.code,report_date_as_yyyy_mm_dd:r.date,noncomm_positions_long_all:r.long,noncomm_positions_short_all:r.short,open_interest_all:r.openInterest})),now));}catch{}}
  const changes=Object.entries(entries).flatMap(([id,x])=>{const e=obj(x);return typeof e.changedAt==="string"&&typeof e.checkedAt==="string"?[{id,changedAt:e.changedAt,checkedAt:e.checkedAt}]:[];});
- return {macro:{...m,nominal,observations:[...(Array.isArray(m.observations)?m.observations:[]),...observations].slice(-5000)},calendar:{version:1,events:[...events.values()].sort((a,b)=>Date.parse(b.scheduleCheckedAt)-Date.parse(a.scheduleCheckedAt)).filter((e,i,all)=>!all.slice(0,i).some(p=>p.region===e.region&&p.scheduledAt===e.scheduledAt&&(p.title===e.title||p.title.startsWith(e.title+" for ")||e.title.startsWith(p.title+" for "))&&!e.releases?.length&&!e.forecasts?.length)).slice(0,500)},intelligence:{version:1,records:[...records.values()].slice(-500)},positioning,changes,receipt:obj(c.receipt)};
+ return {macro:{...m,nominal,observations:[...(Array.isArray(m.observations)?m.observations:[]),...observations].slice(-5000)},calendar:{version:1,events:dedupeCalendar([...events.values()],now)},intelligence:{version:1,records:[...records.values()].slice(-500)},positioning,changes,receipt:obj(c.receipt)};
 }
