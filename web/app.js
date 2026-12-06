@@ -84,7 +84,7 @@ const brokerExtras=new Map(),brokerExtraPending=new Set();
 const extraSymbols=["NVDA","MSFT","ORCL","SPYUSDT","QQQUSDT","SMHUSDT"];
 function brokerExtraCell(symbol,interval){
  const k=symbol+"|"+interval,r=brokerExtras.get(k),p=brokerExtraPending.has(k);
- return p?'<span class="small">Reading…</span>':r?'<span class="small">'+esc(r.status)+'</span> '+btn("Recheck","brokerextra",k):btn(interval==="4h"?"Load 4H":"Load D/W/M","brokerextra",k);
+ return p?'<span class="small">Reading…</span>':r?'<span class="small">'+esc(r.status)+(r.failure?' · '+esc(r.failure.replaceAll("_"," ")):"")+'</span> '+btn("Recheck","brokerextra",k):btn(interval==="4h"?"Load 4H":"Load D/W/M","brokerextra",k);
 }
 async function loadBrokerExtra(key){
  const [symbol,interval]=key.split("|");
@@ -120,7 +120,7 @@ function brokerEvidencePanel(mode="market"){
  const feed=snapshot.biquoteTechnical;if(!snapshot.publicResearch&&!feed)return "";
  const entries=(feed?.entries??[]).filter(e=>(!search||(e.label+" "+e.symbol).toLowerCase().includes(search.toLowerCase()))&&(mode!=="ema"||momentumFilter==="All"||e.status==="READABLE"&&e.result?.status==="INDICATIVE"&&e.result.frames.some(f=>f.frame==="D"&&f.momentum.status==="INDICATIVE"&&(momentumFilter==="Crossovers"?["BULLISH","BEARISH"].includes(f.momentum.cross):f.momentum.zone===momentumFilter))));
  const source='<p class="small"><a href="https://api.biquote.io/" target="_blank" rel="noopener noreferrer">Market data by Biquote</a> · Direct browser calculations from indicative mid-price candles. Not cash indices, exchange ETF closes or execution-ready signals. D/W/M anchors use supplied UTC periods; broker-session continuity unverified. 500 daily bars maximum; five-times-period warmup. No automatic bias.</p>';
- const rows=entries.map(e=>{const r=e.result;const first=[esc(e.label),esc(brokerReadState(e)),esc(r?.asOf??"—"),brokerValue(r?.close,e.symbol)];
+ const rows=entries.map(e=>{const r=e.result;const first=[esc(e.label),esc(brokerReadState(e))+(e.failure?'<div class="small">'+esc(e.failure.replaceAll("_"," "))+'</div>':""),esc(r?.asOf??"—"),brokerValue(r?.close,e.symbol)];
   if(mode!=="ema")return [...first,...[1,3,5].map(n=>'<span class="'+tone(r?.returns?.[n])+'">'+pct(r?.returns?.[n])+'</span>'),r?.closedBars??"—"];
   const cell=f=>{const a=r?.frames.find(x=>x.frame===f),b=a?.bands.find(x=>x.period===period);if(!b||b.status==="INSUFFICIENT")return '<span class="small">Insufficient · '+(a?.bars??0)+' bars</span>';return '<b>'+esc(b.position)+'</b><div class="small">'+esc(b.status)+" · "+b.sampleCount+"/"+b.required+' bars</div><div class="small">'+brokerValue(b.lower,e.symbol)+' / '+brokerValue(b.ema,e.symbol)+' / '+brokerValue(b.upper,e.symbol)+'</div><div class="small">'+esc(a.anchorAt??"—")+'</div>';};
   return [...first,...["D","W","M"].map(cell),...["D","W","M"].map(f=>momentumCell(r?.frames.find(x=>x.frame===f)?.momentum))];
