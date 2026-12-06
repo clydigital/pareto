@@ -1,3 +1,4 @@
+import {repackPrivateMarketCache} from "./private-cache-repack.ts";
 import {importBulkMarketSeed} from "../collectors/massive-bulk-market.ts";
 import {HISTORY,marketInput} from "./hosted-market-pilot.ts";
 import {parseTwelveHistory} from "../collectors/twelve-data-history.ts";
@@ -7,6 +8,16 @@ const mics=new Set(["ARCX","XNYS","XNAS","XNGS","XNMS","XNCM","XASE","BATS","CBO
 export function importMarketSeed(cache:unknown,raw:unknown,now:Date){
  const c=obj(cache),s=obj(raw);
  if(s.kind==="MASSIVE_GROUPED_CONNECTOR")return importBulkMarketSeed(c,s,now);
+ if(s.kind==="REPACK_EXISTING_PRIVATE_HISTORY"){
+  if(c.version!==1||typeof s.id!=="string"||!/^connector-repack-[A-Za-z0-9-]{1,60}$/.test(s.id)||Object.keys(s).some(k=>!["kind","id","retrievedAt"].includes(k))||!Number.isFinite(Date.parse(s.retrievedAt))||Date.parse(s.retrievedAt)>+now)throw Error("Invalid maintenance seed");
+  const r=repackPrivateMarketCache(c,now);
+  // Preparation is derived, not source observations. Rebuild it in the same
+  // fenced publish transaction; preserve the earlier receipt if rebuild fails.
+  const {researchPacket:oldPacket,...working}=r.payload;
+  const payload={...working,connectorSeedId:s.id,cacheMaintenance:{asOf:now.toISOString(),kind:s.kind,savedBytes:r.savedBytes,repacked:r.results.filter(x=>x.status==="REPACKED").length}};
+  if(oldPacket)payload.researchPacket=oldPacket;
+  return {payload,results:r.results};
+ }
  if(c.version!==1||typeof s.id!=="string"||!/^connector-[A-Za-z0-9-]{1,80}$/.test(s.id)||!Array.isArray(s.records)||s.records.length<1||s.records.length>6||!Number.isFinite(Date.parse(s.retrievedAt))||Date.parse(s.retrievedAt)>+now)throw Error("Invalid market seed");
  const p=marketInput(c),seen=new Set<string>(),results:{id:string;status:string}[]=[];
  for(const x of s.records){
