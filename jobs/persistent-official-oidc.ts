@@ -33,7 +33,7 @@ async function publish(l:any,payload:any,now:Date){
  const candidate={...payload,researchPacket:{version:1,...prepared}};
  if(Buffer.byteLength(JSON.stringify(candidate))<=1800000){
  Object.assign(payload,{researchPacket:candidate.researchPacket});
- preparation={status:"PREPARED_LOCAL_ONLY",asOf:now.toISOString(),hash:prepared.hash,sources:prepared.packet.sources.length,measurements:prepared.packet.measurements.length,priorTheses:prepared.packet.theses.length,gaps:prepared.packet.gaps,relationshipCoverage:prepared.relationshipReview.coverage};
+ preparation={status:"PREPARED_LOCAL_ONLY",asOf:now.toISOString(),hash:prepared.hash,sources:prepared.packet.sources.length,measurements:prepared.packet.measurements.length,priorTheses:prepared.packet.theses.length,gaps:prepared.packet.gaps,relationshipCoverage:prepared.relationshipReview.coverage,thesisChangeCoverage:prepared.thesisChangeReview.coverage};
  }else preparation={status:"SIZE_LIMIT"};
  }catch{}
  Object.assign(snapshot,{researchPreparation:preparation});
