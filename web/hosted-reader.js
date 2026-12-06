@@ -2,7 +2,7 @@ import {readBiquoteCalendar,readBiquoteQuotes,readBiquoteTechnical} from "./biqu
 import {attachCalendarValues} from "./calendar-values.js";
 import {readProviderCalendar} from "./provider-calendar.js";
 import {mergeCalendarBootstrap} from "./calendar-bootstrap.js";
-import {mergeCreatorFeed,mergeRecoveredCreatorFeed} from "./shared-creator-feed.js";
+import {mergeCreatorFeed,mergeRecoveredCreatorFeed,mergeScheduledCreatorReviews} from "./shared-creator-feed.js";
 import {readPowerStackReview} from "./power-stack-review.js";
 import {readReportIndex,reviewQueue,createReadCache} from "./research-report-index.js";
 import {hostedEdition} from "./hosted-edition.js";
@@ -20,7 +20,7 @@ const display=(path)=>read("/rest/v1/pareto_research_display?"+path);
 // Only cache previously readable, bounded research responses in this tab.
 // Never persist account data or replace successful empty responses with old records.
 const cachedRead=createReadCache();
-export function assembleResearch(base,context,reportRows,creators,dossiers,now=new Date(),delivery={},reviewSources=[]){
+export function assembleResearch(base,context,reportRows,creators,dossiers,now=new Date(),delivery={},reviewSources=[],creatorCards=[]){
  const items=new Map((Array.isArray(context)?context:[]).map(r=>[r.key,r.payload]));
  const c=items.get("context")??{};
  const s={...base,publicResearch:true};
@@ -54,7 +54,7 @@ export function assembleResearch(base,context,reportRows,creators,dossiers,now=n
  }catch{rejected++;}
  const withCreators=mergeCreatorFeed(s,Array.isArray(creators)&&creators.length===1?creators[0]:null,+now);
  const recovered=items.get("creator-recovered");
- const enriched=mergeRecoveredCreatorFeed(withCreators,recovered,dossiers,+now);
+ const enriched=mergeScheduledCreatorReviews(mergeRecoveredCreatorFeed(withCreators,recovered,dossiers,+now),creatorCards,+now);
  const ps=items.get("power-stack");
  const powerStackReview=readPowerStackReview(ps?[ps]:[],+now);
  return {...enriched,...(edition??{}),calendar:attachCalendarValues(mergeCalendarBootstrap(enriched.calendar,+now),enriched.macro,[],[],+now,Number.isFinite(Date.parse(enriched.generatedAt))?Date.parse(enriched.generatedAt):+now),thesisMemory:thesis,powerStackReview,delivery,researchVault:{status:status==="UNAVAILABLE"&&reviewArchive.length?"PARTIAL":status,reports,reviewArchive,rejected,failedLanes,reviews:reviewQueue([...reports,...reviewArchive],s,+now)},hostedNotice:"Research desk · no sign-in required. Source dates and evidence status retained. Restricted provider feeds and account data are not included."};
@@ -67,11 +67,22 @@ window.paretoReadSnapshot=async()=>{
  ...lanes.map(lane=>["report:"+lane,()=>display("select=key,payload,body&key=like.report:*&payload->>lane=eq."+lane+"&order=payload->>report_day.desc,payload->>marker.desc&limit=5"),array]),
  ["compass-reviews",()=>read("/rest/v1/pareto_compass_review_sources?select=key,payload,body&limit=36"),array],
  ["creators",()=>read("/rest/v1/pareto_public_creator_feed?select=refreshed_at,records&singleton=eq.true"),array],
+ ["creator-cards",()=>read("/rest/v1/pareto_creator_review_cards?select=key,payload&limit=150"),array],
  ["dossiers",()=>read("/rest/v1/pareto_public_creator_dossiers?select=video_id,publisher,published_at,reviewed_at,rows,quality&order=reviewed_at.desc&limit=100"),array]
  ];
  const providerPromise=readProviderCalendar(),biquotePromise=readBiquoteCalendar(),biquoteQuotesPromise=readBiquoteQuotes(),biquoteTechnicalPromise=readBiquoteTechnical();
  const results=Object.fromEntries(await Promise.all(jobs.map(async ([key,load,accept])=>[key,await cachedRead(key,load,accept)])));
  const base=results.base.data;if(!base)throw Error("Base schema unavailable");
  const delivery=Object.fromEntries(Object.entries(results).map(([key,{state,checkedAt,lastSuccess}])=>[key,{state,checkedAt,lastSuccess}]));
- return {...assembleResearch(base,results.context.data,lanes.map(lane=>({lane,rows:results["report:"+lane].data,state:results["report:"+lane].state})),results.creators.data,results.dossiers.data,new Date(),delivery,results["compass-reviews"].data),providerCalendar:await providerPromise,biquoteCalendar:await biquotePromise,biquoteQuotes:await biquoteQuotesPromise,biquoteTechnical:await biquoteTechnicalPromise};
+ return {...assembleResearch(base,results.context.data,lanes.map(lane=>({lane,rows:results["report:"+lane].data,state:results["report:"+lane].state})),results.creators.data,results.dossiers.data,new Date(),delivery,results["compass-reviews"].data,results["creator-cards"].data),providerCalendar:await providerPromise,biquoteCalendar:await biquotePromise,biquoteQuotes:await biquoteQuotesPromise,biquoteTechnical:await biquoteTechnicalPromise};
+};
+
+// Exact archived report lookup for a per-video card whose source has rotated out
+// of the five-report briefing. Read-only; no private document URL is returned.
+window.paretoReadReport=async marker=>{
+ if(typeof marker!=="string"||!/^CMI-[A-Za-z0-9_-]{1,90}$/.test(marker))return null;
+ const rows=await display("select=key,payload,body&key=eq.report:"+encodeURIComponent(marker)+"&limit=1");
+ if(!Array.isArray(rows)||rows.length!==1||rows[0].key!=="report:"+marker)return null;
+ const r=readReportIndex([{...rows[0].payload,body:rows[0].body}],Date.now(),true)[0];
+ return r.lane==="CREATOR"&&r.marker===marker&&r.body?r:null;
 };
