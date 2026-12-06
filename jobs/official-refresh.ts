@@ -15,6 +15,10 @@ import {randomUUID} from "node:crypto";
 import {vaultPath} from "../research/private-vault.ts";
 import {loadObject} from "./unified-refresh.ts";
 import {FRED_SERIES,fetchFred,fetchTreasury,parseBlsCalendar,parseBlsScheduleHtml,parseBeaScheduleHtml,calendarMonths,BLS_URL,SEC_ISSUERS,parseSecFilings,CFTC_URL,parseCot,boundedText,officialFailure,cacheEntry,type CacheEntry} from "../collectors/official-sources.ts";
+export function fitsOfficialCache(old:Record<string,unknown>,entries:Record<string,CacheEntry>,id:string,candidate:CacheEntry){
+ const current=Buffer.byteLength(JSON.stringify({...old,entries})),next=Buffer.byteLength(JSON.stringify({...old,entries:{...entries,[id]:candidate}}));
+ return next<=1850000||next<=current;
+}
 export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()){
  const lock=join(dir,".official-lock"),handle=await open(lock,"wx",0o600),tmp=join(dir,".official-"+randomUUID());
  try{
@@ -25,7 +29,14 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  const now=clock(),prior=entries[id],age=+now-Date.parse(prior?.checkedAt??"");
  if(prior&&age>=0&&age<ttl*3600000){results.push({id,status:"CACHED"});return;}
  if(retryIds.has(id)){const elapsed=+now-Date.parse(retry[id]??"");if(elapsed>=0&&elapsed<ttl*3600000){results.push({id,status:prior?"RETAINED_UNAVAILABLE":"UNAVAILABLE",reason:"RETRY_COOLDOWN"});return;}retry[id]=now.toISOString();}
- try{const value=await fn();if(Array.isArray(value)&&!value.length)throw Error("No observations");entries[id]=cacheEntry(value,clock(),prior);results.push({id,status:entries[id].hash===prior?.hash?"UNCHANGED":"UPDATED"});}catch(e){results.push({id,status:prior?"RETAINED_UNAVAILABLE":"UNAVAILABLE",reason:officialFailure(e)});}
+ try{
+ const value=await fn();if(Array.isArray(value)&&!value.length)throw Error("No observations");
+ const candidate=cacheEntry(value,clock(),prior);
+ // Reserve space for receipts and subsequent preparation. Keep an existing
+ // observation if replacement cannot fit, rather than abort the whole refresh.
+ if(!fitsOfficialCache(old,entries,id,candidate)){results.push({id,status:prior?"RETAINED_UNAVAILABLE":"CACHE_BUDGET_DEFERRED",reason:"CACHE_CAPACITY"});return;}
+ entries[id]=candidate;results.push({id,status:candidate.hash===prior?.hash?"UNCHANGED":"UPDATED"});
+ }catch(e){results.push({id,status:prior?"RETAINED_UNAVAILABLE":"UNAVAILABLE",reason:officialFailure(e)});}
  };
  for(const s of FRED_SERIES){
  if(!env.FRED_API_KEY?.trim()){results.push({id:s[0],status:"NO_CREDENTIAL"});continue;}
