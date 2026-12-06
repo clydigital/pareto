@@ -18,7 +18,8 @@ type FredSpec=typeof FRED_SERIES[number];
 export type Observation={id:string;value:number;date:string;publishedAt:string;source:string;url:string;unit:string;timeBasis:"OBSERVED_BY_NOT_RELEASE_TIME"};
 // Safe diagnostic codes only: never include URLs (which may contain credentials), response bodies or exception text.
 export class OfficialSourceError extends Error{
- constructor(public readonly code:string,public readonly httpStatus?:number){super("Official source unavailable");}
+ readonly code:string;readonly httpStatus?:number;
+ constructor(code:string,httpStatus?:number){super("Official source unavailable");this.code=code;this.httpStatus=httpStatus;}
 }
 export function officialFailure(error:unknown):string{
  return error instanceof OfficialSourceError?error.code:"INVALID_OR_EMPTY_PAYLOAD";
