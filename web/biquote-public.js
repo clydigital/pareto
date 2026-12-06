@@ -97,7 +97,7 @@ export function brokerStochRsi(closes){
 function brokerMomentum(bars,frame){
  const closes=bars.map(b=>b.close),points=brokerStochRsi(closes),a=points.at(-1),p=points.at(-2);
  if(!a||!p)return {frame,status:"UNAVAILABLE",sampleCount:bars.length};
- return {frame,status:"INDICATIVE",asOf:bars.at(-1).at,sampleCount:bars.length,k:a.k,d:a.d,deltaK:a.k-p.k,deltaD:a.d-p.d,zone:a.d>=80?"OVERBOUGHT":a.d<=20?"OVERSOLD":"MID",cross:p.k<=p.d&&a.k>a.d?"BULLISH":p.k>=p.d&&a.k<a.d?"BEARISH":"NONE"};
+ return {frame,status:"INDICATIVE",asOf:bars.at(-1).at,sampleCount:bars.length,k:a.k,d:a.d,deltaK:a.k-p.k,deltaD:a.d-p.d,zone:a.d>=80?"OVERBOUGHT":a.d<=20?"OVERSOLD":"MID",priorD:p.d,cross:p.k<=p.d&&a.k>a.d?"BULLISH":p.k>=p.d&&a.k<a.d?"BEARISH":"NONE"};
 }
 // Use only the contiguous supplied tail. Exclude the first (possibly partial)
 // higher period and all open/current periods. Broker holidays / chart parity
@@ -137,7 +137,38 @@ export function parseBiquoteTechnical(raw,symbol,now=Date.now()){
   return {frame,anchorAt:a.at(-1)?.at??null,bars:a.length,bands,momentum:brokerMomentum(a,frame)};
  });
  const returns=Object.fromEntries([1,3,5].map(n=>[n,bars.length>n?100*(last.close/bars.at(-1-n).close-1):null]));
- return {symbol,label:quoteSymbols[symbol],status,asOf:last.at,close:last.close,returns,frames,closedBars:bars.length,excludedOpen:open,excludedEarlier:sorted.length-bars.length,source:"Biquote indicative mid candles"};
+ const windowDates=Object.fromEntries([1,3,5].map(n=>[n,bars.length>n?bars.slice(-(n+1)).map(b=>b.at):null]));
+ const events=[];
+ const prior=bars.at(-2);
+ if(prior&&last.t-prior.t<=4*DAY){
+  for(const b of frames[0].bands){
+   if(b.status!=="READY")continue;
+   const old=brokerEmaBand(bars.slice(0,-1).map(x=>x.close),b.period,b.multiplier);
+   if(!old||old.status!=="READY"||old.upper<=old.lower||b.upper<=b.lower)continue;
+   const prev=prior.close>old.upper?"ABOVE":prior.close<old.lower?"BELOW":"INSIDE";
+   const add=(kind,direction,level,description)=>events.push({id:symbol+"|D|"+b.period+"|"+kind+"|"+last.at,frame:"D",period:b.period,kind,direction,level,description,asOf:last.at});
+   if(prev!==b.position){
+    if(b.position==="ABOVE")add("BAND_BREAK","UP",b.upper,"Closed above upper band");
+    else if(b.position==="BELOW")add("BAND_BREAK","DOWN",b.lower,"Closed below lower band");
+    else if(prev==="BELOW")add("BAND_REENTRY","UP",b.lower,"Closed back inside from below");
+    else if(prev==="ABOVE")add("BAND_REENTRY","DOWN",b.upper,"Closed back inside from above");
+   }
+   // Retest uses the previous completed candle's frozen envelope, not today's moving level.
+   if(last.close>old.lower&&last.close<old.upper){
+    if(last.low<=old.lower&&last.high<old.upper&&prior.close>=old.lower)add("SUPPORT_RETEST","UP",old.lower,"Touched prior lower band and closed inside");
+    if(last.high>=old.upper&&last.low>old.lower&&prior.close<=old.upper)add("RESISTANCE_RETEST","DOWN",old.upper,"Touched prior upper band and closed inside");
+   }
+  }
+  const m=frames[0].momentum;
+  if(m.status==="INDICATIVE"){
+   const old=m.priorD,d=m.d;const add=(kind,direction,description)=>events.push({id:symbol+"|D|"+kind+"|"+last.at,frame:"D",period:null,kind,direction,level:null,description,asOf:last.at});
+   if(old<=20&&d>20)add("ZONE_EXIT","UP","Daily Stoch RSI D exited oversold");
+   else if(old>=80&&d<80)add("ZONE_EXIT","DOWN","Daily Stoch RSI D exited overbought");
+   if(m.cross!=="NONE")add("STOCH_CROSS",m.cross==="BULLISH"?"UP":"DOWN","Daily Stoch RSI "+m.cross.toLowerCase()+" crossover");
+   else if(Math.abs(m.deltaD)>=10)add("MOMENTUM_SHIFT",m.deltaD>0?"UP":"DOWN","Daily D-line shift "+m.deltaD.toFixed(2)+" pts");
+  }
+ }
+ return {symbol,label:quoteSymbols[symbol],status,asOf:last.at,close:last.close,returns,windowDates,frames,events,closedBars:bars.length,excludedOpen:open,excludedEarlier:sorted.length-bars.length,source:"Biquote indicative mid candles"};
 }
 // At most five read-only requests per half-hour per tab. Each source has its
 // own fallback state; one failed symbol never discards another's observations.
@@ -148,4 +179,38 @@ const techReaders=Object.fromEntries(Object.keys(quoteSymbols).map(symbol=>[symb
 export async function readBiquoteTechnical(transport=fetch,clock=()=>Date.now()){
  const entries=await Promise.all(Object.entries(techReaders).map(async([symbol,read])=>({symbol,label:quoteSymbols[symbol],...await read(transport,clock)})));
  return {entries,expected:entries.length,readable:entries.filter(x=>x.result&&x.status==="READABLE").length,asOf:new Date(clock()).toISOString()};
+}
+
+// Reuse only the already fetched broker observations. Never treat these as
+// official cash-index/ETF sessions or publish the underlying provider series.
+export function brokerResearch(feed,now=Date.now()){
+ const entries=Array.isArray(feed?.entries)?feed.entries.slice(0,5):[],by=new Map(),duplicates=new Set();
+ for(const e of entries){if(!Object.hasOwn(quoteSymbols,e?.symbol)||e.result?.symbol!==e.symbol)continue;if(by.has(e.symbol))duplicates.add(e.symbol);else by.set(e.symbol,e);}
+ const usable=e=>e&&!duplicates.has(e.symbol)&&e.status==="READABLE"&&e.result?.status==="INDICATIVE"&&Number.isFinite(techStamp(e.result.asOf))&&techStamp(e.result.asOf)<=now&&now-techStamp(e.result.asOf)<=6*DAY;
+ const valid=[...by.values()].filter(usable),pairs=[["USTEC","US500","Nasdaq CFD vs S&P CFD"],["XAUUSD","US500","Gold vs S&P CFD"],["EURUSD","USDJPY","EUR/USD vs USD/JPY"]];
+ const relationships=pairs.map(([a,b,label])=>{
+  const l=by.get(a),r=by.get(b),windows=[1,3,5].flatMap(n=>{
+   const x=l?.result?.windowDates?.[n],y=r?.result?.windowDates?.[n],left=l?.result?.returns?.[n],right=r?.result?.returns?.[n];
+   if(!usable(l)||!usable(r)||!Array.isArray(x)||!Array.isArray(y)||x.length!==n+1||y.length!==n+1||x.some((v,i)=>v!==y[i])||!Number.isFinite(left)||!Number.isFinite(right))return [];
+   return [{n,left,right,gap:left-right,asOf:x.at(-1)}];
+  });return {a,b,label,windows,state:windows.length?"MATCHED_BROKER_BUCKETS":"UNAVAILABLE"};
+ });
+ const events=valid.flatMap(e=>(Array.isArray(e.result.events)?e.result.events:[]).filter(x=>x.asOf===e.result.asOf).map(x=>({...x,symbol:e.symbol,label:e.label})));
+ const candidates=[];
+ for(const e of valid){
+  const r=e.result,frames=r.frames??[],d=frames.find(x=>x.frame==="D"),m=d?.momentum,close=r.close;
+  const higher=frames.flatMap(f=>f.frame==="D"?f.bands.filter(b=>b.period===200&&b.status==="READY"):f.bands.filter(b=>[20,50].includes(b.period)&&b.status==="READY"));
+  if(!m||m.status!=="INDICATIVE"||!Number.isFinite(m.deltaD)||!Number.isFinite(close))continue;
+  const rising=m.deltaD>0&&(m.cross==="BULLISH"||m.priorD<=20&&m.d>20||m.deltaD>=10);
+  const falling=m.deltaD<0&&(m.cross==="BEARISH"||m.priorD>=80&&m.d<80||m.deltaD<=-10);
+  const support=higher.some(b=>Number.isFinite(b.ema)&&close>=b.ema),opposed=higher.some(b=>Number.isFinite(b.ema)&&close<b.ema);
+  const ev=events.filter(x=>x.symbol===e.symbol&&[20,50].includes(x.period));
+  const reclaim=ev.find(x=>["BAND_REENTRY","SUPPORT_RETEST"].includes(x.kind)&&x.direction==="UP"),breakdown=ev.find(x=>x.kind==="BAND_BREAK"&&x.direction==="DOWN");
+  let kind=null,why=null;
+  if(rising&&opposed||falling&&support){kind="TIMEFRAME_CONFLICT";why="Daily momentum opposes a ready higher-period anchor.";}
+  else if(reclaim&&rising&&support&&!opposed){kind="RECOVERY_TEST";why=reclaim.description+"; rising D line and supportive higher anchor.";}
+  else if(breakdown&&falling){kind="BREAKDOWN_TEST";why=breakdown.description+"; falling D line. Higher-timeframe confirmation separate.";}
+  if(kind)candidates.push({symbol:e.symbol,kind,asOf:r.asOf,why,nextTest:"Check the next completed candle and exact session/chart alignment; no entry verified."});
+ }
+ return {valid:valid.length,expected:5,relationships,events:events.sort((a,b)=>b.asOf.localeCompare(a.asOf)||a.symbol.localeCompare(b.symbol)||a.id.localeCompare(b.id)),candidates};
 }

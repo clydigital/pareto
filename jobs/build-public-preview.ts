@@ -8,8 +8,8 @@ const dir="dist-preview";await mkdir(join(dir,"api"),{recursive:true});
 for(const name of ["style.css","app.js","hosted-config.js","hosted-reader.js","calendar-bootstrap.js","calendar-values.js","provider-calendar.js","biquote-public.js","shared-creator-feed.js","research-report-index.js","attention-findings.js","portfolio-archive.js","power-stack-review.js"])await copyFile(join("web",name),join(dir,name));
 const {readFile}=await import("node:fs/promises");
 // Reuse the actual validation contracts in the browser; build contains code only.
-for(const [source,dest] of [["contracts/market-bias.ts","market-bias.js"],["research/edition-contract.ts","edition-contract.js"],["web/hosted-edition.ts","hosted-edition.js"]]){
- const ts=(await readFile(source,"utf8")).replaceAll("../contracts/market-bias.ts","./market-bias.js").replaceAll("../research/edition-contract.ts","./edition-contract.js");
+for(const [source,dest] of [["contracts/market-bias.ts","market-bias.js"],["research/edition-contract.ts","edition-contract.js"],["web/hosted-edition.ts","hosted-edition.js"],["research/thesis-change.ts","thesis-change.js"]]){
+ const ts=(await readFile(source,"utf8")).replaceAll("../contracts/market-bias.ts","./market-bias.js").replaceAll("../research/edition-contract.ts","./edition-contract.js").replaceAll("../web/research-report-index.js","./research-report-index.js");
  await writeFile(join(dir,dest),stripTypeScriptTypes(ts,{mode:"strip"}));
 }
 let html=(await readFile("web/index.html","utf8")).replace('href="/style.css"','href="./style.css"').replace('src="/app.js"','src="./app.js"').replace("Private local reader","Research desk").replace("Local reader</span>","Research desk</span>");
