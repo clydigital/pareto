@@ -3,10 +3,11 @@ import {expectedHomeEtfSession} from "./bluebelly-home-etf-history.ts";
 import {scheduledUsEquityCloseHourET,usEquitySessionCalendarBasis} from "./bluebelly-us-equity-trading-calendar.ts";
 import type {History} from "../collectors/us-etf-history.ts";
 import type {MarketMonitorRow} from "../contracts/radar-input.ts";
+import {macroRadarRows} from "./macro-radar-input.ts";
 const ids:Record<string,string>={SPY:"spx-proxy",QQQ:"ndx",IWM:"russell",GLD:"gold-proxy",UUP:"dxy"};
 /** Only current, same-provider pilot histories can enter this adapter. The
  * legacy radar remains a descriptive research engine, not a trade score. */
-export function analyzeEtfDivergences(histories:readonly History[],now:Date){
+export function analyzeEtfDivergences(histories:readonly History[],now:Date,macroInput:unknown={}){
  const expected=expectedHomeEtfSession(now),rows:MarketMonitorRow[]=[],excluded:{symbol:string;reason:string}[]=[];
  const sourceSet=new Set(histories.filter(h=>h.status==="CURRENT"&&h.asOf===expected).map(h=>h.source));
  const counts=new Map<string,number>();for(const h of histories)counts.set(h.symbol,(counts.get(h.symbol)??0)+1);
@@ -28,6 +29,7 @@ export function analyzeEtfDivergences(histories:readonly History[],now:Date){
   if(tail.length<2){excluded.push({symbol:h.symbol,reason:"No matched official session tail"});continue;}
   rows.push({id:ids[h.symbol]??h.symbol.toLowerCase(),symbol:h.symbol,label:h.symbol,frequency:"daily",sourceName:h.source,sourceUrl:h.sourceUrl,asOf:h.asOf,last:tail.at(-1)!.close,points:tail});
  }
- const radar=buildDivergenceRadar(rows,[],now);
- return {status:rows.length?"INDICATIVE" as const:"UNAVAILABLE" as const,expectedSession:expected,excluded,radar,reason:"ETF provider adjustment basis unverified; thresholds are descriptive research heuristics, not causal or trading verdicts."};
+ const macroRows=macroRadarRows(macroInput,now);
+ const radar=buildDivergenceRadar([...rows,...macroRows],[],now);
+ return {status:rows.length||macroRows.length?"INDICATIVE" as const:"UNAVAILABLE" as const,expectedSession:expected,excluded,radar,reason:"ETF provider adjustment basis unverified; thresholds are descriptive research heuristics, not causal or trading verdicts."};
 }
