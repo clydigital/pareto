@@ -44,9 +44,11 @@ jobs:
       - name: Validate keyless creator discovery
         run: python3 jobs/creator-discovery.py --test
       - name: Collect public creator upload metadata
+        continue-on-error: true
         # The existing three daily slots and deployment check only. No transcript spend.
         run: python3 jobs/creator-discovery.py
       - name: Retain bounded public discovery receipt
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: creator-discovery
