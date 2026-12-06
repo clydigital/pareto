@@ -47,6 +47,8 @@ jobs:
         continue-on-error: true
         # The existing three daily slots and deployment check only. No transcript spend.
         run: python3 jobs/creator-discovery.py
+        env:
+          YOUTUBE_DATA_API_KEY: ${{ secrets.YOUTUBE_DATA_API_KEY }}
       - name: Retain bounded public discovery receipt
         continue-on-error: true
         uses: actions/upload-artifact@v4
