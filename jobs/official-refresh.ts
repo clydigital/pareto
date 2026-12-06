@@ -1,3 +1,4 @@
+import {recoveryJobs,fetchRecovery,recoveryHealth} from "../collectors/public-source-recovery.ts";
 import {fetchTwseRevenue} from "../collectors/twse-revenue.ts";
 import {SEC_FACT_ISSUERS,fetchSecCompanyFacts} from "../collectors/sec-companyfacts.ts";
 import {BLS_DIRECT,fetchBlsDirect} from "../collectors/bls-direct.ts";
@@ -18,7 +19,7 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  const lock=join(dir,".official-lock"),handle=await open(lock,"wx",0o600),tmp=join(dir,".official-"+randomUUID());
  try{
  const old=await loadObject(dir,"official-cache.json",2_000_000),entries=(old.version===1&&old.entries&&typeof old.entries==="object"&&!Array.isArray(old.entries)?old.entries:{}) as Record<string,CacheEntry>,results: {id:string;status:string;reason?:string}[]=[];
- const retryIds=new Set(['my-fx','my-cpi','my-labour','eia-weekly','de2y','twse-revenue-2330',...Object.keys(BLS_DIRECT).map(s=>'bls-direct-'+s)]),retryKey='official-source-attempts',rawRetry=entries[retryKey]?.value;
+ const retryIds=new Set(['my-fx','my-cpi','my-labour','eia-weekly','de2y','twse-revenue-2330',...Object.keys(BLS_DIRECT).map(s=>'bls-direct-'+s),...recoveryJobs]),retryKey='official-source-attempts',rawRetry=entries[retryKey]?.value;
  const retry:Record<string,string>=rawRetry&&typeof rawRetry==='object'&&!Array.isArray(rawRetry)?Object.fromEntries(Object.entries(rawRetry).filter(([id,v])=>retryIds.has(id)&&typeof v==='string'&&Number.isFinite(Date.parse(v)))) as Record<string,string>:{};
  const run=async(id:string,ttl:number,fn:()=>Promise<unknown>)=>{
  const now=clock(),prior=entries[id],age=+now-Date.parse(prior?.checkedAt??"");
@@ -87,6 +88,14 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
   for(const s of due){tried[s]=clock().toISOString();await run("sec-facts-"+s,24,()=>fetchSecCompanyFacts(s,env.SEC_USER_AGENT!,transport,clock()));}
   if(due.length)entries[key]=cacheEntry(tried,clock(),entries[key]);
  }else results.push({id:"sec-companyfacts",status:"CONTACT_REQUIRED"});
+ // Bounded additional public-data research, after existing collectors.
+ // Keep space for the market lane and avoid discarding a good primary cache.
+ for(const id of recoveryJobs){
+  if(Buffer.byteLength(JSON.stringify(entries))>1_650_000){results.push({id,status:"CACHE_BUDGET_DEFERRED"});continue;}
+  await run(id,id.startsWith("cftc")?24:12,async()=>fetchRecovery(id,transport,clock()));
+ }
+ const recoveryReceipt=recoveryJobs.map(id=>({id,attempt:results.find(r=>r.id===id)?.status??"NOT_RUN",...recoveryHealth(entries[id]?.value,id,clock())}));
+ entries["public-recovery-health"]=cacheEntry(recoveryReceipt,clock(),entries["public-recovery-health"]);
  entries[retryKey]=cacheEntry(retry,clock(),entries[retryKey]);
  const record={...old,version:1,entries,receipt:{asOf:clock().toISOString(),results}};
  const body=JSON.stringify(record);if(Buffer.byteLength(body)>2000000)throw Error("Official cache exceeds bound");await writeFile(tmp,body,{mode:0o600,flag:"wx"});await rename(tmp,join(dir,"official-cache.json"));return record.receipt;
