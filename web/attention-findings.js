@@ -31,16 +31,30 @@ export function splitAttention(body,now=Date.now()){
  if(typeof body!=="string"||!body.includes(MARK))return {body,findings:[],validation:"ABSENT"};
  const parts=body.split(MARK),plain=parts[0];
  if(parts.length!==2||!plain.trim()||parts[1].length>22000)return {body:plain,findings:[],validation:"INVALID"};
- try{const p=JSON.parse(parts[1]);if(p?.version!==1||!Array.isArray(p.findings)||p.findings.length>4)throw Error();
+ return {body:plain,...parseAttentionBlock(parts[1],now)};
+}
+function parseAttentionBlock(raw,now){
+ try{if(typeof raw!=="string"||raw.length>22000)throw Error();const p=JSON.parse(raw);if(p?.version!==1||!Array.isArray(p.findings)||p.findings.length>4)throw Error();
  const findings=p.findings.map(x=>parseFinding(x,now));
  if(findings.some(x=>!x)||new Set(findings.map(x=>x.eventKey)).size!==findings.length)throw Error();
- return {body:plain,findings,validation:"VALID"};
- }catch{return {body:plain,findings:[],validation:"INVALID"};}
+ return {findings,validation:"VALID"};
+ }catch{return {findings:[],validation:"INVALID"};}
+}
+// Existing public context response includes only excerpts of real report
+// handoffs. The original source body remains available on explicit click.
+export function readAttentionArchive(input,now=Date.now()){
+ if(input?.version!==1||!Array.isArray(input.reports)||input.reports.length>30)return [];
+ const seen=new Set(),out=[];
+ for(const r of input.reports){
+  if(!r||!marker(r.marker)||r.key!=="report:"+r.marker||seen.has(r.marker)||!["INVESTIGATION","MACRO","AI16","EVENTS","CREATOR"].includes(r.lane)||!["PARTIAL","LIMITED","RECOVERED","COMPLETE"].includes(r.status)||!sourceDay(r.report_day))continue;
+  seen.add(r.marker);const a=parseAttentionBlock(r.handoff,now);
+  out.push({marker:r.marker,lane:r.lane,status:r.status,report_day:r.report_day,archivedAttention:true,attention_findings:a.findings,attention_validation:a.validation});
+ }
+ return out;
 }
 export function attentionDesk(reports,now=Date.now(),expectedSession=null){
  const groups=new Map(),invalid=reports.filter(r=>r.attention_validation==="INVALID").length;
- for(const r of reports.slice(0,181)){
-  if(!r.body||r.status==="UNAVAILABLE"||r.attention_validation!=="VALID")continue;
+ for(const r of reports.filter(r=>(r.body||r.archivedAttention)&&r.status!=="UNAVAILABLE"&&r.attention_validation==="VALID").slice(0,90)){
   for(const f of r.attention_findings??[]){const v=groups.get(f.eventKey)??[];v.push({...f,marker:r.marker});groups.set(f.eventKey,v);}
  }
  let conflicts=0;const all=[];
