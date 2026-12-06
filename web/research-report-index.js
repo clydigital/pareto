@@ -53,12 +53,15 @@ function technicalRead(c,s,now){
  return {state:"INDICATIVE",label:proxy+" 50D/200D EMA context available · "+row.session+"; review trigger not evaluated"};
 }
 export function reviewQueue(reports,snapshot,now=Date.now()){
- const all=reports.flatMap(r=>(r.review_candidates??[]).map(c=>({...c,marker:r.marker,report_url:r.report_url,report_day:r.report_day,report_status:r.status})));
+ const all=reports.filter(r=>r.status!=="UNAVAILABLE"&&r.review_validation==="VALID").flatMap(r=>(r.review_candidates??[]).map(c=>({...c,marker:r.marker,report_url:r.report_url,report_day:r.report_day,report_status:r.status})));
  const groups=new Map();
  for(const c of all){const k=c.kind+"|"+c.instrument+"|"+c.horizon;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(c);}
  return [...groups.values()].flatMap(items=>{
-  items.sort((a,b)=>Date.parse(b.asOf)-Date.parse(a.asOf));
-  const c=items[0],conflict=items.some(x=>x!==c&&x.asOf===c.asOf&&JSON.stringify(x)!==JSON.stringify(c));
+  // A review copied verbatim into another report is not a contradictory judgment.
+  // Compare exact parsed judgment fields, excluding only publication metadata.
+  const signature=x=>{const {marker,report_url,report_day,report_status,...judgment}=x;return JSON.stringify(judgment);};
+  items.sort((a,b)=>Date.parse(b.asOf)-Date.parse(a.asOf)||b.report_day.localeCompare(a.report_day)||a.marker.localeCompare(b.marker));
+  const c=items[0],conflict=items.some(x=>x!==c&&Date.parse(x.asOf)===Date.parse(c.asOf)&&signature(x)!==signature(c));
   if(conflict)return [];
   return [{...c,label:c.kind==="MARKET"?marketNames[c.instrument]:c.instrument.slice(3),status:Date.parse(c.reviewBy)<=now?"REVIEW_DUE":"DRAFT",technical:technicalRead(c,snapshot,now)}];
  }).sort((a,b)=>Date.parse(b.asOf)-Date.parse(a.asOf));
