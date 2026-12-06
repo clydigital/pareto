@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['web/**', 'jobs/build-public-preview.ts', '.github/workflows/public-preview.yml']
+    paths: ['web/**', 'jobs/build-public-preview.ts', 'jobs/verify-public-release.mjs', '.github/workflows/public-preview.yml']
 permissions:
   contents: read
   actions: read
@@ -54,3 +54,5 @@ jobs:
         uses: actions/deploy-pages@v4
         with:
           artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify published artifact and public research contract
+        run: node jobs/verify-public-release.mjs
