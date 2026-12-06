@@ -15,7 +15,7 @@ for(const [source,dest] of [["contracts/market-bias.ts","market-bias.js"],["rese
 let html=(await readFile("web/index.html","utf8")).replace('href="/style.css"','href="./style.css"').replace('src="/app.js"','src="./app.js"').replace("Private local reader","Research desk").replace("Local reader</span>","Research desk</span>");
 html=html.replace('<meta charset="utf-8">',"<meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://qdtlrfgxpsnxajiptrno.supabase.co https://showmytrades.com https://biquote.io; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'\"><meta name=\"referrer\" content=\"no-referrer\">").replace('<script type="module" src="./app.js"></script>','<script type="module" src="./hosted-reader.js"></script><script type="module" src="./app.js"></script>');
 const js=(await readFile(join(dir,"app.js"),"utf8")).replace('fetch("/api/snapshot"','fetch("./api/snapshot.json"').replace("Local source-dated reader · ","Research desk · ");
-html=html.replace('<input id="search"','<button id="private-market" class="button" title="Optional access to owner-only market prices and technical indicators">Private market · sign in</button><input id="search"');
+html=html.replace('<input id="search"','<button id="auth-open" class="button" title="Sign in to Pareto">Sign in</button><input id="search"');
 await writeFile(join(dir,"index.html"),html);await writeFile(join(dir,"app.js"),js);
 const snapshot=readModel({},new Date());
 await writeFile(join(dir,"api/snapshot.json"),JSON.stringify({...snapshot,official:{positioning:[],changes:[],receipt:{}},refreshReceipt:{},xWire:{status:"UNAVAILABLE",posts:[],attempts:[]}}));
