@@ -13,15 +13,18 @@ import {open,writeFile,rename,unlink} from "node:fs/promises";
 import {randomUUID} from "node:crypto";
 import {vaultPath} from "../research/private-vault.ts";
 import {loadObject} from "./unified-refresh.ts";
-import {FRED_SERIES,fetchFred,fetchTreasury,parseBlsCalendar,parseBlsScheduleHtml,parseBeaScheduleHtml,calendarMonths,BLS_URL,SEC_ISSUERS,parseSecFilings,CFTC_URL,parseCot,boundedText,cacheEntry,type CacheEntry} from "../collectors/official-sources.ts";
+import {FRED_SERIES,fetchFred,fetchTreasury,parseBlsCalendar,parseBlsScheduleHtml,parseBeaScheduleHtml,calendarMonths,BLS_URL,SEC_ISSUERS,parseSecFilings,CFTC_URL,parseCot,boundedText,officialFailure,cacheEntry,type CacheEntry} from "../collectors/official-sources.ts";
 export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()){
  const lock=join(dir,".official-lock"),handle=await open(lock,"wx",0o600),tmp=join(dir,".official-"+randomUUID());
  try{
- const old=await loadObject(dir,"official-cache.json",2_000_000),entries=(old.version===1&&old.entries&&typeof old.entries==="object"&&!Array.isArray(old.entries)?old.entries:{}) as Record<string,CacheEntry>,results: {id:string;status:string}[]=[];
+ const old=await loadObject(dir,"official-cache.json",2_000_000),entries=(old.version===1&&old.entries&&typeof old.entries==="object"&&!Array.isArray(old.entries)?old.entries:{}) as Record<string,CacheEntry>,results: {id:string;status:string;reason?:string}[]=[];
+ const retryIds=new Set(['my-fx','my-cpi','my-labour','eia-weekly','de2y','twse-revenue-2330',...Object.keys(BLS_DIRECT).map(s=>'bls-direct-'+s)]),retryKey='official-source-attempts',rawRetry=entries[retryKey]?.value;
+ const retry:Record<string,string>=rawRetry&&typeof rawRetry==='object'&&!Array.isArray(rawRetry)?Object.fromEntries(Object.entries(rawRetry).filter(([id,v])=>retryIds.has(id)&&typeof v==='string'&&Number.isFinite(Date.parse(v)))) as Record<string,string>:{};
  const run=async(id:string,ttl:number,fn:()=>Promise<unknown>)=>{
  const now=clock(),prior=entries[id],age=+now-Date.parse(prior?.checkedAt??"");
  if(prior&&age>=0&&age<ttl*3600000){results.push({id,status:"CACHED"});return;}
- try{const value=await fn();if(Array.isArray(value)&&!value.length)throw Error("No observations");entries[id]=cacheEntry(value,clock(),prior);results.push({id,status:entries[id].hash===prior?.hash?"UNCHANGED":"UPDATED"});}catch{results.push({id,status:prior?"RETAINED_UNAVAILABLE":"UNAVAILABLE"});}
+ if(retryIds.has(id)){const elapsed=+now-Date.parse(retry[id]??"");if(elapsed>=0&&elapsed<ttl*3600000){results.push({id,status:prior?"RETAINED_UNAVAILABLE":"UNAVAILABLE",reason:"RETRY_COOLDOWN"});return;}retry[id]=now.toISOString();}
+ try{const value=await fn();if(Array.isArray(value)&&!value.length)throw Error("No observations");entries[id]=cacheEntry(value,clock(),prior);results.push({id,status:entries[id].hash===prior?.hash?"UNCHANGED":"UPDATED"});}catch(e){results.push({id,status:prior?"RETAINED_UNAVAILABLE":"UNAVAILABLE",reason:officialFailure(e)});}
  };
  for(const s of FRED_SERIES){
  if(!env.FRED_API_KEY?.trim()){results.push({id:s[0],status:"NO_CREDENTIAL"});continue;}
@@ -84,6 +87,7 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
   for(const s of due){tried[s]=clock().toISOString();await run("sec-facts-"+s,24,()=>fetchSecCompanyFacts(s,env.SEC_USER_AGENT!,transport,clock()));}
   if(due.length)entries[key]=cacheEntry(tried,clock(),entries[key]);
  }else results.push({id:"sec-companyfacts",status:"CONTACT_REQUIRED"});
+ entries[retryKey]=cacheEntry(retry,clock(),entries[retryKey]);
  const record={...old,version:1,entries,receipt:{asOf:clock().toISOString(),results}};
  const body=JSON.stringify(record);if(Buffer.byteLength(body)>2000000)throw Error("Official cache exceeds bound");await writeFile(tmp,body,{mode:0o600,flag:"wx"});await rename(tmp,join(dir,"official-cache.json"));return record.receipt;
  }finally{await unlink(tmp).catch(()=>{});await handle.close();await unlink(lock);}
