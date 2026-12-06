@@ -7,7 +7,7 @@ import {EXTRA_HISTORY_SYMBOLS,PILOT_ETFS,type HistorySymbol} from "../collectors
 import {cacheEntry} from "../collectors/official-sources.ts";
 import {readBulkMarket} from "../collectors/massive-bulk-market.ts";
 // Keep the existing priority order, but admit every registered ETF into the hosted cache.
-const priority=["SPY","QQQ","SMH","RSP","IWM","GLD",...EXTRA_HISTORY_SYMBOLS] as const;
+const priority=["SPY","QQQ","SMH","RSP","IWM","GLD","HYG","LQD","XLK","XLP","XLY","XLF","UUP","TLT","IEF","XLE","XLRE",...EXTRA_HISTORY_SYMBOLS] as const;
 export const HISTORY:readonly HistorySymbol[]=[...new Set<HistorySymbol>([...priority,...PILOT_ETFS])];
 // One full-depth request per selected symbol, compressed losslessly before storage.
 // 1000 bars meet conservative daily EMA warm-up; weekly/monthly require more.
@@ -34,7 +34,15 @@ export function planHostedMarket(cache:unknown,now:Date){
  const last=(j:Job)=>{const t=Date.parse(String(p.lastTried[j.key]??""));return Number.isFinite(t)?t:-Infinity;};
  const order=(a:Job,b:Job)=>{const x=last(a),y=last(b);return x===y?KEYS.indexOf(a.key)-KEYS.indexOf(b.key):x<y?-1:1;};
  const h=jobs.filter(j=>j.lane==="history").sort(order),q=jobs.filter(j=>j.lane!=="history").sort(order);
- const chosen=[...h.splice(0,bulkReady?4:3),...q.splice(0,bulkReady?2:3)];return [...chosen,...[...h,...q].sort(order)].slice(0,6);
+ // Preserve a small core relationship set before expanding the universe.
+ // A failed/lagging core symbol receives at most one priority retry per 12h;
+ // the existing least-recent-attempted queue fills the other slots.
+ const core=new Set(["SPY","QQQ","SMH","RSP","IWM","GLD","HYG","LQD","XLK","XLP","XLY","XLF","UUP"]);
+ const protectedJobs=h.filter(j=>core.has(j.symbol)&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000)).sort((a,b)=>KEYS.indexOf(a.key)-KEYS.indexOf(b.key)).slice(0,2);
+ const rest=h.filter(j=>!protectedJobs.includes(j));
+ const reserve=bulkReady?4:3;
+ const chosen=[...protectedJobs,...rest.splice(0,reserve-protectedJobs.length),...q.splice(0,bulkReady?2:3)];
+ return [...chosen,...[...rest,...q].sort(order)].slice(0,6);
 }
 export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()){
  if(env.PARETO_MARKET_APPROVED!=="yes")return {cache,receipt:{status:"NOT_APPROVED",attempts:0,results:[]}};
