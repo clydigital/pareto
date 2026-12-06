@@ -3,7 +3,8 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['web/**', 'jobs/build-public-preview.ts', 'jobs/verify-public-release.mjs', '.github/workflows/public-preview.yml']
+    # Include contracts copied into the static browser build, not just web files.
+    paths: ['web/**', 'contracts/market-bias.ts', 'research/edition-contract.ts', 'research/thesis-change.ts', 'jobs/build-public-preview.ts', 'jobs/verify-public-release.mjs', '.github/workflows/public-preview.yml']
 permissions:
   contents: read
   actions: read
