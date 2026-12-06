@@ -1,3 +1,4 @@
+import {qualifyOpportunities} from "./opportunity-qualification.ts";
 import {compareThesisLedger} from "./thesis-change.ts";
 import {reviewRelationships} from "./relationship-registry.ts";
 import {readIntelligence} from "../core/fundamentals-intelligence.ts";
@@ -12,5 +13,6 @@ export function prepareHostedPacket(snapshot:ReturnType<typeof readModel>,contex
  const p=preparePacket({...snapshot,intelligence:{...snapshot.intelligence,records}}, "DOSSIER",now,c.versions);
  const relationshipReview=reviewRelationships(snapshot.radar,now);
  const thesisChangeReview=compareThesisLedger(c.versions,now);
- return {packet:p,hash:packetHash(p),audit:packetAudit(p),relationshipReview,thesisChangeReview};
+ const opportunityReview=qualifyOpportunities(snapshot.rows,snapshot.radar,now);
+ return {packet:p,hash:packetHash(p),audit:packetAudit(p),relationshipReview,thesisChangeReview,opportunityReview};
 }
