@@ -463,7 +463,7 @@ async function refresh(){
   if(seq!==refreshSequence)return;
   // Never blank the public desk on a transient assembly/read failure.
   // Do not retain local/account snapshots or cache any data on disk.
-  if(snapshot?.publicResearch===true){retainedRefreshAt=new Date().toISOString();failure=false;}
+  if(snapshot?.publicResearch===true&&!snapshot.privateMarket){retainedRefreshAt=new Date().toISOString();failure=false;}
   else{snapshot=null;failure=true;retainedRefreshAt=null;}
  }
  render();
