@@ -52,13 +52,20 @@ export function planHostedMarket(cache:unknown,now:Date){
  // A failed/lagging core symbol receives at most one priority retry per 12h;
  // the existing least-recent-attempted queue fills the other slots.
  const core=new Set(["SPY","QQQ","SMH","RSP","IWM","GLD","HYG","LQD","XLK","XLP","XLY","XLF","UUP"]);
- const protectedJobs=h.filter(j=>core.has(j.symbol)&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000)).sort((a,b)=>KEYS.indexOf(a.key)-KEYS.indexOf(b.key)).slice(0,2);
+ const protectedJobs=h.filter(j=>core.has(j.symbol)&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000)).sort(order).slice(0,2);
  const rest=h.filter(j=>!protectedJobs.includes(j));
- const reserve=bulkReady?4:3;
- const f=four.shift(),chosen=[...protectedJobs,...rest.splice(0,reserve-protectedJobs.length),...q.splice(0,(bulkReady?2:3)-(f?1:0)),...(f?[f]:[])];
+ // When grouped closes already cover the price universe, use one more
+ // existing slot for EMA history, alternating other work by last attempt.
+ // No new requests, higher quota, or provider cross-splicing.
+ const reserve=bulkReady?5:3;
+ const f=four.shift();
+ const other=bulkReady?[...q,...(f?[f]:[])].sort(order).slice(0,1):[...q.slice(0,3-(f?1:0)),...(f?[f]:[])];
+ const chosen=[...protectedJobs,...rest.splice(0,reserve-protectedJobs.length),...other];
+ for(const j of other){const i=q.indexOf(j);if(i>=0)q.splice(i,1);}
+ if(f&&!other.includes(f))four.unshift(f);
  // Exactly one maximum 4H request per approved run, even if other lanes
  // have no due work. No expanded quota or repeated same-run retry.
- return [...chosen,...[...rest,...q].sort(order)].slice(0,6);
+ return [...chosen,...[...rest,...q,...(f&&!other.includes(f)?[f]:[])].sort(order)].slice(0,6);
 }
 export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()){
  if(env.PARETO_MARKET_APPROVED!=="yes")return {cache,receipt:{status:"NOT_APPROVED",attempts:0,results:[]}};
