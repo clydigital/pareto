@@ -1,4 +1,5 @@
-import {marketInput,HISTORY} from "./hosted-market-pilot.ts";
+import {packFourHour} from "../collectors/four-hour.ts";
+import {marketInput,HISTORY,FOUR_H_CORE} from "./hosted-market-pilot.ts";
 import {packTwelveHistory,parseTwelveHistory} from "../collectors/twelve-data-history.ts";
 import {cacheEntry} from "../collectors/official-sources.ts";
 // Cache-only maintenance. Never delete observations, replace source dates,
@@ -16,7 +17,15 @@ export function repackPrivateMarketCache(cache:any,now:Date){
    history[symbol]=packed;results.push({id:symbol,status:"REPACKED"});
   }catch{results.push({id:symbol,status:"RETAINED_INVALID"});}
  }
- const next={...cache,entries:{...cache.entries,"market-pilot":{...cacheEntry({...raw,history},now,original),checkedAt:original.checkedAt,changedAt:original.changedAt}}};
+ const fourHour={...raw.fourHour};
+ for(const symbol of FOUR_H_CORE){
+  const previous=p.fourHour[symbol];if(!previous||previous?.payload?.format==="PACKED_4H_GZIP_V1")continue;
+  try{const packed=packFourHour(symbol,previous,now);
+   if(Buffer.byteLength(JSON.stringify(packed))<Buffer.byteLength(JSON.stringify(previous))){fourHour[symbol]=packed;results.push({id:"four-hour|"+symbol,status:"REPACKED"});}
+   else results.push({id:"four-hour|"+symbol,status:"RETAINED"});
+  }catch{results.push({id:"four-hour|"+symbol,status:"RETAINED_INVALID"});}
+ }
+ const next={...cache,entries:{...cache.entries,"market-pilot":{...cacheEntry({...raw,history,fourHour},now,original),checkedAt:original.checkedAt,changedAt:original.changedAt}}};
  const savedBytes=Buffer.byteLength(JSON.stringify(cache))-Buffer.byteLength(JSON.stringify(next));
  return savedBytes>0&&results.some(x=>x.status==="REPACKED")?{payload:next,results,savedBytes}:{payload:cache,results,savedBytes:0};
 }
