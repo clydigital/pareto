@@ -113,8 +113,12 @@ function brokerPeriods(bars,frame,now){
  }
  return tail;
 }
+// These explicitly listed stock-linked products have separate identities.
+// Never map their derivative observations into ETF or cash-equity rows.
+export const BROKER_EXTRA_SYMBOLS=Object.freeze({NVDA:"NVIDIA · stock CFD",MSFT:"Microsoft · stock CFD",ORCL:"Oracle · stock CFD",SPYUSDT:"SPY-linked USDT derivative",QQQUSDT:"QQQ-linked USDT derivative",SMHUSDT:"SMH-linked USDT derivative"});
+const technicalLabel=s=>Object.hasOwn(quoteSymbols,s)?quoteSymbols[s]:Object.hasOwn(BROKER_EXTRA_SYMBOLS,s)?BROKER_EXTRA_SYMBOLS[s]:null;
 export function parseBiquoteTechnical(raw,symbol,now=Date.now()){
- if(!Object.hasOwn(quoteSymbols,symbol)||!raw||raw.symbol!==symbol||raw.interval!=="1d"||!Array.isArray(raw.bars)||raw.bars.length>1001)throw Error("Invalid daily candle response");
+ if(!technicalLabel(symbol)||!raw||raw.symbol!==symbol||raw.interval!=="1d"||!Array.isArray(raw.bars)||raw.bars.length>1001)throw Error("Invalid daily candle response");
  const seen=new Map();let rejected=0,open=0;
  for(const b of raw.bars){
   const t=techStamp(b?.openTime),values=[b?.open,b?.high,b?.low,b?.close];
@@ -168,7 +172,7 @@ export function parseBiquoteTechnical(raw,symbol,now=Date.now()){
    else if(Math.abs(m.deltaD)>=10)add("MOMENTUM_SHIFT",m.deltaD>0?"UP":"DOWN","Daily D-line shift "+m.deltaD.toFixed(2)+" pts");
   }
  }
- return {symbol,label:quoteSymbols[symbol],status,asOf:last.at,close:last.close,returns,windowDates,frames,events,closedBars:bars.length,excludedOpen:open,excludedEarlier:sorted.length-bars.length,source:"Biquote indicative mid candles"};
+ return {symbol,label:technicalLabel(symbol),status,asOf:last.at,close:last.close,returns,windowDates,frames,events,closedBars:bars.length,excludedOpen:open,excludedEarlier:sorted.length-bars.length,source:"Biquote indicative mid candles"};
 }
 // At most five read-only requests per half-hour per tab. Each source has its
 // own fallback state; one failed symbol never discards another's observations.
@@ -213,4 +217,39 @@ export function brokerResearch(feed,now=Date.now()){
   if(kind)candidates.push({symbol:e.symbol,kind,asOf:r.asOf,why,nextTest:"Check the next completed candle and exact session/chart alignment; no entry verified."});
  }
  return {valid:valid.length,expected:5,relationships,events:events.sort((a,b)=>b.asOf.localeCompare(a.asOf)||a.symbol.localeCompare(b.symbol)||a.id.localeCompare(b.id)),candidates};
+}
+
+// 4H rolling window. Read only after explicit user action. Do not seed a
+// longer indicator from D candles, aggregate an open bar or invent missing bars.
+export function parseBiquoteFourHour(raw,symbol,now=Date.now()){
+ const H=4*3600000,label=technicalLabel(symbol);
+ if(!label||!raw||raw.symbol!==symbol||raw.interval!=="4h"||!Array.isArray(raw.bars)||raw.bars.length>181)throw Error("Invalid 4H response");
+ const by=new Map();let open=0;
+ for(const b of raw.bars){
+  const t=techStamp(b?.openTime),v=[b?.open,b?.high,b?.low,b?.close];
+  if(!Number.isFinite(t)||t>now||t%H!==0||typeof b?.isOpen!=="boolean"||v.some(x=>!numeric(x)||x<=0)||b.high<Math.max(b.open,b.close,b.low)||b.low>Math.min(b.open,b.close,b.high))throw Error("Invalid 4H candle");
+  if(b.isOpen||t+H>now){open++;continue;}
+  const x={t,at:new Date(t).toISOString(),open:b.open,high:b.high,low:b.low,close:b.close};
+  const old=by.get(t);if(old&&JSON.stringify(old)!==JSON.stringify(x))throw Error("Conflicting 4H candle");by.set(t,x);
+ }
+ const sorted=[...by.values()].sort((a,b)=>a.t-b.t);
+ if(!sorted.length)throw Error("No completed 4H candles");
+ // Keep weekend/holiday gaps explicitly counted, not filled. Provider session
+ // boundaries unknown, so every result is indicative rather than chart-ready.
+ const last=sorted.at(-1),bars=sorted.slice(-180),gaps=bars.slice(1).filter((b,i)=>b.t-bars[i].t>H).length;
+ const status=now-(last.t+H)>3*DAY?"STALE":"INDICATIVE";
+ const closes=bars.map(b=>b.close);
+ const bands=techPeriods.map((period,i)=>{const v=brokerEmaBand(closes,period,techWidths[i]);return v?{period,multiplier:techWidths[i],...v,position:last.close>v.upper?"ABOVE":last.close<v.lower?"BELOW":"INSIDE",sampleCount:bars.length,required:5*period}:{period,multiplier:techWidths[i],status:"INSUFFICIENT",sampleCount:bars.length,required:5*period};});
+ return {symbol,label,status,frame:"4H",asOf:last.at,close:last.close,bands,momentum:brokerMomentum(bars,"4H"),sampleCount:bars.length,openExcluded:open,gaps,basis:"SUPPLIED_BROKER_UTC_BUCKETS",source:"Biquote indicative mid candles"};
+}
+const optionalReaders=new Map();
+export async function readBiquoteExtra(symbol,interval,transport=fetch,clock=()=>Date.now()){
+ if(!technicalLabel(symbol)||!(interval==="4h"||interval==="1d"&&Object.hasOwn(BROKER_EXTRA_SYMBOLS,symbol)))return {status:"UNAVAILABLE",result:null};
+ const key=symbol+"|"+interval;
+ if(!optionalReaders.has(key))optionalReaders.set(key,boundedReader(async(t,c)=>{
+  const u=new URL("https://biquote.io/api/"+symbol+"/ohlc");u.searchParams.set("interval",interval);u.searchParams.set("limit",interval==="4h"?"180":"500");
+  const raw=await boundedJson(u.href,t,interval==="4h"?150000:350000);
+  return {result:interval==="4h"?parseBiquoteFourHour(raw,symbol,c()):parseBiquoteTechnical(raw,symbol,c())};
+ },30*60000,{status:"UNAVAILABLE",result:null}));
+ return optionalReaders.get(key)(transport,clock);
 }

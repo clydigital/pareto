@@ -1,6 +1,6 @@
 import {compareThesisLedger,compareReviewReports} from "./thesis-change.js";
 import {attentionDesk,readAttentionArchive} from "./attention-findings.js";
-import {readBiquoteCalendar,readBiquoteQuotes,readBiquoteTechnical,brokerResearch} from "./biquote-public.js";
+import {readBiquoteCalendar,readBiquoteQuotes,readBiquoteTechnical,brokerResearch,readBiquoteExtra} from "./biquote-public.js";
 import {attachCalendarValues} from "./calendar-values.js";
 import {readProviderCalendar} from "./provider-calendar.js";
 import {mergeCalendarBootstrap} from "./calendar-bootstrap.js";
@@ -100,3 +100,6 @@ window.paretoReadReport=async marker=>{
  const r=readReportIndex([{...rows[0].payload,body:rows[0].body}],Date.now(),true)[0];
  return ["CREATOR","AI16","INVESTIGATION","EVENTS","MACRO"].includes(r.lane)&&r.marker===marker&&r.body?r:null;
 };
+
+// Explicit, bounded per-symbol on-demand call, not in the page-load jobs.
+window.paretoReadBrokerExtra=(symbol,interval)=>readBiquoteExtra(symbol,interval);
