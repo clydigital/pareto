@@ -17,3 +17,14 @@ export function readPowerStackReview(rows,now=Date.now()){
  });
  return {status:"HISTORICAL",asOf,decisionWatch,history,rejected:r.decision_watch.length+r.decision_history.length-decisionWatch.length-history.length};
 }
+
+// Historical group labels never become current decisions. Only exact known US
+// ticker identities match research candidates; MY and non-equity gaps stay explicit.
+export function powerResearchCoverage(archive,reviews,now=Date.now()){
+ const watch=archive?.status==="HISTORICAL"?archive.decisionWatch:[];
+ const equity=(Array.isArray(reviews)?reviews:[]).filter(x=>x.kind==="EQUITY"&&/^US:[A-Z][A-Z0-9.-]{0,15}$/.test(x.instrument));
+ const excluded=new Set(["YTLPOWR","DAYANG","XAUUSD"]);
+ const rows=watch.map(w=>{const matches=excluded.has(w.ticker)?[]:equity.filter(x=>x.instrument==="US:"+w.ticker);const current=matches.filter(x=>Date.parse(x.asOf)>Date.parse(w.asOf)&&Date.parse(x.reviewBy)>now);return {...w,reviews:matches,state:current.length?"CURRENT REVIEW":matches.length?"REVIEW DUE / OLDER":"NO NEW REVIEW"};});
+ const watched=new Set(rows.filter(x=>!excluded.has(x.ticker)).map(x=>"US:"+x.ticker));
+ return {rows,current:rows.filter(x=>x.state==="CURRENT REVIEW").length,due:rows.filter(x=>x.state==="REVIEW DUE / OLDER").length,missing:rows.filter(x=>x.state==="NO NEW REVIEW").length,other:equity.filter(x=>!watched.has(x.instrument))};
+}
