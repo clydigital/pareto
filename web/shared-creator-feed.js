@@ -53,3 +53,27 @@ export function mergeRecoveredCreatorFeed(snapshot,recovered,dossiers,now=Date.n
  for(const d of Array.isArray(dossiers)?dossiers:[])all.set(d.video_id,d);
  return mergeCreatorDossiers(base,[...all.values()].slice(0,100),now);
 }
+
+// Independent reviewed-video projection. A pending discovery is never an upgrade.
+// The rolling feed, older recovery records and individual cards remain distinct
+// evidence receipts for the same video; the newest genuinely reviewed card wins.
+export function mergeScheduledCreatorReviews(snapshot,rows,now=Date.now()){
+ if(!Array.isArray(rows)||rows.length>150)return {...snapshot,creatorCardStatus:"UNAVAILABLE",creatorCardCount:0};
+ const existing=new Map((snapshot.intelligence?.records??[]).map(r=>[r.id,r]));
+ let admitted=0,rejected=0;
+ for(const item of rows){
+  const p=item?.payload,r=p?.record,d=p?.dossier,at=Date.parse(p?.reviewedAt);
+  if(!r||!d||item.key!=="creator-video:"+r.id?.slice(11)||!/^CMI-[A-Za-z0-9_-]{1,90}$/.test(p.sourceReportMarker??"")||!Number.isFinite(at)||at>now+60000||at<Date.parse(r.retrievedAt)||r.transcriptStatus!=="PARTIAL"||r.summaryBasis!=="TRANSCRIPT"||Date.parse(d.reviewed_at)!==at){rejected++;continue;}
+  const checked=mergeCreatorFeed({intelligence:{records:[]}},{refreshed_at:p.reviewedAt,records:[r]},now).intelligence.records[0];
+  if(!checked){rejected++;continue;}
+  const enriched=mergeCreatorDossiers({intelligence:{records:[checked]}},[d],now).intelligence.records[0];
+  if(!enriched.dossier||enriched.dossier.rows.length!==d.rows.length){rejected++;continue;}
+  const old=existing.get(checked.id);
+  if(old&&(old.publisher!==checked.publisher||Date.parse(old.publishedAt)!==Date.parse(checked.publishedAt))){rejected++;continue;}
+  if(old&&old.transcriptStatus!=="UNAVAILABLE"&&Date.parse(old.reviewedAt??old.retrievedAt)>at)continue;
+  if(old&&old.transcriptStatus!=="UNAVAILABLE"&&Date.parse(old.reviewedAt??old.retrievedAt)===at&&old.dossier)continue;
+  existing.set(checked.id,{...enriched,sourceReportMarker:p.sourceReportMarker,reviewedAt:p.reviewedAt,scheduledReview:true});
+  admitted++;
+ }
+ return {...snapshot,creatorCardStatus:rejected?"PARTIAL":"CONNECTED",creatorCardCount:admitted,creatorCardRejected:rejected,intelligence:{...snapshot.intelligence,records:[...existing.values()].sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt))}};
+}
