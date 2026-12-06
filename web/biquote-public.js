@@ -50,9 +50,13 @@ async function boundedJson(url,transport,max=1200000){
 function boundedReader(load,ttl,empty){
  let prior=null,last=0,pending=null;
  return async(transport=fetch,clock=()=>Date.now())=>{
-  const now=clock();if(pending)return pending;if(last&&now-last<ttl)return prior??empty;last=now;
-  pending=(async()=>{try{const value=await load(transport,clock);prior={...value,status:"READABLE",checkedAt:new Date(clock()).toISOString()};return prior;}
-  catch{prior=prior?{...prior,status:"RETAINED",checkedAt:new Date(clock()).toISOString()}:{...empty,status:"UNAVAILABLE",checkedAt:new Date(clock()).toISOString()};return prior;}finally{pending=null;}})();return pending;
+  const now=clock();if(pending)return pending;
+  // A failed first read must not suppress explicit refresh for 30 minutes.
+  // Keep ordinary successful caching, coalescing and rate-limit protection.
+  const retry=prior&&prior.status!=="READABLE"?Math.min(ttl,60000):ttl;
+  if(last&&now-last<retry)return prior??empty;last=now;
+  pending=(async()=>{try{const value=await load(transport,clock);prior={...value,status:"READABLE",checkedAt:new Date(clock()).toISOString(),failure:null};return prior;}
+  catch(e){const failure=e?.name==="TimeoutError"||e?.name==="AbortError"?"TIMEOUT":e instanceof TypeError?"NETWORK_OR_CORS":"REJECTED_OR_INVALID";prior=prior?{...prior,status:prior.result||prior.events?.length||prior.quotes?.length?"RETAINED":"UNAVAILABLE",checkedAt:new Date(clock()).toISOString(),failure}:{...empty,status:"UNAVAILABLE",checkedAt:new Date(clock()).toISOString(),failure};return prior;}finally{pending=null;}})();return pending;
  };
 }
 export const readBiquoteCalendar=boundedReader(async(transport,clock)=>{
