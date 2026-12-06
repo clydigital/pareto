@@ -1,3 +1,4 @@
+import {repackPrivateMarketCache} from "./private-cache-repack.ts";
 import {collectHostedX} from "./hosted-x-wire.ts";
 import {marketActivation,bulkMarketActivation} from "../runtime/credentials.ts";
 import {importMarketSeed} from "./market-seed.ts";
@@ -65,9 +66,9 @@ try{
  else{
  if(!/^[0-9a-f-]{36}$/.test(l.lease??"")||!Number.isSafeInteger(l.revision)||!l.payload||typeof l.payload!=="object"||Array.isArray(l.payload))throw Error("Invalid lease");
  if(typeof l.officialDue!=="boolean"||typeof l.marketDue!=="boolean"||!l.officialDue&&!l.marketDue)throw Error("Invalid due lanes");
- let official=l.payload,receipt:{asOf:string;results:{id:string;status:string}[]}={asOf:new Date().toISOString(),results:[]};
+ let official=repackPrivateMarketCache(l.payload,new Date()).payload,receipt:{asOf:string;results:{id:string;status:string}[]}={asOf:new Date().toISOString(),results:[]};
  if(l.officialDue){
- await writeFile(join(dir,"official-cache.json"),JSON.stringify(l.payload),{mode:0o600});
+ await writeFile(join(dir,"official-cache.json"),JSON.stringify(official),{mode:0o600});
  try{receipt=await officialRefresh(dir,process.env,fetch);official=JSON.parse(await readFile(join(dir,"official-cache.json"),"utf8"));}
  catch{receipt={asOf:new Date().toISOString(),results:[{id:"official_lane",status:"FAILED"}]};}
  }
