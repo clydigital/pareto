@@ -8,7 +8,7 @@ test("fresh attempts are not repeated, initial due jobs are mixed",()=>{const a=
 
 test("new priority histories are allowlisted without expanding six-request reservation",()=>{const a=marketInput({entries:{"market-pilot":{value:{history:{TSLA:{},TTWO:{},NUKZ:{},PRIVATE:{}}}}}});assert.deepEqual(Object.keys(a.history),["TSLA","TTWO","NUKZ"]);const lastTried=Object.fromEntries(["SPY","QQQ","SMH","RSP","IWM","GLD"].map(s=>["history|"+s,now.toISOString()]));const p=planHostedMarket({entries:{"market-pilot":{value:{lastTried}}}},now);assert.equal(p.length,6);assert.deepEqual(p.filter(x=>x.lane==="history").map(x=>x.symbol),["HYG","LQD","XLK"]);});
 
-import {HISTORY,COMPACT_HISTORY_BARS} from "../jobs/hosted-market-pilot.ts";
+import {HISTORY,DEEP_HISTORY_BARS,COMPACT_HISTORY_BARS,historyDepth} from "../jobs/hosted-market-pilot.ts";
 import {HISTORY_SYMBOLS} from "../collectors/us-etf-history.ts";
 test("all registered histories and XL cache entries survive projection",()=>{
  assert.deepEqual(new Set(HISTORY),new Set(HISTORY_SYMBOLS));
@@ -23,7 +23,9 @@ test("compact missing-history requests preserve existing per-run provider limit"
  const sizes:string[]=[];
  const f=(async(url:URL|string)=>{const u=new URL(String(url));if(u.pathname.endsWith("/time_series"))sizes.push(u.searchParams.get("outputsize")??"");return new Response("",{status:429});}) as typeof fetch;
  const result=await collectHostedMarket(cache,{PARETO_MARKET_APPROVED:"yes",TWELVEDATA_API_KEY:"fixture"},f,()=>now);
- assert.equal(result.receipt.attempts,1);assert.deepEqual(sizes,[String(COMPACT_HISTORY_BARS)]);
+ assert.equal(result.receipt.attempts,1);assert.deepEqual(sizes,[String(DEEP_HISTORY_BARS)]);assert.equal(historyDepth("XLY"),COMPACT_HISTORY_BARS);
 });
 
 test("core missing relationship histories get two protected slots but cannot consume all requests",()=>{const p=planHostedMarket({entries:{"market-pilot":{value:{lastTried:{"history|SPY":now.toISOString(),"history|QQQ":now.toISOString(),"history|SMH":now.toISOString(),"history|RSP":now.toISOString(),"history|IWM":now.toISOString(),"history|GLD":now.toISOString()}}}}},now);assert.deepEqual(p.filter(x=>x.lane==="history").slice(0,2).map(x=>x.symbol),["HYG","LQD"]);assert.equal(p.length,6);});
+
+test("one 4H request reserved inside six-request cap; no weekend macro retry",()=>{const weekend=new Date("2026-12-06T08:00:00Z"),p=planHostedMarket(cache,weekend);assert.equal(p.length,6);assert.equal(p.filter(j=>j.lane==="four-hour").length,1);assert.equal(p.find(j=>j.lane==="four-hour")?.symbol,"SPY");const lastTried=Object.fromEntries(["SPY","QQQ","SMH"].map(s=>["four-hour|"+s,weekend.toISOString()]));assert.equal(planHostedMarket({entries:{"market-pilot":{value:{lastTried}}}},weekend).filter(j=>j.lane==="four-hour").length,0);});

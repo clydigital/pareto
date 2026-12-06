@@ -1,3 +1,4 @@
+import {fetchFourHour,readFourHour} from "../collectors/four-hour.ts";
 import {fetchTwelveHistory,parseTwelveHistory,packTwelveHistory} from "../collectors/twelve-data-history.ts";
 import {fetchCompassQuote,parseCompassQuote,type CompassId} from "../collectors/compass-quotes.ts";
 import {fetchTwelveQuote,parseTwelveQuote,type QuoteSymbol} from "../collectors/twelve-data-quote.ts";
@@ -12,16 +13,20 @@ export const HISTORY:readonly HistorySymbol[]=[...new Set<HistorySymbol>([...pri
 // One full-depth request per selected symbol, compressed losslessly before storage.
 // 1000 bars meet conservative daily EMA warm-up; weekly/monthly require more.
 export const COMPACT_HISTORY_BARS=1005;
+export const DEEP_HISTORY_BARS=2505;
+const deep=new Set(["SPY","QQQ","SMH","RSP","IWM","GLD"]);
+export const FOUR_H_CORE=["SPY","QQQ","SMH","XAU/USD","USD/JPY","EUR/USD"] as const;
+export const historyDepth=(symbol:string)=>deep.has(symbol)?DEEP_HISTORY_BARS:COMPACT_HISTORY_BARS;
 export const COMPASS=["XAUUSD","USDJPY","EURUSD","SEMIS"] as const;
 export const QUOTES=["TSLA","TTWO","XYL","SMR","NUKZ","GRAB"] as const;
-const KEYS=[...HISTORY.map(s=>"history|"+s),...COMPASS.map(s=>"compass|"+s),...QUOTES.map(s=>"quote|"+s)];
+const KEYS=[...HISTORY.map(s=>"history|"+s),...COMPASS.map(s=>"compass|"+s),...QUOTES.map(s=>"quote|"+s),...FOUR_H_CORE.map(s=>"four-hour|"+s)];
 const obj=(x:unknown):Record<string,any>=>x&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,any>:{};
 export function marketInput(cache:unknown){
  const raw=obj(obj(obj(cache).entries)["market-pilot"]).value,p=obj(raw);
  const select=(v:unknown,keys:readonly string[])=>Object.fromEntries(keys.filter(k=>Object.hasOwn(obj(v),k)).map(k=>[k,obj(v)[k]]));
- return {history:select(p.history,HISTORY),compass:select(p.compass,[...COMPASS,"SPX"]),quotes:select(p.quotes,[...QUOTES,"SMH"]),lastTried:select(p.lastTried,KEYS)};
+ return {history:select(p.history,HISTORY),compass:select(p.compass,[...COMPASS,"SPX"]),quotes:select(p.quotes,[...QUOTES,"SMH"]),fourHour:select(p.fourHour,FOUR_H_CORE),lastTried:select(p.lastTried,KEYS)};
 }
-type Lane="history"|"compass"|"quote";
+type Lane="history"|"compass"|"quote"|"four-hour";
 type Job={lane:Lane;symbol:string;key:string};
 export function planHostedMarket(cache:unknown,now:Date){
  const p=marketInput(cache),jobs:Job[]=[];
@@ -31,9 +36,18 @@ export function planHostedMarket(cache:unknown,now:Date){
  for(const s of HISTORY){let current=false;try{const h=parseTwelveHistory(s,p.history[s],now);current=h.status==="CURRENT"&&h.asOf===expectedHomeEtfSession(now)&&(h.bars.length>=1000||Number(obj(p.history[s]).depthRequested)>=COMPACT_HISTORY_BARS);}catch{}add("history",s,!current);}
  for(const s of COMPASS){const q=parseCompassQuote(s,p.compass[s],now);add("compass",s,!["RECENT","LAST_SESSION"].includes(q.status));}
  for(const s of QUOTES){const raw=obj(p.quotes[s]),q=parseTwelveQuote(s,raw.payload,new Date(String(raw.retrievedAt??"")),now);add("quote",s,!bulkCovered.has(s)&&(!q||!["RECENT","LAST_SESSION"].includes(q.status)));}
+ // Macro 4H freshness deliberately uses elapsed-window rules; skip the
+ // weekend to avoid spending a slot retrying a known closure. Equity 4H
+ // keeps the existing exchange-calendar completed-window validation.
+ const weekend=[0,6].includes(now.getUTCDay());
+ for(const s of FOUR_H_CORE){
+  if(s.includes("/")&&weekend)continue;
+  const r=readFourHour(s,p.fourHour[s],now),attempt=Date.parse(String(p.lastTried["four-hour|"+s]??""));
+  add("four-hour",s,(r.status!=="INDICATIVE"||r.sampleCount<1000)&&(!Number.isFinite(attempt)||+now-attempt>=6*3600000));
+ }
  const last=(j:Job)=>{const t=Date.parse(String(p.lastTried[j.key]??""));return Number.isFinite(t)?t:-Infinity;};
  const order=(a:Job,b:Job)=>{const x=last(a),y=last(b);return x===y?KEYS.indexOf(a.key)-KEYS.indexOf(b.key):x<y?-1:1;};
- const h=jobs.filter(j=>j.lane==="history").sort(order),q=jobs.filter(j=>j.lane!=="history").sort(order);
+ const h=jobs.filter(j=>j.lane==="history").sort(order),q=jobs.filter(j=>j.lane==="compass"||j.lane==="quote").sort(order),four=jobs.filter(j=>j.lane==="four-hour").sort(order);
  // Preserve a small core relationship set before expanding the universe.
  // A failed/lagging core symbol receives at most one priority retry per 12h;
  // the existing least-recent-attempted queue fills the other slots.
@@ -41,7 +55,9 @@ export function planHostedMarket(cache:unknown,now:Date){
  const protectedJobs=h.filter(j=>core.has(j.symbol)&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000)).sort((a,b)=>KEYS.indexOf(a.key)-KEYS.indexOf(b.key)).slice(0,2);
  const rest=h.filter(j=>!protectedJobs.includes(j));
  const reserve=bulkReady?4:3;
- const chosen=[...protectedJobs,...rest.splice(0,reserve-protectedJobs.length),...q.splice(0,bulkReady?2:3)];
+ const f=four.shift(),chosen=[...protectedJobs,...rest.splice(0,reserve-protectedJobs.length),...q.splice(0,(bulkReady?2:3)-(f?1:0)),...(f?[f]:[])];
+ // Exactly one maximum 4H request per approved run, even if other lanes
+ // have no due work. No expanded quota or repeated same-run retry.
  return [...chosen,...[...rest,...q].sort(order)].slice(0,6);
 }
 export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()){
@@ -69,7 +85,7 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  if(lane==="history"){
  const sym=s as HistorySymbol;
  let prior;try{prior=parseTwelveHistory(sym,p.history[s],clock());}catch{}
- const size=COMPACT_HISTORY_BARS;
+ const size=historyDepth(sym);
  const next=await fetchTwelveHistory(sym,key,bounded,size,clock),h=parseTwelveHistory(sym,next,clock());
  if(h.status!=="CURRENT")throw Error("History not current");
  // Preserve an equally dated longer record; new listings may have shorter histories.
@@ -78,6 +94,17 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  // Do not lose other successful acquisitions if this symbol exceeds capacity.
  const candidate={...c,entries:{...c.entries,"market-pilot":cacheEntry(p,clock(),c.entries["market-pilot"])} };
  if(Buffer.byteLength(JSON.stringify(candidate))>1770000){if(priorRaw===undefined)delete p.history[s];else p.history[s]=priorRaw;results.push({id:s,status:"CACHE_LIMIT_RETAINED"});continue;}
+ }else if(lane==="four-hour"){
+ const next=await fetchFourHour(s,key,bounded,clock),r=readFourHour(s,next,clock());
+ const old=readFourHour(s,p.fourHour[s],clock());
+ if(old.asOf&&r.asOf&&old.asOf>r.asOf){results.push({id:s,status:"RETAINED_NEWER"});continue;}
+ // Compact only the exact fields consumed by existing close-based 4H
+ // kernel, retaining acquisition clock and original instrument metadata.
+ const raw=next.payload as any,packed={...next,payload:{status:raw.status,meta:raw.meta,values:raw.values.map((v:any)=>({datetime:v.datetime,close:v.close}))}};
+ if(readFourHour(s,packed,clock()).status!=="INDICATIVE")throw Error("Invalid compact 4H");
+ const previous=p.fourHour[s];p.fourHour[s]=packed;
+ const candidate={...c,entries:{...c.entries,"market-pilot":cacheEntry(p,clock(),c.entries["market-pilot"])}};
+ if(Buffer.byteLength(JSON.stringify(candidate))>1770000){if(previous===undefined)delete p.fourHour[s];else p.fourHour[s]=previous;results.push({id:s,status:"CACHE_LIMIT_RETAINED"});continue;}
  }else if(lane==="compass"){
  const id=s as CompassId,next=await fetchCompassQuote(id,key,bounded,clock),q=parseCompassQuote(id,next,clock()),old=parseCompassQuote(id,p.compass[id],clock());
  if(q.price===null||old.observedAt&&q.observedAt!<old.observedAt)throw Error("Quote not newer");

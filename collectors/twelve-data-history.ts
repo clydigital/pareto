@@ -59,7 +59,8 @@ export async function fetchTwelveHistory(symbol:HistorySymbol,key:string,transpo
  * No compression of prices, no new observations, no expansion of public access. */
 export function packTwelveHistory(symbol:HistorySymbol,raw:unknown,now:Date){
  const h=parseTwelveHistory(symbol,raw,now),r=obj(raw),m=obj(obj(r.payload).meta);
- const packedValues=h.bars.slice(-1000).map(b=>[new Date(b.time*1000).toISOString().slice(0,10),b.open!,b.high!,b.low!,b.close,...(b.volume===undefined?[]:[b.volume])]);
+ // Preserve deeper authorized core histories; never discard the warmup we acquired.
+ const packedValues=h.bars.slice(-2500).map(b=>[new Date(b.time*1000).toISOString().slice(0,10),b.open!,b.high!,b.low!,b.close,...(b.volume===undefined?[]:[b.volume])]);
  const plain=JSON.stringify(packedValues),compressedValues=gzipSync(plain,{level:9}).toString("base64");
  const encoding=compressedValues.length+64<plain.length?{format:"PACKED_OHLC_GZIP_V2",compressedValues}:{format:"PACKED_OHLC_V1",packedValues};
  const depthRequested=Number.isInteger(r.depthRequested)&&Number(r.depthRequested)>=30&&Number(r.depthRequested)<=5000?Number(r.depthRequested):undefined;
