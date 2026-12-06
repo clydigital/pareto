@@ -1,8 +1,9 @@
 """Public RSS metadata only. No captions, cookies, keys, private inputs or trades."""
-import json, re, sys, unittest
+import json, os, re, sys, unittest
 from datetime import datetime, timezone, timedelta
 from html.parser import HTMLParser
-from urllib.request import Request, urlopen
+from urllib.request import Request, urlopen, build_opener, HTTPRedirectHandler
+from urllib.parse import urlencode
 from xml.etree import ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 
@@ -60,14 +61,61 @@ def parse_feed(raw, channel, name, now):
         if v in seen and seen[v]!=row: raise ValueError("Conflicting duplicate")
         seen[v]=row
     return sorted(seen.values(),key=lambda x:x["publishedAt"],reverse=True)
+SAFE_REASONS={"Unexpected source","Response bound","Channel ID unavailable or ambiguous","Undated timezone","Unexpected XML declaration","Wrong feed","Invalid entry identity or clock","Conflicting duplicate","API channel identity invalid","API uploads playlist invalid","API entry identity invalid","API response invalid"}
+def reason(e):
+    return str(e) if str(e) in SAFE_REASONS else type(e).__name__
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self,req,fp,code,msg,headers,newurl):
+        return None
+def api(endpoint,params,key):
+    if endpoint not in ("channels","playlistItems"): raise ValueError("API response invalid")
+    url="https://www.googleapis.com/youtube/v3/"+endpoint+"?"+urlencode({**params,"key":key})
+    # Never emit URL, exception body, or credentials; never forward key to redirect.
+    with build_opener(NoRedirect()).open(Request(url,headers={"Accept":"application/json"}),timeout=12) as r:
+        data=r.read(500001)
+        if len(data)>500000: raise ValueError("Response bound")
+        out=json.loads(data)
+        if not isinstance(out,dict) or not isinstance(out.get("items"),list): raise ValueError("API response invalid")
+        return out["items"]
+def api_rows(item,now,key,request=api):
+    name,handle,pinned=item
+    args={"part":"contentDetails","maxResults":1,**({"id":pinned} if pinned else {"forHandle":"@"+handle})}
+    channels=request("channels",args,key)
+    if len(channels)!=1: raise ValueError("API channel identity invalid")
+    c=channels[0];cid=c.get("id","")
+    if not ID.fullmatch(cid) or pinned and pinned!=cid: raise ValueError("API channel identity invalid")
+    playlist=c.get("contentDetails",{}).get("relatedPlaylists",{}).get("uploads","")
+    if not re.fullmatch(r"UU[A-Za-z0-9_-]{22}",playlist): raise ValueError("API uploads playlist invalid")
+    result=request("playlistItems",{"part":"snippet,contentDetails","playlistId":playlist,"maxResults":25},key)
+    seen={}
+    for e in result:
+        d=e.get("contentDetails",{});s=e.get("snippet",{})
+        v=d.get("videoId","");p=d.get("videoPublishedAt");title=" ".join(s.get("title","").split())[:200]
+        # Private, deleted, upcoming or missing-published entries are not reviewed.
+        if not p or not title or title in ("Private video","Deleted video"):continue
+        if not VID.fullmatch(v) or s.get("resourceId",{}).get("videoId")!=v or s.get("videoOwnerChannelId")!=cid:raise ValueError("API entry identity invalid")
+        t=parse_stamp(p)
+        if t>now or t<now-timedelta(days=7):continue
+        row={"videoId":v,"channelId":cid,"publisher":name,"title":title,"publishedAt":t.isoformat(),"url":"https://www.youtube.com/watch?v="+v,"state":"METADATA_ONLY"}
+        if v in seen and seen[v]!=row: raise ValueError("Conflicting duplicate")
+        seen[v]=row
+    return cid,sorted(seen.values(),key=lambda x:x["publishedAt"],reverse=True)
 def collect_one(item, now):
     name,handle,pinned=item
     try:
         channel=pinned or resolve_channel(handle)
         rows=parse_feed(get("https://www.youtube.com/feeds/videos.xml?channel_id="+channel,500_000),channel,name,now)
-        return {"publisher":name,"channelId":channel,"state":"READABLE","videos":rows}
+        return {"publisher":name,"channelId":channel,"state":"READABLE","source":"RSS","videos":rows}
     except Exception as e:
-        return {"publisher":name,"channelId":pinned,"state":"UNAVAILABLE","reason":type(e).__name__,"videos":[]}
+        rss=reason(e)
+    key=os.environ.get("YOUTUBE_DATA_API_KEY","").strip()
+    if key:
+        try:
+            channel,rows=api_rows(item,now,key)
+            return {"publisher":name,"channelId":channel,"state":"READABLE","source":"YOUTUBE_DATA_API","rssReason":rss,"videos":rows}
+        except Exception as e:
+            return {"publisher":name,"channelId":pinned,"state":"UNAVAILABLE","reason":reason(e),"rssReason":rss,"videos":[]}
+    return {"publisher":name,"channelId":pinned,"state":"UNAVAILABLE","reason":rss,"videos":[]}
 def main():
     now=datetime.now(timezone.utc)
     with ThreadPoolExecutor(max_workers=3) as pool:
@@ -90,6 +138,15 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):parse_feed(b'<!DOCTYPE feed>'+xml,cid,"Wall Street Truth Bombs",now)
     def test_channel_meta(self):
         p=ChannelMeta();p.feed('<meta itemprop="channelId" content="'+ROSTER[1][2]+'">');self.assertEqual(p.ids,{ROSTER[1][2]})
+    def test_api_rows(self):
+        item=ROSTER[1];cid=item[2];now=datetime(2026,12,7,tzinfo=timezone.utc);v="abcdefghijk"
+        def request(endpoint,args,key):
+            if endpoint=="channels": return [{"id":cid,"contentDetails":{"relatedPlaylists":{"uploads":"UU"+cid[2:]}}}]
+            return [{"contentDetails":{"videoId":v,"videoPublishedAt":"2026-12-06T10:00:00Z"},"snippet":{"title":"Test","videoOwnerChannelId":cid,"resourceId":{"videoId":v}}}]
+        actual,rows=api_rows(item,now,"fixture-only",request)
+        self.assertEqual(actual,cid);self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]["state"],"METADATA_ONLY")
+        with self.assertRaises(ValueError):api_rows(item,now,"fixture-only",lambda *x:[{"id":ROSTER[2][2]}])
 if __name__=="__main__":
     if "--test" in sys.argv: unittest.main(argv=[sys.argv[0]])
     else: main()
