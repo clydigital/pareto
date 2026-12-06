@@ -22,10 +22,21 @@ const display=(path)=>read("/rest/v1/pareto_research_display?"+path);
 // Only cache previously readable, bounded research responses in this tab.
 // Never persist account data or replace successful empty responses with old records.
 const cachedRead=createReadCache();
+// Metadata only; never turn private coverage into displayable observations.
+export function readCollectionSummary(raw,now=Date.now()){
+ if(!raw||raw.version!==1)return null;
+ const stamp=v=>typeof v==="string"&&Number.isFinite(Date.parse(v))&&Date.parse(v)<=now?v:null;
+ const count=(v,max=1000)=>Number.isSafeInteger(v)&&v>=0&&v<=max?v:null;
+ const status=(v,allowed)=>allowed.includes(v)?v:"UNVERIFIED";
+ const asOf=stamp(raw.asOf),revision=count(raw.revision,1000000000),session=typeof raw.session==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(raw.session)&&Number.isFinite(Date.parse(raw.session))&&Date.parse(raw.session)<=Date.parse(asOf)?raw.session:null;
+ const prices=count(raw.prices),priceTotal=count(raw.priceTotal),histories=count(raw.histories),historyTotal=count(raw.historyTotal),matchedRelationships=count(raw.matchedRelationships),relationshipTotal=count(raw.relationshipTotal);
+ if(!asOf||revision===null||!session||[prices,priceTotal,histories,historyTotal,matchedRelationships,relationshipTotal].some(x=>x===null)||prices>priceTotal||histories>historyTotal||matchedRelationships>relationshipTotal)return null;
+ return {version:1,asOf,revision,session,prices,priceTotal,histories,historyTotal,matchedRelationships,relationshipTotal,dailyEma:count(raw.dailyEma,historyTotal),dailyMomentum:count(raw.dailyMomentum,historyTotal),weeklyMomentum:count(raw.weeklyMomentum,historyTotal),fourHour:count(raw.fourHour,priceTotal),marketAsOf:stamp(raw.marketAsOf),marketState:status(raw.marketState,["ACQUIRED","NO_NEW_DATA","SIZE_LIMIT_RETAINED","NOT_DUE","FAILED","NOT_APPROVED","NOT_RUN","NO_CREDENTIAL"]),officialAsOf:stamp(raw.officialAsOf),preparedAt:stamp(raw.preparedAt),preparationState:status(raw.preparationState,["PREPARED_LOCAL_ONLY","SIZE_LIMIT","UNAVAILABLE"])};
+}
 export function assembleResearch(base,context,reportRows,creators,dossiers,now=new Date(),delivery={},reviewSources=[],creatorCards=[],equitySources=[]){
  const items=new Map((Array.isArray(context)?context:[]).map(r=>[r.key,r.payload]));
  const c=items.get("context")??{};
- const s={...base,publicResearch:true};
+ const s={...base,publicResearch:true,collectionSummary:readCollectionSummary(c.collectionSummary,+now)};
  for(const key of ["generatedAt","expectedSession","macro","calendar","fundamentals","intelligence","official","earningsArchive"])if(c[key]!=null)s[key]=c[key];
  const edition=hostedEdition(items.has("edition")?[items.get("edition")]:[],now);
  const thesis=items.get("thesis")??null;
