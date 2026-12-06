@@ -38,6 +38,15 @@ export function parseMalaysiaCsv(kind:keyof typeof configs,csv:string,now:Date):
  return parseMalaysiaMacro(kind,rows,now).map(x=>({...x,source:x.source+" · official catalogue CSV (CC BY 4.0)"}));
 }
 export async function fetchMalaysiaMacro(kind:keyof typeof configs,transport:typeof fetch,now:Date){
+ // BNM's own catalogue now publishes this exact 17:00 dataset directly.
+ // Preserve session and middle-rate identity; never substitute noon rates.
+ if(kind==="fx"){
+  const url="https://data.bnm.gov.my/dataset/exchangerates_daily_1700.csv";
+  try{
+   const rows=parseMalaysiaCsv(kind,await boundedText(new URL(url),transport,{accept:"text/csv,application/octet-stream"},8000000),now);
+   return rows.map(r=>({...r,source:"Source: Bank Negara Malaysia · 17:00 middle rate. Data and information are subject to Terms of Use for BNM Datasets (https://data.bnm.gov.my/terms-of-use)",url:"https://data.bnm.gov.my/data-catalogue/exchangerates_daily_1700"}));
+  }catch(e){if(e instanceof OfficialSourceError&&[401,403,429].includes(e.httpStatus??0))throw e;}
+ }
  const c=configs[kind],u=new URL(root);for(const [k,v] of Object.entries({id:c.dataset,...(c.filter?{filter:c.filter}:{}),sort:"-date",limit:"10"}))u.searchParams.set(k,v);
  // The catalogue offers direct downloads independently of its query API.
  // Prefer the documented static file: retain only ten rows and bound download size.
