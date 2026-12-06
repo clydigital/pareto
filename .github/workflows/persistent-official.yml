@@ -20,7 +20,8 @@ on:
     - cron: '47 1,8,15 * * *'
   push:
     branches: [main]
-    paths: ['.github/workflows/persistent-official.yml', 'jobs/market-seed.ts']
+    # Push checks apply an explicitly staged maintenance seed only; no collection.
+    paths: ['.github/workflows/persistent-official.yml', 'jobs/market-seed.ts', 'jobs/private-cache-repack.ts', 'jobs/persistent-official-oidc.ts', 'jobs/hosted-market-pilot.ts', 'collectors/four-hour.ts', 'collectors/twelve-data-history.ts']
 permissions:
   contents: read
   id-token: write
