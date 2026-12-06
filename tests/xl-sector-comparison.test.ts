@@ -1,0 +1,38 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {runInNewContext} from "node:vm";
+const app=readFileSync(new URL("../web/app.js",import.meta.url),"utf8");
+const start=app.indexOf("let xlWindow="),end=app.indexOf("\nfunction screenerPage(){",start);
+assert.ok(start>=0&&end>start);
+const esc=(v:unknown)=>String(v??"").replace(/[&<>"']/g,"");
+const fmt=(v:unknown)=>typeof v==="number"?v.toFixed(2):"—";
+const session="2026-12-04",source="Massive unadjusted completed closes";
+const row=(symbol:string,ret:number,s=session,src=source)=>({symbol,session:s,source:src,status:"COMPLETED_CLOSE",close:100,returns:{1:ret/5,3:ret/2,5:ret}});
+const fixture={expectedSession:session,rows:[],bulkMarket:{session,source,rows:[row("SPY",2),row("RSP",1),row("QQQ",3),row("XLK",5),row("XLP",-2),row("XLU",0),row("XLY",9,"2026-12-03"),row("XLV",7,session,"Other"),row("XLF",3),row("XLF",4)]}};
+const evaluate=(data:unknown,expr:string)=>runInNewContext(app.slice(start,end)+"\n"+expr,{snapshot:data,esc,fmt,tone:(v:number)=>v>0?"up":v<0?"down":"muted",btn:(label:string)=>label,table:(_heads:unknown,rows:unknown)=>JSON.stringify(rows),card:(_t:unknown,b:unknown)=>b});
+test("XL absolute and benchmark comparisons use one source, session and distinct instruments",()=>{
+ const m=evaluate(fixture,'xlComparisonModel(snapshot,5,"SPY")');
+ assert.equal(m.rows[0].s,"XLK");assert.equal(m.rows[0].values[5],3);
+ assert.equal(m.rows.find((r:any)=>r.s==="XLP").values[5],-4);
+ assert.equal(m.rows.find((r:any)=>r.s==="XLU").values[5],-2);
+ for(const s of ["XLY","XLV","XLF","XLE"])assert.equal(m.rows.find((r:any)=>r.s===s).values[5],null);
+ assert.equal(m.values.length,3);assert.equal(m.cells,9);
+ assert.equal(evaluate(fixture,'xlComparisonModel(snapshot,5,"QQQ").rows[0].values[5]'),2);
+ assert.equal(evaluate(fixture,'xlComparisonModel(snapshot,5,"Absolute").rows.find(r=>r.s==="XLU").values[5]'),0);
+});
+test("missing benchmark does not turn into zero; ranked bars and heatmap show missing separately",()=>{
+ const noQQQ={...fixture,bulkMarket:{...fixture.bulkMarket,rows:fixture.bulkMarket.rows.filter(r=>r.symbol!=="QQQ")}};
+ assert.equal(evaluate(noQQQ,'xlComparisonModel(snapshot,5,"QQQ").values.length'),0);
+ const html=evaluate(fixture,'sectorComparison()');
+ assert.match(html,/xl-positive/);assert.match(html,/xl-negative/);assert.match(html,/xl-flat/);assert.match(html,/xl-missing/);assert.match(html,/No data/);assert.match(html,/Return matrix/);
+ const empty=evaluate({expectedSession:session,rows:[]},'sectorComparison()');
+ assert.match(empty,/No matched sector observations/);assert.doesNotMatch(empty,/class="xl-positive"/);
+});
+test("private fallback refuses mismatched source URLs and never uses quote change",()=>{
+ const daily=(symbol:string,sourceUrl:string|null,ret:number)=>({symbol,sourceUrl,session,status:"INDICATIVE",price:100,returns:{5:ret},quote:{changePct:999}});
+ const data={expectedSession:session,rows:[daily("SPY","https://example.com/price",1),daily("XLK","https://example.com/price",2),daily("XLP","https://example.com/other",4)]};
+ assert.equal(evaluate(data,'xlComparisonModel(snapshot,5,"SPY").rows[0].values[5]'),1);
+ assert.equal(evaluate(data,'xlComparisonModel(snapshot,1,"Absolute").values.length'),0);
+ assert.equal(evaluate(data,'xlComparisonModel(snapshot,5,"Absolute").values.length'),1);
+});
