@@ -16,3 +16,14 @@ test("official download supports binary-labelled CSV and rejects access denial",
  await assert.rejects(fetchMalaysiaMacro("labour",denied,now),e=>officialFailure(e)==="HTTP_403");
  await assert.rejects(boundedText(new URL("https://example.com/?api_key=secret"),denied),e=>officialFailure(e)==="HTTP_403"&&!String(e).includes("secret"));
 });
+
+test("BNM direct CSV uses exact 1700 middle rate and preserves attribution",async()=>{
+ const visited:string[]=[];
+ const transport=(async(u:URL)=>{visited.push(u.href);return new Response("date,rate_type,usd,sgd\n2026-12-04,middle,4.1905,3.2232\n2026-12-04,buying,4,3");}) as typeof fetch;
+ const rows=await fetchMalaysiaMacro("fx",transport,now);
+ assert.deepEqual(visited,["https://data.bnm.gov.my/dataset/exchangerates_daily_1700.csv"]);
+ assert.equal(rows.length,2);assert.equal(rows.find(r=>r.id==="MY_USDMYR_BNM")?.value,4.1905);
+ assert.ok(rows.every(r=>r.source.includes("Source: Bank Negara Malaysia")&&r.source.includes("https://data.bnm.gov.my/terms-of-use")));
+ const denied=(async()=>new Response("",{status:403})) as typeof fetch;
+ await assert.rejects(fetchMalaysiaMacro("fx",denied,now),e=>officialFailure(e)==="HTTP_403");
+});
