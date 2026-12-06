@@ -1,7 +1,9 @@
-import {boundedText,type Observation} from "./official-sources.ts";
+import {boundedText,OfficialSourceError,type Observation} from "./official-sources.ts";
 const validDate=(x:unknown):x is string=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x+"T00:00:00Z").toISOString().slice(0,10)===x;
 const numeric=(x:unknown):x is number=>typeof x==="number"&&Number.isFinite(x);
 const root="https://api.data.gov.my/data-catalogue";
+// Official catalogue links (CC BY 4.0), not mirrors or third-party feeds.
+export const MALAYSIA_CSV={fx:"https://storage.data.gov.my/finsector/exr/daily_1700.csv",cpi:"https://storage.dosm.gov.my/cpi/cpi_2d_inflation.csv",labour:"https://storage.dosm.gov.my/labour/lfs_month.csv"} as const;
 const configs={
  fx:{dataset:"exchangerates_daily_1700",filter:"middle@rate_type",match:"rate_type",expected:"middle",specs:[["usd","MY_USDMYR_BNM","myr_per_usd"],["sgd","MY_SGDMYR_BNM","myr_per_sgd"]],source:"BNM 17:00 middle rate via data.gov.my"},
  cpi:{dataset:"cpi_headline_inflation",filter:"overall@division",match:"division",expected:"overall",specs:[["inflation_mom","MY_CPI_MOM","percent"],["inflation_yoy","MY_CPI_YOY","percent"]],source:"DOSM headline inflation via data.gov.my"},
@@ -17,7 +19,29 @@ export function parseMalaysiaMacro(kind:keyof typeof configs,raw:unknown,now:Dat
  }
  if(!rows.length)throw Error("No official Malaysia observations");return rows;
 }
+// Catalogue CSVs contain flat, numeric fields. Reject unexpected quoting or column count instead of guessing alignment.
+export function parseMalaysiaCsv(kind:keyof typeof configs,csv:string,now:Date):Observation[]{
+ const c=configs[kind],lines=csv.replace(/^\uFEFF/,"").trim().split(/\r?\n/);
+ if(lines.length<2||lines.length>100000)throw Error("Invalid official CSV size");
+ const cells=(line:string)=>line.split(",").map(x=>x.trim().replace(/^"([^"]*)"$/,"$1"));
+ const header=cells(lines[0]),required=["date",...(c.match?[c.match]:[]),...c.specs.map(x=>x[0])];
+ if(new Set(header).size!==header.length||required.some(k=>!header.includes(k)))throw Error("Official Malaysia CSV schema mismatch");
+ const indices=Object.fromEntries(required.map(k=>[k,header.indexOf(k)])),matched:Record<string,unknown>[]=[];
+ for(const line of lines.slice(1)){if(!line.trim())continue;const v=cells(line);if(v.length!==header.length)throw Error("Official CSV column mismatch");
+ if(c.match&&v[indices[c.match]]!==c.expected)continue;
+ const date=v[indices.date];if(!validDate(date)||Date.parse(date)>+now)throw Error("Official CSV date mismatch");
+ const row:Record<string,unknown>={date};if(c.match)row[c.match]=c.expected;
+ for(const [field] of c.specs){const n=v[indices[field]];row[field]=/^-?\d+(?:\.\d+)?$/.test(n)?Number(n):null;}
+ matched.push(row);}
+ const seen=new Set();for(const row of matched){if(seen.has(row.date))throw Error("Duplicate official CSV date");seen.add(row.date);}
+ const rows=matched.sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,10);
+ return parseMalaysiaMacro(kind,rows,now).map(x=>({...x,source:x.source+" · official catalogue CSV (CC BY 4.0)"}));
+}
 export async function fetchMalaysiaMacro(kind:keyof typeof configs,transport:typeof fetch,now:Date){
  const c=configs[kind],u=new URL(root);for(const [k,v] of Object.entries({id:c.dataset,...(c.filter?{filter:c.filter}:{}),sort:"-date",limit:"10"}))u.searchParams.set(k,v);
+ // The catalogue offers direct downloads independently of its query API.
+ // Prefer the documented static file: retain only ten rows and bound download size.
+ try{return parseMalaysiaCsv(kind,await boundedText(new URL(MALAYSIA_CSV[kind]),transport,{accept:"text/csv,application/octet-stream"},kind==="fx"?8000000:2000000),now);}
+ catch(e){if(e instanceof OfficialSourceError&&[401,403,429].includes(e.httpStatus??0))throw e;}
  return parseMalaysiaMacro(kind,JSON.parse(await boundedText(u,transport,{accept:"application/json"},100000)),now);
 }

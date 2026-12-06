@@ -16,8 +16,16 @@ export const FRED_SERIES=[
 ] as const;
 type FredSpec=typeof FRED_SERIES[number];
 export type Observation={id:string;value:number;date:string;publishedAt:string;source:string;url:string;unit:string;timeBasis:"OBSERVED_BY_NOT_RELEASE_TIME"};
+// Safe diagnostic codes only: never include URLs (which may contain credentials), response bodies or exception text.
+export class OfficialSourceError extends Error{
+ readonly code:string;readonly httpStatus?:number;
+ constructor(code:string,httpStatus?:number){super("Official source unavailable");this.code=code;this.httpStatus=httpStatus;}
+}
+export function officialFailure(error:unknown):string{
+ return error instanceof OfficialSourceError?error.code:"INVALID_OR_EMPTY_PAYLOAD";
+}
 export async function boundedText(url:URL,transport:typeof fetch,headers:Record<string,string>={},max=2_000_000){
- try{const r=await transport(url,{headers,redirect:"error",signal:AbortSignal.timeout(12000)});if(!r.ok){await r.body?.cancel().catch(()=>{});throw Error("Source unavailable");}const reader=r.body?.getReader();if(!reader)throw Error("Missing body");let bytes=0,body="";const decoder=new TextDecoder();try{while(true){const c=await reader.read();if(c.done)break;bytes+=c.value.byteLength;if(bytes>max)throw Error("Body too large");body+=decoder.decode(c.value,{stream:true});}return body+decoder.decode();}finally{await reader.cancel().catch(()=>{});}}catch{throw Error("Official source unavailable");}
+ try{const r=await transport(url,{headers,redirect:"error",signal:AbortSignal.timeout(12000)});if(!r.ok){await r.body?.cancel().catch(()=>{});throw new OfficialSourceError("HTTP_"+r.status,r.status);}const reader=r.body?.getReader();if(!reader)throw new OfficialSourceError("MISSING_BODY");let bytes=0,body="";const decoder=new TextDecoder();try{while(true){const c=await reader.read();if(c.done)break;bytes+=c.value.byteLength;if(bytes>max)throw new OfficialSourceError("RESPONSE_TOO_LARGE");body+=decoder.decode(c.value,{stream:true});}return body+decoder.decode();}finally{await reader.cancel().catch(()=>{});}}catch(e){if(e instanceof OfficialSourceError)throw e;const name=e instanceof Error?e.name:"";throw new OfficialSourceError(name==="TimeoutError"||name==="AbortError"?"TIMEOUT":"NETWORK_OR_REDIRECT");}
 }
 export function parseFred(spec:FredSpec,payload:unknown,now:Date):Observation[]{
  const [key,id,unit,units,scale]=spec,p=obj(payload),series=key.replace(/_MOM$/,"");
