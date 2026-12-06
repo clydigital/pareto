@@ -1,3 +1,4 @@
+import {LJF_RULES} from "./attention.ts";
 /** Portable, non-secret adaptation of the Dossier-first and research-first
  * standards. One lead lane; shared evidence; no extra scheduled services. */
 export const POLICY_VERSION="pareto-research-1";
@@ -25,6 +26,7 @@ export const RULES=[
  "For material central banks, target T-24 with preflight T-36 to T-24, official votes/wording, separately dated survey and market pricing, conditional surprises and frozen post-event comparison.",
  "Soft source failure qualifies affected claim rather than blocking useful research. Never fabricate data, canonical IDs or prior editions.",
  "Human review and source verification precede promotion. Private investment research is not Alchemy public publication; no auto-orders.",
- "Use one lead workflow, minimal relevant sources and reusable receipts. Prioritize research quality rather than number of calls."
+ "Use one lead workflow, minimal relevant sources and reusable receipts. Prioritize research quality rather than number of calls.",
+ ...LJF_RULES
 ] as const;
 export function planLane(lane:unknown){if(typeof lane!=="string"||!Object.hasOwn(LANES,lane))throw Error("Unknown research lane");return {lane:lane as Lane,...LANES[lane as Lane],policy:POLICY_VERSION,rules:RULES};}
