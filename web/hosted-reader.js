@@ -1,3 +1,4 @@
+import {attentionDesk} from "./attention-findings.js";
 import {readBiquoteCalendar,readBiquoteQuotes,readBiquoteTechnical} from "./biquote-public.js";
 import {attachCalendarValues} from "./calendar-values.js";
 import {readProviderCalendar} from "./provider-calendar.js";
@@ -64,7 +65,8 @@ export function assembleResearch(base,context,reportRows,creators,dossiers,now=n
  const powerStackReview=readPowerStackReview(ps?[ps]:[],+now);
  const reviews=reviewQueue([...reports,...reviewArchive,...equityArchive],s,+now);
  const powerStackCoverage=powerResearchCoverage(powerStackReview,reviews,+now);
- return {...enriched,...(edition??{}),calendar:attachCalendarValues(mergeCalendarBootstrap(enriched.calendar,+now),enriched.macro,[],[],+now,Number.isFinite(Date.parse(enriched.generatedAt))?Date.parse(enriched.generatedAt):+now),thesisMemory:thesis,powerStackReview,powerStackCoverage,delivery,researchVault:{status:status==="UNAVAILABLE"&&(reviewArchive.length||equityArchive.length)?"PARTIAL":status,reports,reviewArchive,equityArchive,rejected,failedLanes,reviews},hostedNotice:"Research desk · no sign-in required. Source dates and evidence status retained. Restricted provider feeds and account data are not included."};
+ const attention=attentionDesk([...reports,...reviewArchive,...equityArchive],+now,s.expectedSession);
+ return {...enriched,...(edition??{}),calendar:attachCalendarValues(mergeCalendarBootstrap(enriched.calendar,+now),enriched.macro,[],[],+now,Number.isFinite(Date.parse(enriched.generatedAt))?Date.parse(enriched.generatedAt):+now),thesisMemory:thesis,powerStackReview,powerStackCoverage,attentionDesk:attention,delivery,researchVault:{status:status==="UNAVAILABLE"&&(reviewArchive.length||equityArchive.length)?"PARTIAL":status,reports,reviewArchive,equityArchive,rejected,failedLanes,reviews},hostedNotice:"Research desk · no sign-in required. Source dates and evidence status retained. Restricted provider feeds and account data are not included."};
 }
 window.paretoReadSnapshot=async()=>{
  const array=Array.isArray, lanes=["MACRO","INVESTIGATION","EVENTS","AI16","CREATOR"];

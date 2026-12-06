@@ -1,3 +1,4 @@
+import {splitAttention} from "./attention-findings.js";
 // The public build contains this reader, never private report data.
 const lanes=new Set(["MACRO","AI16","CREATOR","INVESTIGATION","EVENTS"]);
 const statuses=new Set(["PARTIAL","RECOVERED","LIMITED","COMPLETE","UNAVAILABLE"]);
@@ -14,6 +15,7 @@ export function readReportIndex(input,now=Date.now(),display=false){
      throw Error("Invalid report pointer");
   seen.add(r.marker);
   const report={lane:r.lane,status:r.status,marker:r.marker,report_day:r.report_day,title:r.title,summary:r.summary,limitations:r.limitations,report_url:display?null:r.report_url,...(display&&bounded(r.body,100000)?{body:r.body}:{})};
+  if(display&&report.body){const a=splitAttention(report.body,now);report.body=a.body;report.attention_findings=a.findings;report.attention_validation=a.validation;}
   if(r.review_candidates===undefined)return report;
   const raw=r.review_candidates;
   const parsed=Array.isArray(raw)&&raw.length<=8?raw.map(x=>parseReview(x,now)).filter(Boolean):[];
