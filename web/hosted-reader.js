@@ -1,3 +1,4 @@
+import {readOptionalOwnerMarket,initOwnerMarket} from "./owner-market.js";
 import {compareThesisLedger,compareReviewReports} from "./thesis-change.js";
 import {attentionDesk,readAttentionArchive} from "./attention-findings.js";
 import {readBiquoteCalendar,readBiquoteQuotes,readBiquoteTechnical,brokerResearch,readBiquoteExtra} from "./biquote-public.js";
@@ -99,7 +100,7 @@ window.paretoReadSnapshot=async()=>{
  const base=results.base.data;if(!base)throw Error("Base schema unavailable");
  const delivery=Object.fromEntries(Object.entries(results).map(([key,{state,checkedAt,lastSuccess}])=>[key,{state,checkedAt,lastSuccess}]));
  const broker=await biquoteTechnicalPromise;
- return {...assembleResearch(base,results.context.data,lanes.map(lane=>({lane,rows:results["report:"+lane].data,state:results["report:"+lane].state})),results.creators.data,results.dossiers.data,new Date(),delivery,results["compass-reviews"].data,results["creator-cards"].data,results["equity-reviews"].data),providerCalendar:await providerPromise,biquoteCalendar:await biquotePromise,biquoteQuotes:await biquoteQuotesPromise,biquoteTechnical:broker,brokerResearch:brokerResearch(broker,Date.now())};
+ return readOptionalOwnerMarket({...assembleResearch(base,results.context.data,lanes.map(lane=>({lane,rows:results["report:"+lane].data,state:results["report:"+lane].state})),results.creators.data,results.dossiers.data,new Date(),delivery,results["compass-reviews"].data,results["creator-cards"].data,results["equity-reviews"].data),providerCalendar:await providerPromise,biquoteCalendar:await biquotePromise,biquoteQuotes:await biquoteQuotesPromise,biquoteTechnical:broker,brokerResearch:brokerResearch(broker,Date.now())});
 };
 
 // Exact archived report lookup for a per-video card whose source has rotated out
@@ -114,3 +115,5 @@ window.paretoReadReport=async marker=>{
 
 // Explicit, bounded per-symbol on-demand call, not in the page-load jobs.
 window.paretoReadBrokerExtra=(symbol,interval)=>readBiquoteExtra(symbol,interval);
+
+if(typeof document!=="undefined"&&typeof location!=="undefined")initOwnerMarket();

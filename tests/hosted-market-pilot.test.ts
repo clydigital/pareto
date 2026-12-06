@@ -29,3 +29,9 @@ test("compact missing-history requests preserve existing per-run provider limit"
 test("core missing relationship histories get two protected slots but cannot consume all requests",()=>{const p=planHostedMarket({entries:{"market-pilot":{value:{lastTried:{"history|SPY":now.toISOString(),"history|QQQ":now.toISOString(),"history|SMH":now.toISOString(),"history|RSP":now.toISOString(),"history|IWM":now.toISOString(),"history|GLD":now.toISOString()}}}}},now);assert.deepEqual(p.filter(x=>x.lane==="history").slice(0,2).map(x=>x.symbol),["HYG","LQD"]);assert.equal(p.length,6);});
 
 test("one 4H request reserved inside six-request cap; no weekend macro retry",()=>{const weekend=new Date("2026-12-06T08:00:00Z"),p=planHostedMarket(cache,weekend);assert.equal(p.length,6);assert.equal(p.filter(j=>j.lane==="four-hour").length,1);assert.equal(p.find(j=>j.lane==="four-hour")?.symbol,"SPY");const lastTried=Object.fromEntries(["SPY","QQQ","SMH"].map(s=>["four-hour|"+s,weekend.toISOString()]));assert.equal(planHostedMarket({entries:{"market-pilot":{value:{lastTried}}}},weekend).filter(j=>j.lane==="four-hour").length,0);});
+
+test("bulk-complete price tape frees a fifth existing slot for EMA histories",()=>{
+ const days={"2026-12-03":{session:"2026-12-03",retrievedAt:"2026-12-04T00:00:00Z",closes:Object.fromEntries(HISTORY.map(s=>[s,100]))},"2026-12-02":{session:"2026-12-02",retrievedAt:"2026-12-03T00:00:00Z",closes:Object.fromEntries(HISTORY.map(s=>[s,99]))}};
+ const p=planHostedMarket({version:1,entries:{"bulk-market":{value:{days,attempts:{}}}}},now);
+ assert.equal(p.length,6);assert.equal(p.filter(j=>j.lane==="history").length,5);assert.ok(p.filter(j=>j.lane==="four-hour").length<=1);
+});
