@@ -40,6 +40,27 @@ export function parseSdmx(xml:string,kind:"DE"|"JP",now:Date){
  const d=x[1].match(/<(?:[\w.-]+:)?ObsDimension\b[^>]*\bvalue="([^"]+)"/)?.[1],v=x[1].match(/<(?:[\w.-]+:)?ObsValue\b[^>]*\bvalue="([^"]+)"/)?.[1];if(d&&v?.trim())rows.push(observation(kind==="JP"?"BOJ_POLICY":"DE02Y",d,Number(v),kind==="JP"?"BIS central bank policy rates":"Deutsche Bundesbank two-year Federal Treasury notes",kind==="JP"?"https://data.bis.org/topics/CBPOL/BIS%2CWS_CBPOL%2C1.0/D.JP":"https://www.bundesbank.de/en/statistics/money-and-capital-markets/interest-rates-and-yields/daily-yields-of-current-federal-securities-772220",now));
  }return finish(rows);
 }
+// Bundesbank's official download link specifies format=sdmx&lang=en.
+// Accept generic or structure-specific SDMX only with the exact six key
+// components; reject unrelated tenors, unexpected namespaces and duplicate days.
+export function parseBundesbankSdmx(xml:string,now:Date){
+ if(/<!DOCTYPE|<!ENTITY/i.test(xml))throw Error("Unsupported XML");
+ const series=[...xml.matchAll(/<(?:[\w.-]+:)?Series\b([^>]*)>([\s\S]*?)<\/(?:[\w.-]+:)?Series>/g)];
+ if(series.length!==1)throw Error("Expected one Bundesbank series");
+ const [,attrs,body]=series[0],attr=(s:string,k:string)=>s.match(new RegExp("\\b"+k+"\\s*=\\s*\"([^\"]+)\""))?.[1];
+ const key=body.match(/<(?:[\w.-]+:)?SeriesKey\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?SeriesKey>/)?.[1];
+ const dims=new Map<string,string>();
+ if(key){for(const x of key.matchAll(/<(?:[\w.-]+:)?Value\b([^>]+)\/?\s*>/g)){const id=attr(x[1],"id"),v=attr(x[1],"value");if(id&&v){if(dims.has(id))throw Error("Duplicate SDMX dimension");dims.set(id,v);}}}
+ else{for(const x of attrs.matchAll(/\b([A-Z][A-Z0-9_]*)="([^"]+)"/g)){if(dims.has(x[1]))throw Error("Duplicate SDMX dimension");dims.set(x[1],x[2]);}}
+ if(dims.get("FREQ")!=="D"||DE_KEY.split(".").some(v=>![...dims.values()].includes(v)))throw Error("Bundesbank series key mismatch");
+ const source="Deutsche Bundesbank two-year Federal Treasury notes",url="https://www.bundesbank.de/en/statistics/overview-of-the-statistical-series/-/3-yields-of-current-federal-securities-914558";
+ const rows:(Observation|null)[]=[];
+ if(key){for(const x of body.matchAll(/<(?:[\w.-]+:)?Obs\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?Obs>/g)){const d=x[1].match(/<(?:[\w.-]+:)?ObsDimension\b[^>]*\bvalue="([^"]+)"/)?.[1],v=x[1].match(/<(?:[\w.-]+:)?ObsValue\b[^>]*\bvalue="([^"]+)"/)?.[1];if(d&&v?.trim())rows.push(observation("DE02Y",d,Number(v),source,url,now));}}
+ else{for(const x of body.matchAll(/<(?:[\w.-]+:)?Obs\b([^>]*)\/>/g)){const d=attr(x[1],"TIME_PERIOD"),v=attr(x[1],"OBS_VALUE");if(d&&v?.trim())rows.push(observation("DE02Y",d,Number(v),source,url,now));}}
+ return finish(rows);
+}
 export async function fetchInternational(kind:"DE"|"JP",transport:typeof fetch,now:Date){
- const u=new URL(kind==="DE"?DE_URL:BIS_URL);u.searchParams.set("startPeriod",new Date(+now-150*86400000).toISOString().slice(0,10));u.searchParams.set("endPeriod",now.toISOString().slice(0,10));return parseSdmx(await boundedText(u,transport,{accept:"application/vnd.sdmx.genericdata+xml;version=2.1"},2000000),kind,now);
+ const u=new URL(kind==="DE"?DE_URL:BIS_URL);u.searchParams.set("startPeriod",new Date(+now-150*86400000).toISOString().slice(0,10));u.searchParams.set("endPeriod",now.toISOString().slice(0,10));
+ if(kind==="DE"){u.searchParams.set("format","sdmx");u.searchParams.set("lang","en");return parseBundesbankSdmx(await boundedText(u,transport,{accept:"application/xml"},2000000),now);}
+ return parseSdmx(await boundedText(u,transport,{accept:"application/vnd.sdmx.genericdata+xml;version=2.1"},2000000),kind,now);
 }
