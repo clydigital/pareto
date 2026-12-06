@@ -1,5 +1,6 @@
+import {compareThesisLedger,compareReviewReports} from "./thesis-change.js";
 import {attentionDesk} from "./attention-findings.js";
-import {readBiquoteCalendar,readBiquoteQuotes,readBiquoteTechnical} from "./biquote-public.js";
+import {readBiquoteCalendar,readBiquoteQuotes,readBiquoteTechnical,brokerResearch} from "./biquote-public.js";
 import {attachCalendarValues} from "./calendar-values.js";
 import {readProviderCalendar} from "./provider-calendar.js";
 import {mergeCalendarBootstrap} from "./calendar-bootstrap.js";
@@ -66,7 +67,8 @@ export function assembleResearch(base,context,reportRows,creators,dossiers,now=n
  const reviews=reviewQueue([...reports,...reviewArchive,...equityArchive],s,+now);
  const powerStackCoverage=powerResearchCoverage(powerStackReview,reviews,+now);
  const attention=attentionDesk([...reports,...reviewArchive,...equityArchive],+now,s.expectedSession);
- return {...enriched,...(edition??{}),calendar:attachCalendarValues(mergeCalendarBootstrap(enriched.calendar,+now),enriched.macro,[],[],+now,Number.isFinite(Date.parse(enriched.generatedAt))?Date.parse(enriched.generatedAt):+now),thesisMemory:thesis,powerStackReview,powerStackCoverage,attentionDesk:attention,delivery,researchVault:{status:status==="UNAVAILABLE"&&(reviewArchive.length||equityArchive.length)?"PARTIAL":status,reports,reviewArchive,equityArchive,rejected,failedLanes,reviews},hostedNotice:"Research desk · no sign-in required. Source dates and evidence status retained. Restricted provider feeds and account data are not included."};
+ const thesisChanges={ledger:compareThesisLedger(thesis?.versions,now),reviews:compareReviewReports([...reports,...reviewArchive].filter(r=>r.body&&r.review_validation==="VALID"),now)};
+ return {...enriched,...(edition??{}),calendar:attachCalendarValues(mergeCalendarBootstrap(enriched.calendar,+now),enriched.macro,[],[],+now,Number.isFinite(Date.parse(enriched.generatedAt))?Date.parse(enriched.generatedAt):+now),thesisMemory:thesis,powerStackReview,powerStackCoverage,attentionDesk:attention,thesisChanges,delivery,researchVault:{status:status==="UNAVAILABLE"&&(reviewArchive.length||equityArchive.length)?"PARTIAL":status,reports,reviewArchive,equityArchive,rejected,failedLanes,reviews},hostedNotice:"Research desk · no sign-in required. Source dates and evidence status retained. Restricted provider feeds and account data are not included."};
 }
 window.paretoReadSnapshot=async()=>{
  const array=Array.isArray, lanes=["MACRO","INVESTIGATION","EVENTS","AI16","CREATOR"];
@@ -84,7 +86,8 @@ window.paretoReadSnapshot=async()=>{
  const results=Object.fromEntries(await Promise.all(jobs.map(async ([key,load,accept])=>[key,await cachedRead(key,load,accept)])));
  const base=results.base.data;if(!base)throw Error("Base schema unavailable");
  const delivery=Object.fromEntries(Object.entries(results).map(([key,{state,checkedAt,lastSuccess}])=>[key,{state,checkedAt,lastSuccess}]));
- return {...assembleResearch(base,results.context.data,lanes.map(lane=>({lane,rows:results["report:"+lane].data,state:results["report:"+lane].state})),results.creators.data,results.dossiers.data,new Date(),delivery,results["compass-reviews"].data,results["creator-cards"].data,results["equity-reviews"].data),providerCalendar:await providerPromise,biquoteCalendar:await biquotePromise,biquoteQuotes:await biquoteQuotesPromise,biquoteTechnical:await biquoteTechnicalPromise};
+ const broker=await biquoteTechnicalPromise;
+ return {...assembleResearch(base,results.context.data,lanes.map(lane=>({lane,rows:results["report:"+lane].data,state:results["report:"+lane].state})),results.creators.data,results.dossiers.data,new Date(),delivery,results["compass-reviews"].data,results["creator-cards"].data,results["equity-reviews"].data),providerCalendar:await providerPromise,biquoteCalendar:await biquotePromise,biquoteQuotes:await biquoteQuotesPromise,biquoteTechnical:broker,brokerResearch:brokerResearch(broker,Date.now())};
 };
 
 // Exact archived report lookup for a per-video card whose source has rotated out
