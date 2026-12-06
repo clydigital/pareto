@@ -21,7 +21,7 @@ on:
   push:
     branches: [main]
     # Push checks apply an explicitly staged maintenance seed only; no collection.
-    paths: ['.github/workflows/persistent-official.yml', 'jobs/market-seed.ts', 'jobs/private-cache-repack.ts', 'jobs/persistent-official-oidc.ts', 'jobs/hosted-market-pilot.ts', 'collectors/four-hour.ts', 'collectors/twelve-data-history.ts']
+    paths: ['.github/workflows/persistent-official.yml', 'jobs/market-seed.ts', 'jobs/creator-discovery.py', 'jobs/private-cache-repack.ts', 'jobs/persistent-official-oidc.ts', 'jobs/hosted-market-pilot.ts', 'collectors/four-hour.ts', 'collectors/twelve-data-history.ts']
 permissions:
   contents: read
   id-token: write
@@ -41,6 +41,17 @@ jobs:
         with:
           node-version: '22'
       - run: npm test
+      - name: Validate keyless creator discovery
+        run: python3 jobs/creator-discovery.py --test
+      - name: Collect public creator upload metadata
+        # The existing three daily slots and deployment check only. No transcript spend.
+        run: python3 jobs/creator-discovery.py
+      - name: Retain bounded public discovery receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: creator-discovery
+          path: creator-discovery.json
+          retention-days: 7
       - name: Private cache operation
         run: node --experimental-strip-types jobs/persistent-official-oidc.ts
         env:
