@@ -39,9 +39,9 @@ test("Compass exposes matching private drafts without promoting bias weights",as
  snapshot.researchVault.status="UNAVAILABLE";const disconnected=compassReview(ndx,short);
  ({publicView,privateView,drawer,matching,wrongHorizon,approved,expired,disconnected,count:snapshot.researchCoverage.current})
  `,context);
- assert.doesNotMatch(result.publicView,/Fixture thesis|Draft · CAUTION/);
- assert.match(result.privateView,/Draft · CAUTION/);
- assert.match(result.privateView,/0 \/ 18 approved current assessments · 1 draft reviews/);
+ assert.doesNotMatch(result.publicView,/Fixture thesis|— · CAUTION/);
+ assert.match(result.privateView,/— · CAUTION/);
+ assert.match(result.privateView,/0 \/ 18 approved current assessments · 1 current qualitative reviews/);
  assert.match(result.drawer,/Fixture thesis &lt;unsafe&gt;/);
  assert.match(result.drawer,/Fixture countercase/);
  assert.match(result.drawer,/Read source report/);
