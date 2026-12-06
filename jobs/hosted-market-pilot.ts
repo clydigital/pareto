@@ -1,4 +1,4 @@
-import {fetchFourHour,readFourHour} from "../collectors/four-hour.ts";
+import {fetchFourHour,readFourHour,packFourHour} from "../collectors/four-hour.ts";
 import {fetchTwelveHistory,parseTwelveHistory,packTwelveHistory} from "../collectors/twelve-data-history.ts";
 import {fetchCompassQuote,parseCompassQuote,type CompassId} from "../collectors/compass-quotes.ts";
 import {fetchTwelveQuote,parseTwelveQuote,type QuoteSymbol} from "../collectors/twelve-data-quote.ts";
@@ -100,7 +100,7 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  if(old.asOf&&r.asOf&&old.asOf>r.asOf){results.push({id:s,status:"RETAINED_NEWER"});continue;}
  // Compact only the exact fields consumed by existing close-based 4H
  // kernel, retaining acquisition clock and original instrument metadata.
- const raw=next.payload as any,packed={...next,payload:{status:raw.status,meta:raw.meta,values:raw.values.map((v:any)=>({datetime:v.datetime,close:v.close}))}};
+ const packed=packFourHour(s,next,clock());
  if(readFourHour(s,packed,clock()).status!=="INDICATIVE")throw Error("Invalid compact 4H");
  const previous=p.fourHour[s];p.fourHour[s]=packed;
  const candidate={...c,entries:{...c.entries,"market-pilot":cacheEntry(p,clock(),c.entries["market-pilot"])}};
