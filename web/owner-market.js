@@ -1,4 +1,5 @@
-// Optional owner-only market overlay. Public research requires no account.
+// Unified desk session. Public research requires no account; an authorized
+// owner session automatically adds market observations without a mode switch.
 // Existing Supabase RLS/Google PKCE remain the authorization boundary.
 import {PROJECT,PUBLIC_KEY} from "./hosted-config.js";
 import {CALLBACK,STORAGE_KEY,createFlow,consumeCallback} from "./hosted-pkce.js";
@@ -10,11 +11,11 @@ export function overlayOwnerMarket(base,row,now=Date.now()){
  // Never copy private account state, full snapshot, raw feeds or auth tokens
  // into the public research model or persist it in public caches.
  const market=Object.fromEntries(marketKeys.filter(k=>Object.hasOwn(s,k)).map(k=>[k,s[k]]));
- return {...base,...market,privateMarket:{revision:row.revision,asOf:s.generatedAt,session:s.expectedSession,stale:now-Date.parse(s.generatedAt)>24*3600000},hostedNotice:base.hostedNotice+" Optional owner market snapshot · "+s.generatedAt+" · revision "+row.revision+"."};
+ return {...base,...market,privateMarket:{revision:row.revision,asOf:s.generatedAt,session:s.expectedSession,stale:now-Date.parse(s.generatedAt)>24*3600000},hostedNotice:base.hostedNotice+" Market snapshot · "+s.generatedAt+" · revision "+row.revision+"."};
 }
 let token=null,expires=0,epoch=0,timer=null;
 const $=id=>document.getElementById(id);
-function status(label,tip=""){const b=$("private-market");if(b){b.textContent=label;b.title=tip;}}
+function status(label,tip=""){const b=$("auth-open");if(b){b.textContent=label;b.title=tip;}}
 function changed(){window.dispatchEvent(new Event("pareto-auth-change"));}
 async function request(path,t=null,body=null){
  const headers={apikey:PUBLIC_KEY,...(t?{Authorization:"Bearer "+t}:{}),...(body?{"Content-Type":"application/json"}:{})};
@@ -28,22 +29,23 @@ async function ownerRow(t){
  if(!Array.isArray(rows)||rows.length!==1||!Number.isSafeInteger(rows[0].revision)||!rows[0].snapshot)throw Error("Account not authorized for market snapshot");
  return rows[0];
 }
-function clear(message="Private market · sign in"){
+function clear(message="Sign in"){
  epoch++;token=null;expires=0;if(timer!==null)clearTimeout(timer);timer=null;status(message,"Public research remains open.");changed();
 }
 export async function readOptionalOwnerMarket(base){
  const t=token,e=epoch;if(!t||Date.now()>=expires)return base;
  try{const row=await ownerRow(t);if(e!==epoch||t!==token||Date.now()>=expires)return base;
- const next=overlayOwnerMarket(base,row);status("Private market · sign out",next.privateMarket?"Owner-only snapshot "+next.privateMarket.asOf:"Owner snapshot session mismatch; awaiting refreshed data");
+ const next=overlayOwnerMarket(base,row);status("Sign out",next.privateMarket?"Owner-only snapshot "+next.privateMarket.asOf:"Owner snapshot session mismatch; awaiting refreshed data");
  return next;
- }catch{if(e===epoch)status("Private market · sign out","Owner read unavailable; public research still accessible.");return base;}
+ }catch{if(e===epoch)status("Sign out","Owner read unavailable; public research still accessible.");return base;}
 }
 export function initOwnerMarket(){
- const b=$("private-market");if(!b)return;
+ const b=$("auth-open");if(!b)return;
+ // One ordinary account control; no separate market access action.
  b.addEventListener("click",async()=>{
   if(token){const old=token;clear();fetch(PROJECT+"/auth/v1/logout?scope=local",{method:"POST",headers:{apikey:PUBLIC_KEY,Authorization:"Bearer "+old},credentials:"omit",redirect:"error"}).catch(()=>{});return;}
   try{if(location.origin+location.pathname!==CALLBACK)throw Error("Unexpected site");const flow=await createFlow(PROJECT);sessionStorage.setItem(STORAGE_KEY,JSON.stringify(flow.pending));location.assign(flow.url);}
-  catch{status("Private market · retry","Unable to start sign-in. Public research is unaffected.");}
+  catch{status("Sign in","Unable to start sign-in. Public research is unaffected.");}
  });
  const u=new URL(location.href);
  if(!u.searchParams.has("code")&&!u.searchParams.has("error")&&!u.searchParams.has("error_code")&&!/access_token|refresh_token|error_description/.test(u.hash))return;
@@ -55,7 +57,7 @@ export function initOwnerMarket(){
   if(typeof auth?.access_token!=="string"||auth.access_token.length>16000||!Number.isFinite(auth.expires_in)||auth.expires_in<=0)throw Error("Invalid auth");
   candidate=auth.access_token;await ownerRow(candidate);
   if(e!==epoch)return;token=candidate;expires=Date.now()+Math.min(3600,auth.expires_in)*1000;
-  timer=setTimeout(()=>clear("Private market · sign in"),Math.max(0,expires-Date.now()));
-  status("Private market · sign out","Owner-only market view");changed();
- }catch{if(e===epoch){status("Private market · retry","Sign-in unavailable or account not authorized. Public research remains open.");}}})();
+  timer=setTimeout(()=>clear("Sign in"),Math.max(0,expires-Date.now()));
+  status("Sign out","Signed in · market observations load automatically.");changed();
+ }catch{if(e===epoch){status("Sign in","Sign-in unavailable or account not authorized. Public research remains open.");}}})();
 }
