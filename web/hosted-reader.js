@@ -20,7 +20,7 @@ const display=(path)=>read("/rest/v1/pareto_research_display?"+path);
 // Only cache previously readable, bounded research responses in this tab.
 // Never persist account data or replace successful empty responses with old records.
 const cachedRead=createReadCache();
-export function assembleResearch(base,context,reportRows,creators,dossiers,now=new Date(),delivery={}){
+export function assembleResearch(base,context,reportRows,creators,dossiers,now=new Date(),delivery={},reviewSources=[]){
  const items=new Map((Array.isArray(context)?context:[]).map(r=>[r.key,r.payload]));
  const c=items.get("context")??{};
  const s={...base,publicResearch:true};
@@ -47,12 +47,17 @@ export function assembleResearch(base,context,reportRows,creators,dossiers,now=n
   const metrics=s.macro.metrics,recovered=metrics.filter(m=>Number.isFinite(m.value)).length,lagged=metrics.filter(m=>Number.isFinite(m.value)&&m.status==="STALE_OR_LAGGED").length;
   s.macro={...s.macro,coverage:{total:metrics.length,available:recovered-lagged,recovered,lagged,missing:metrics.length-recovered}};
  }
+ const reviewArchive=[];
+ for(const row of Array.isArray(reviewSources)?reviewSources.slice(0,36):[])try{
+  const r=readReportIndex([{...row.payload,body:row.body}],+now,true)[0];
+  if(r.lane==="INVESTIGATION"&&r.body&&r.review_validation==="VALID"&&!reports.some(x=>x.marker===r.marker)&&!reviewArchive.some(x=>x.marker===r.marker))reviewArchive.push(r);
+ }catch{rejected++;}
  const withCreators=mergeCreatorFeed(s,Array.isArray(creators)&&creators.length===1?creators[0]:null,+now);
  const recovered=items.get("creator-recovered");
  const enriched=mergeRecoveredCreatorFeed(withCreators,recovered,dossiers,+now);
  const ps=items.get("power-stack");
  const powerStackReview=readPowerStackReview(ps?[ps]:[],+now);
- return {...enriched,...(edition??{}),calendar:attachCalendarValues(mergeCalendarBootstrap(enriched.calendar,+now),enriched.macro,[],[],+now,Number.isFinite(Date.parse(enriched.generatedAt))?Date.parse(enriched.generatedAt):+now),thesisMemory:thesis,powerStackReview,delivery,researchVault:{status,reports,rejected,failedLanes,reviews:reviewQueue(reports,s,+now)},hostedNotice:"Research desk · no sign-in required. Source dates and evidence status retained. Restricted provider feeds and account data are not included."};
+ return {...enriched,...(edition??{}),calendar:attachCalendarValues(mergeCalendarBootstrap(enriched.calendar,+now),enriched.macro,[],[],+now,Number.isFinite(Date.parse(enriched.generatedAt))?Date.parse(enriched.generatedAt):+now),thesisMemory:thesis,powerStackReview,delivery,researchVault:{status:status==="UNAVAILABLE"&&reviewArchive.length?"PARTIAL":status,reports,reviewArchive,rejected,failedLanes,reviews:reviewQueue([...reports,...reviewArchive],s,+now)},hostedNotice:"Research desk · no sign-in required. Source dates and evidence status retained. Restricted provider feeds and account data are not included."};
 }
 window.paretoReadSnapshot=async()=>{
  const array=Array.isArray, lanes=["MACRO","INVESTIGATION","EVENTS","AI16","CREATOR"];
@@ -60,6 +65,7 @@ window.paretoReadSnapshot=async()=>{
  ["base",async()=>{const r=await fetch("./api/snapshot.json",{cache:"no-store",signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error("Base schema unavailable");return r.json();},v=>v&&Array.isArray(v.rows)&&Array.isArray(v.biases)&&v.macro&&v.calendar],
  ["context",()=>display("select=key,payload&key=in.(context,thesis,edition,power-stack,creator-recovered)"),array],
  ...lanes.map(lane=>["report:"+lane,()=>display("select=key,payload,body&key=like.report:*&payload->>lane=eq."+lane+"&order=payload->>report_day.desc,payload->>marker.desc&limit=5"),array]),
+ ["compass-reviews",()=>read("/rest/v1/pareto_compass_review_sources?select=key,payload,body&limit=36"),array],
  ["creators",()=>read("/rest/v1/pareto_public_creator_feed?select=refreshed_at,records&singleton=eq.true"),array],
  ["dossiers",()=>read("/rest/v1/pareto_public_creator_dossiers?select=video_id,publisher,published_at,reviewed_at,rows,quality&order=reviewed_at.desc&limit=100"),array]
  ];
@@ -67,5 +73,5 @@ window.paretoReadSnapshot=async()=>{
  const results=Object.fromEntries(await Promise.all(jobs.map(async ([key,load,accept])=>[key,await cachedRead(key,load,accept)])));
  const base=results.base.data;if(!base)throw Error("Base schema unavailable");
  const delivery=Object.fromEntries(Object.entries(results).map(([key,{state,checkedAt,lastSuccess}])=>[key,{state,checkedAt,lastSuccess}]));
- return {...assembleResearch(base,results.context.data,lanes.map(lane=>({lane,rows:results["report:"+lane].data,state:results["report:"+lane].state})),results.creators.data,results.dossiers.data,new Date(),delivery),providerCalendar:await providerPromise,biquoteCalendar:await biquotePromise,biquoteQuotes:await biquoteQuotesPromise,biquoteTechnical:await biquoteTechnicalPromise};
+ return {...assembleResearch(base,results.context.data,lanes.map(lane=>({lane,rows:results["report:"+lane].data,state:results["report:"+lane].state})),results.creators.data,results.dossiers.data,new Date(),delivery,results["compass-reviews"].data),providerCalendar:await providerPromise,biquoteCalendar:await biquotePromise,biquoteQuotes:await biquoteQuotesPromise,biquoteTechnical:await biquoteTechnicalPromise};
 };
