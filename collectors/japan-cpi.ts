@@ -1,5 +1,5 @@
 import {boundedText,type Observation} from "./official-sources.ts";
-export const JAPAN_CPI_URL="https://www.stat.go.jp/data/cpi/sokuhou/tsuki/index-z.htm";
+export const JAPAN_CPI_URL="https://www.stat.go.jp/data/cpi/sokuhou/tsuki/index-z.html";
 // The nationwide headline release has an explicit reference month, release
 // date, index base and year-on-year headline before separate core measures.
 // Do not infer inflation from the index or mix Tokyo and national data.

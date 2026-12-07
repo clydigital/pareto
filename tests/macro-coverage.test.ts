@@ -31,3 +31,11 @@ test("Japan CPI uses one keyless request and existing macro observation projecti
  const merged=mergeOfficial({}, {}, {},{version:1,entries:{"jp-cpi":{checkedAt:now.toISOString(),value}}},now);
  assert.ok(merged.macro.observations.some(r=>r.id==="JP_CPI_YOY"&&r.value===2.3));
 });
+
+test("Japan CPI uses the current official HTML endpoint and preserves exact October headline identity",()=>{
+ assert.equal(JAPAN_CPI_URL,"https://www.stat.go.jp/data/cpi/sokuhou/tsuki/index-z.html");
+ const html='<h1>2025年基準　消費者物価指数　全国　2026年（令和8年）10月分（2026年11月20日公表）</h1><p>≪ポイント≫</p><p>(1)　総合指数は2025年を100として103.1<br>前年同月比は2.3%の上昇</p><p>(2)　生鮮食品を除く総合指数は102.9<br>前年同月比は2.2％の上昇</p><p>(3)　生鮮食品及びエネルギーを除く総合指数は103.3<br>前年同月比は2.2%の上昇</p>';
+ const rows=parseJapanCpi(html,new Date("2026-12-07T18:00:00Z"));
+ assert.equal(rows.length,1);assert.equal(rows[0].date,"2026-10-01");assert.equal(rows[0].value,2.3);assert.equal(rows[0].url,JAPAN_CPI_URL);
+ assert.ok(rows[0].source.includes("2026-11-20"));
+});
