@@ -17,7 +17,10 @@ on:
         default: false
   schedule:
     # 09:47, 16:47 and 23:47 Asia/Kuala_Lumpur (UTC+8), seven days a week.
-    - cron: '47 1,8,15 * * *'
+    # Distinct trigger identities let a late job be attributed to its actual scheduled hour.
+    - cron: '47 1 * * *'
+    - cron: '47 8 * * *'
+    - cron: '47 15 * * *'
   push:
     branches: [main]
     # Push checks apply an explicitly staged maintenance seed only; no collection.
