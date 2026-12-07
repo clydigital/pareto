@@ -11,3 +11,14 @@ test("expanded universe is included with current matched source only",()=>{
  assert.equal(model({...fixture,expectedSession:"2026-12-07"}).rows.length,0);
 });
 test("duplicate symbols cannot create a false rank or coverage count",()=>{const m=model({...fixture,bulkMarket:{...fixture.bulkMarket,rows:[...fixture.bulkMarket.rows,row("AMZN",50)]}});assert.equal(m.rows.some((r:any)=>r.symbol==="AMZN"),false);});
+
+test("full 113-symbol performance table is rendered and count is not the 39-row core",()=>{
+ const full={...fixture,rows:Array.from({length:39},(_,i)=>({symbol:"C"+i})),bulkMarket:{...fixture.bulkMarket,rows:Array.from({length:113},(_,i)=>row("T"+i,i-56))}};
+ const helpers=app.slice(app.indexOf("function marketAccessLine("),app.indexOf("function render("));
+ const ctx={snapshot:full,group:"All",search:"",esc:(x:unknown)=>String(x??""),fmt:String,pct:(x:number)=>Number.isFinite(x)?x+"%":"—",tone:()=>"",btn:(l:string,a:string,v:string)=>'<button data-'+a+'="'+v+'">'+l+'</button>',card:(t:string,b:string)=>'<section>'+t+b+'</section>',filterBar:()=>"",table:(heads:string[],rows:string[][])=>'<table>'+rows.map(r=>'<tr>'+r.join("")+'</tr>').join("")+'</table>'};
+ const html=runInNewContext(code+helpers+"marketAccessLine(snapshot,'markets')+marketPerformancePanel(marketTapeModel(snapshot))",ctx);
+ assert.match(html,/Full grouped market tape · 113 \/ 113 closes/);
+ assert.match(html,/All tracked instruments · 113 \/ 113/);
+ for(let i=0;i<113;i++)assert.ok(html.includes('data-instrument="T'+i+'"'));
+ assert.ok(html.includes('<svg class="market-return-bar"'));assert.ok(!html.includes('style="width:'));
+});
