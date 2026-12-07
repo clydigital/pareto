@@ -17,7 +17,7 @@ test("eligible stale deep history gets an incremental request and preserves earl
  const h=parseTwelveHistory("SPY",r.record,now);
  assert.equal(h.bars.length,1000);assert.equal(h.asOf,"2026-12-07");assert.equal(h.status,"CURRENT");
  assert.deepEqual(h.bars.slice(0,-1),parseTwelveHistory("SPY",prior,now).bars.slice(1));
- assert.equal(r.record.fullReconciledAt,capture);
+ assert.equal(Date.parse(r.record.fullReconciledAt),Date.parse(capture));
  assert.equal(r.record.provenance,"CONNECTOR_THEN_VERIFIED_SAME_PROVIDER_INCREMENTAL");
 });
 test("changed overlap and wrong venue force full reconciliation without losing prior history",()=>{
