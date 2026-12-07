@@ -47,7 +47,7 @@ test("empty state is explicit and all panel routes use reader",()=>{
  assert.match(ctx.researchSignalPanel("PREDICTION"),/No qualified source-dated observations/);
  assert.match(ctx.researchSignalPanel("GPU"),/USD per GPU-hour/);
  assert.match(ctx.researchSignalPanel("POSITIONING"),/Not holdings/);
- assert.match(code,/function macroPage.*researchSignalPanel\("PREDICTION",true\)/);
+ assert.match(code,/if\(macroView==="Expectations"\)return tabs\+researchSignalPanel\("PREDICTION"\)/);
  assert.match(code,/function intelligencePage.*researchSignalPanel\("POSITIONING"\)/);
  assert.match(code,/function fundamentalsPage.*researchSignalPanel\("GPU"\)/);
 });
