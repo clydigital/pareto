@@ -22,3 +22,18 @@ test("full 113-symbol performance table is rendered and count is not the 39-row 
  for(let i=0;i<113;i++)assert.ok(html.includes('data-instrument="T'+i+'"'));
  assert.ok(html.includes('<svg class="market-return-bar"'));assert.ok(!html.includes('style="width:'));
 });
+
+test("home breadth uses qualified returns, exposes missing coverage and preserves horizon-specific counts",()=>{
+ const model=(s:any)=>runInNewContext(code+"marketBreadthModel(fixture)",{fixture:s});
+ const input={...fixture,rows:[{symbol:"SPY",label:"S&P 500",status:"INDICATIVE",session,price:100,scan:{asOf:session,recentSessionQuality:{status:"VERIFIED",expectedSession:session},observations:[{frame:"D",period:50,asOf:session,anchorDay:session,warmup:"READY",ema:95},{frame:"D",period:200,asOf:session,anchorDay:session,warmup:"SHORT_HISTORY",ema:90}]}}],bulkMarket:{...fixture.bulkMarket,rows:[row("SPY",2),{...row("RSP",3),returns:{1:3,3:-2,5:null}},row("TLT",-1),row("FLAT",0),row("UNAVAILABLE",null),{...row("STALE",9),session:"2026-12-03"},{...row("MIXED",99),source:"other"}]}};
+ const m=model(input);
+ assert.equal(m.total,7);assert.equal(m.windows[0].up,2);assert.equal(m.windows[0].down,1);assert.equal(m.windows[0].flat,1);assert.equal(m.windows[0].valid,4);
+ assert.equal(m.windows[1].up,1);assert.equal(m.windows[1].down,2);assert.equal(m.windows[2].valid,3);
+ assert.equal(m.relative[0].values[0],1);assert.equal(m.relative[0].values[1],-4);assert.equal(m.relative[0].values[2],null);
+ assert.equal(m.moving[0].above,1);assert.equal(m.moving[0].valid,1);assert.equal(m.moving[1].valid,0);
+ assert.equal(model({...input,privateMarket:null}).total,0);assert.equal(model({...input,expectedSession:"2026-12-07"}).total,0);
+ const ctx={fixture:input,esc:(x:unknown)=>String(x??""),btn:()=>"",card:(t:string,b:string,f:string)=>t+b+f,empty:(x:string)=>x,tone:()=>"",table:(h:string[],r:string[][])=>r.flat().join("")};
+ const html=runInNewContext(code+"marketBreadthPanel(fixture)",ctx);
+ assert.match(html,/Market breadth watch/);assert.match(html,/50D EMA · 100.0% above/);assert.match(html,/200D EMA · — above/);assert.match(html,/4\/7 covered/);assert.match(html,/fill="#39835d"/);assert.match(html,/fill="#b85850"/);assert.match(html,/not exchange-wide/);
+ assert.match(app,/function v05Overview\(\)[\s\S]*?marketBreadthPanel\(snapshot\)/);
+});
