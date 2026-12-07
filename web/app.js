@@ -67,6 +67,13 @@ function xlChart(m,n,benchmark){
 }
 function sectorComparison(compact=false){
  const m=xlComparisonModel(snapshot,xlWindow,xlBenchmark),relative=xlBenchmark!=="Absolute",values=m.values;
+ // Do not render eleven empty rows when collection is healthy but the
+ // owner session has not delivered the entitled observations.
+ if(!values.length&&snapshot.publicResearch&&!snapshot.privateMarket&&snapshot.collectionSummary?.prices>0){
+  const c=snapshot.collectionSummary;
+  return card("XL sector rotation",'<div class="inside"><p><b>Market observations collected · '+esc(c.session)+'</b></p><p>'+esc(c.prices)+'/'+esc(c.priceTotal)+' completed prices · '+esc(c.dailyEma??"—")+'/'+esc(c.historyTotal)+' daily EMA histories. The stored market snapshot is not loaded in this browser session.</p><p>Use the existing Pareto account sign-in in the header. The chart will populate automatically once its data is authorized.</p></div>',"No numerical market-data values are published from the owner cache without authorization.");
+ }
+
  const leader=m.rows.find(r=>Number.isFinite(r.values[xlWindow])),laggard=m.rows.filter(r=>Number.isFinite(r.values[xlWindow])).at(-1);
  const hmax=Math.max(.01,...m.rows.flatMap(r=>xlWindows.map(k=>Math.abs(r.values[k]??0))));
  const heat=v=>{if(!Number.isFinite(v))return '<span class="xl-heat xl-missing">—</span>';const level=Math.min(3,Math.max(1,Math.ceil(3*Math.abs(v)/hmax)));return '<span class="xl-heat '+(v===0?"xl-neutral":v>0?"xl-gain-"+level:"xl-loss-"+level)+'">'+xlSigned(v,relative)+'</span>';};

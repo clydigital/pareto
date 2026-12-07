@@ -1,7 +1,7 @@
 import {repackPrivateMarketCache} from "./private-cache-repack.ts";
 import {importBulkMarketSeed} from "../collectors/massive-bulk-market.ts";
 import {HISTORY,marketInput} from "./hosted-market-pilot.ts";
-import {parseTwelveHistory} from "../collectors/twelve-data-history.ts";
+import {parseTwelveHistory,packTwelveHistory,historyAssetType} from "../collectors/twelve-data-history.ts";
 import {cacheEntry} from "../collectors/official-sources.ts";
 const obj=(x:unknown):Record<string,any>=>x&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,any>:{};
 const mics=new Set(["ARCX","XNYS","XNAS","XNGS","XNMS","XNCM","XASE","BATS","CBOE","IEXG"]);
@@ -24,7 +24,7 @@ export function importMarketSeed(cache:unknown,raw:unknown,now:Date){
  const r=obj(x),m=obj(r.reference),symbol=r.symbol as typeof HISTORY[number];
  if(!HISTORY.includes(symbol)||seen.has(symbol))throw Error("Invalid seed identity");seen.add(symbol);
  try{
- if(m.symbol!==symbol||m.currency!=="USD"||m.instrument_type!=="ETF"||!["United States","US"].includes(m.country)||m.exchange_timezone!=="America/New_York"||!mics.has(m.mic_code)||r.requestMic!==m.mic_code||r.interval!=="1day"||typeof r.csv!=="string"||r.csv.length>150000)throw Error("Seed reference mismatch");
+ if(m.symbol!==symbol||m.currency!=="USD"||m.instrument_type!==historyAssetType(symbol)||!["United States","US"].includes(m.country)||m.exchange_timezone!=="America/New_York"||!mics.has(m.mic_code)||r.requestMic!==m.mic_code||r.interval!=="1day"||typeof r.csv!=="string"||r.csv.length>150000)throw Error("Seed reference mismatch");
  const lines=r.csv.trim().split(/\r?\n/);
  if(lines.shift()!=="datetime;open;high;low;close;volume"||lines.length<30||lines.length>1005)throw Error("Invalid seed CSV");
  const values=lines.map((line:string)=>{const f=line.split(";");if(f.length!==6||f.some(v=>!v.trim()))throw Error("Invalid CSV row");return {datetime:f[0],open:f[1],high:f[2],low:f[3],close:f[4],volume:f[5]};});
@@ -34,7 +34,12 @@ export function importMarketSeed(cache:unknown,raw:unknown,now:Date){
  let old=null;try{old=parseTwelveHistory(symbol,p.history[symbol],now);}catch{}
  if(old&&(old.asOf>h.asOf||old.asOf===h.asOf&&old.bars.length>=h.bars.length)){results.push({id:symbol,status:"RETAINED_NEWER"});continue;}
  next.payload.values=next.payload.values.filter(v=>v.datetime<=h.asOf).sort((a,b)=>a.datetime.localeCompare(b.datetime)).slice(-1000);
- p.history[symbol]=next;results.push({id:symbol,status:"ACQUIRED"});
+ // Pack before admission; never discard valid earlier history on a size failure.
+ const prior=p.history[symbol];
+ p.history[symbol]=packTwelveHistory(symbol,next,now);
+ const candidate={...c,entries:{...c.entries,"market-pilot":cacheEntry(p,now,c.entries?.["market-pilot"])}};
+ if(Buffer.byteLength(JSON.stringify(candidate))>1770000){if(prior===undefined)delete p.history[symbol];else p.history[symbol]=prior;results.push({id:symbol,status:"CACHE_LIMIT_RETAINED"});continue;}
+ results.push({id:symbol,status:"ACQUIRED"});
  }catch{results.push({id:symbol,status:"UNAVAILABLE"});}
  }
  if(!results.some(r=>r.status==="ACQUIRED"||r.status==="RETAINED_NEWER"))throw Error("No validated seed histories");
