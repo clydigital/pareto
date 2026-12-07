@@ -53,8 +53,9 @@ function parseFinding(x,now){
 export function splitAttention(body,now=Date.now()){
  if(typeof body!=="string"||!body.includes(MARK))return {body,findings:[],validation:"ABSENT"};
  const parts=body.split(MARK),plain=parts[0];
- if(parts.length!==2||!plain.trim()||parts[1].length>22000)return {body:plain,findings:[],validation:"INVALID"};
- return {body:plain,...parseAttentionBlock(parts[1],now)};
+ if(parts.length!==2||!plain.trim()||parts[1].length>22000)return {body:plain,findings:[],validation:"INVALID",...(parts.slice(1).some(p=>p.includes('"hotpicksV2"'))?{hotpicks_validation:"INVALID"}:{})};
+ const result=parseAttentionBlock(parts[1],now);
+ return {body:plain,...result,...(!result.hotpicks_validation&&parts[1].includes('"hotpicksV2"')?{hotpicks_validation:"INVALID"}:{})};
 }
 // Optional Ideas Today edition on the existing Investigation attention handoff.
 // The browser validates and displays analyst selection; it never ranks raw tickers.
@@ -115,8 +116,8 @@ function hpEvidence(raw,as){
  const out=[];
  for(const e of raw){
   const t=date(e?.observedAt);
-  if(!e||!id(e.root)||!ideaFamilies.includes(e.family)||!["SOURCE_CHECKED","ATTRIBUTED","RETAINED","RULES_EXECUTED"].includes(e.basis)||!marker(e.marker)||!safeLink(e.url)||!text(e.claim,220)||!Number.isFinite(t)||t>as)return null;
-  if(e.family==="TRANSCRIPT"&&!["ATTRIBUTED","RETAINED"].includes(e.basis))return null;
+  if(!e||!id(e.root)||![...ideaFamilies,"ATTENTION"].includes(e.family)||!["SOURCE_CHECKED","ATTRIBUTED","RETAINED","RULES_EXECUTED"].includes(e.basis)||!marker(e.marker)||!safeLink(e.url)||!text(e.claim,220)||!Number.isFinite(t)||t>as)return null;
+  if(["TRANSCRIPT","ATTENTION"].includes(e.family)&&!["ATTRIBUTED","RETAINED"].includes(e.basis))return null;
   if(e.family==="MARKET_TAPE"&&(!sourceDay(e.session)||Date.parse(e.session)>t))return null;
   out.push({root:e.root,family:e.family,basis:e.basis,marker:e.marker,url:e.url,claim:e.claim,observedAt:e.observedAt,...(e.family==="MARKET_TAPE"?{session:e.session}:{})});
  }
@@ -125,7 +126,7 @@ function hpEvidence(raw,as){
 function hpIdentity(i){
  if(!hpClasses.includes(i.assetClass)||!text(i.venue,48)||!/^([A-Z]{3}|USDT|USDC)$/.test(i.currency??"")||!id(i.instrument)||!safeLink(i.identityUrl))return false;
  const formats={STOCK:/^[A-Z][A-Z0-9]{1,11}:[A-Z0-9][A-Z0-9.-]{0,14}$/,FX:/^FX:[A-Z]{6}$/,INDEX:/^INDEX:[A-Z0-9][A-Z0-9.-]{0,20}$/,COMMODITY:/^COMMODITY:[A-Z0-9][A-Z0-9.-]{0,20}$/,CRYPTO:/^CRYPTO:[A-Z0-9]{2,15}-[A-Z0-9]{3,5}$/};
- return formats[i.assetClass].test(i.instrument);
+ return formats[i.assetClass].test(i.instrument)&&!(i.assetClass==="STOCK"&&/^(FX|INDEX|COMMODITY|CRYPTO):/.test(i.instrument))&&!(i.assetClass==="FX"&&i.instrument.slice(-3)!==i.currency)&&!(i.assetClass==="CRYPTO"&&i.instrument.split("-").at(-1)!==i.currency);
 }
 function hpChart(u){
  if(u==null)return null;
@@ -143,13 +144,18 @@ function hpWatch(i,as,until,session){
  for(const k of Object.keys(hpWeights)){const v=i.components[k];if(v!==null&&![0,0.5,1].includes(v))return null;components[k]=v;}
  const nonRetained=evidence.filter(e=>e.basis!=="RETAINED");
  const independent=new Set(nonRetained.map(e=>e.root)).size>=2&&new Set(nonRetained.map(e=>e.family)).size>=2;
- const fact=nonRetained.some(e=>["SOURCE_CHECKED","RULES_EXECUTED"].includes(e.basis)&&e.family!=="TRANSCRIPT");
- const tape=nonRetained.some(e=>e.family==="MARKET_TAPE"&&["SOURCE_CHECKED","RULES_EXECUTED"].includes(e.basis)&&e.session===session);
+ const fact=nonRetained.some(e=>["SOURCE_CHECKED","RULES_EXECUTED"].includes(e.basis)&&!["TRANSCRIPT","ATTENTION"].includes(e.family));
+ const tape=nonRetained.some(e=>e.family==="MARKET_TAPE"&&["SOURCE_CHECKED","RULES_EXECUTED"].includes(e.basis)&&e.session===session&&as-date(e.observedAt)<=4*DAY);
+ // Unknown or unqualified evidence cannot earn technical/relative points.
+ if(!tape){components.technical=null;components.relative=null;}
+ if(!nonRetained.some(e=>e.family==="ATTENTION"))components.attention=null;
+ if(!fact)components.mechanism=null;
  const chartUrl=hpChart(i.chartUrl);
  if(i.chartUrl!=null&&!chartUrl)return null;
  let readiness=i.readiness;
+ if(readiness==="RESEARCH_WATCH"&&!fact&&!nonRetained.some(e=>e.family==="TRANSCRIPT"))readiness="DISCOVERED";
  // No automated trigger-observed state until a qualified live evaluator exists.
- if(readiness==="CONDITIONAL_SETUP"&&(!independent||!fact||!tape||!["BULLISH","BEARISH","RELATIVE"].includes(i.direction)||!Number.isFinite(components.technical)||components.technical<0.5||!Number.isFinite(components.tradability)||components.tradability<0.5))readiness="RESEARCH_WATCH";
+ if(readiness==="CONDITIONAL_SETUP"&&(!independent||!fact||!tape||i.assetClass!=="STOCK"||!i.instrument.startsWith("US:")||!["BULLISH","BEARISH","RELATIVE"].includes(i.direction)||!Number.isFinite(components.technical)||components.technical<0.5||!Number.isFinite(components.tradability)||components.tradability<0.5))readiness="RESEARCH_WATCH";
  const points=Object.keys(hpWeights).reduce((n,k)=>n+(components[k]??0)*hpWeights[k],0);
  const out={id:i.id,cluster:i.cluster,instrument:i.instrument,assetClass:i.assetClass,venue:i.venue,currency:i.currency,identityUrl:i.identityUrl,title:i.title,readiness,setup:i.setup,direction:i.direction,confidence:i.confidence,horizon:i.horizon,whyNow:i.whyNow,confirmation:i.confirmation,invalidation:i.invalidation,countercase:i.countercase,limitation:i.limitation,reviewBy:i.reviewBy,chartUrl,evidence,components,points,coverage:Object.values(components).filter(v=>v!==null).length};
  return sensitive.test(JSON.stringify(out))?null:out;
@@ -157,7 +163,7 @@ function hpWatch(i,as,until,session){
 function hpStory(i,as){
  if(!i||!id(i.id)||!["COTD","OB","LIVESTREAM"].includes(i.format)||!text(i.headline,140)||!text(i.whyNow,300)||!text(i.angle,250)||!text(i.check,250))return null;
  const evidence=hpEvidence(i.evidence,as);
- if(!evidence||!evidence.some(e=>e.basis==="SOURCE_CHECKED"&&e.family!=="TRANSCRIPT"))return null;
+ if(!evidence||!evidence.some(e=>e.basis==="SOURCE_CHECKED"&&!["TRANSCRIPT","ATTENTION"].includes(e.family)))return null;
  const out={id:i.id,format:i.format,headline:i.headline,whyNow:i.whyNow,angle:i.angle,check:i.check,evidence};
  return sensitive.test(JSON.stringify(out))?null:out;
 }
