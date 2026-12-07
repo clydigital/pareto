@@ -81,7 +81,7 @@ function scheduleRenewal(delay){
 }
 function activate(auth,id){
  token=auth.access;expires=auth.expires;sessionId=id;accessState="CONNECTED";
- status("Sign out","Signed in · this browser remembers your session for 30 days of inactivity.");
+ status("Sign out",persistent()&&!storageFailed?"Signed in · this browser remembers your session for 30 days of inactivity.":"Signed in · browser storage unavailable; this session lasts until the tab closes.");
  scheduleRenewal(expires-Date.now()-60000);changed();
 }
 function renew(){
@@ -147,6 +147,7 @@ export function initOwnerMarket(){
  const u=new URL(location.href);
  if(!u.searchParams.has("code")&&!u.searchParams.has("error")&&!u.searchParams.has("error_code")&&!/access_token|refresh_token|error_description/.test(u.hash)){
   if(saved()){accessState="CONNECTING";status("Connecting…","Restoring your remembered session");void renew();}
+  else void locked(async()=>{if(!saved())forget();});
   return;
  }
  let pending=null;try{const record=sessionStorage.getItem(STORAGE_KEY);sessionStorage.removeItem(STORAGE_KEY);pending=record?JSON.parse(record):null;}catch{}
