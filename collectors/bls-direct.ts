@@ -32,6 +32,10 @@ export function parseBlsDirect(id:Series,p:any,now:Date):Observation[]{
  }}
  if(!out.length)throw Error("No exact BLS observations");return out.sort((a,b)=>a.date.localeCompare(b.date));
 }
-export async function fetchBlsDirect(id:Series,transport:typeof fetch,now:Date){
+export async function fetchBlsDirect(id:Series,transport:typeof fetch,now:Date,key?:string){
+ if(key?.trim()){
+  const payload=JSON.stringify({seriesid:[id],startyear:String(now.getUTCFullYear()-2),endyear:String(now.getUTCFullYear()),registrationkey:key.trim()});
+  return parseBlsDirect(id,JSON.parse(await boundedText(new URL("https://api.bls.gov/publicAPI/v2/timeseries/data/"),transport,{accept:"application/json","Content-Type":"application/json"},150000,payload)),now);
+ }
  return parseBlsDirect(id,JSON.parse(await boundedText(new URL("https://api.bls.gov/publicAPI/v2/timeseries/data/"+id),transport,{accept:"application/json"},150000)),now);
 }
