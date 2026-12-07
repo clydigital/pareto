@@ -65,5 +65,5 @@ test("top three diverse, markets filter correctly; stale watches remain visible 
  const rows=[...read(edition).watches.rows,{...idea,id:"b",instrument:"US:B",displayState:"RESEARCH_WATCH"},{...idea,id:"c",cluster:"fx",instrument:"FX:EURUSD",assetClass:"FX",displayState:"RESEARCH_WATCH"},{...idea,id:"d",cluster:"crypto",displayState:"REVIEW_DUE"}];
  const result=runInNewContext(code+"\nhpWatchRows(section,filter,clock)",{section:{rows,state:"PARTIAL",validUntil},filter:null,clock:now,retainedRefreshAt:null});
  assert.equal(result.top.length,2);assert.equal(result.rest.length,2);
- assert.match(app,/Pareto Brain · trade & watch today/);assert.match(app,/return main\+hotpicksLive\(\)\+stories/);assert.match(app,/Open provider trending widgets/);
+ assert.match(app,/Pareto Brain · US trade & watch today/);assert.match(app,/Emerging opportunities/);assert.match(app,/Open provider trending widgets/);
 });
