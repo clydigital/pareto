@@ -69,3 +69,45 @@ export function attentionDesk(reports,now=Date.now(),expectedSession=null){
  const byView=Object.fromEntries(views.map(v=>[v,all.filter(f=>f.views.includes(v))]));
  return {status:all.length?"CONNECTED":"NO_QUALIFIED_HANDOFF",byView,invalid,conflicts,total:all.length};
 }
+
+// Story Journey: a bounded read-only projection of the same report handoffs
+// and retained canonical version IDs. No fuzzy matching, new thesis writer,
+// or automatic regime admission. Different review clocks remain historical.
+const versionUuid=x=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
+export function storyJourneys(versions,reports,now=Date.now()){
+ const result={status:"NO_QUALIFIED_LINKS",stories:[],unresolved:0,conflicts:0,linked:0};
+ if(!Array.isArray(versions)||versions.length>300||!Array.isArray(reports)||reports.length>250||!Number.isFinite(now))return result;
+ const byId=new Map(),bad=new Set(),versionNumbers=new Map();
+ for(const v of versions){
+  if(!v||!versionUuid(v.id)||!versionUuid(v.storyId)||!Number.isSafeInteger(v.version)||v.version<1||!text(v.title,200)||!text(v.thesis,1200)||!Number.isFinite(Date.parse(v.asOf))||Date.parse(v.asOf)>now)continue;
+  const k=v.id.toLowerCase(),sid=v.storyId.toLowerCase(),numberKey=sid+"|"+v.version;
+  const safe={id:k,storyId:sid,version:v.version,title:v.title,thesis:v.thesis,asOf:v.asOf,status:text(v.status,40)?v.status:"unknown"};
+  if(sensitive.test(JSON.stringify(safe)))continue;
+  if(byId.has(k)&&JSON.stringify(byId.get(k))!==JSON.stringify(safe))bad.add(k);
+  if(versionNumbers.has(numberKey)&&versionNumbers.get(numberKey)!==k){bad.add(k);bad.add(versionNumbers.get(numberKey));}
+  versionNumbers.set(numberKey,k);byId.set(k,safe);
+ }
+ const grouped=new Map();
+ for(const r of reports){
+  if(!r||!marker(r.marker)||(!r.body&&!r.archivedAttention)||r.attention_validation!=="VALID"||r.status==="UNAVAILABLE")continue;
+  for(const f of r.attention_findings??[]){
+   if(!versionUuid(f.priorReference))continue;
+   const v=byId.get(f.priorReference.toLowerCase());
+   if(!v||bad.has(v.id)||Date.parse(v.asOf)>date(f.asOf)||Date.parse(f.sourceDate)<Date.parse(v.asOf.slice(0,10))){result.unresolved++;continue;}
+   const k=f.eventKey+"|"+date(f.asOf);
+   const g=grouped.get(k)??[];g.push({f,v,marker:r.marker});grouped.set(k,g);
+  }
+ }
+ const stories=new Map();
+ for(const list of grouped.values()){
+  const first=list[0],sig=x=>JSON.stringify([x.v.id,x.f]);
+  if(list.some(x=>sig(x)!==sig(first))){result.conflicts++;continue;}
+  const {f,v}=first,markers=[...new Set(list.map(x=>x.marker))].sort();
+  const item={...f,marker:markers[0],reportMarkers:markers,baseline:v,state:date(f.reviewBy)<=now?"REVIEW_DUE":"DATED_RESEARCH"};
+  const s=stories.get(v.storyId)??{storyId:v.storyId,title:v.title,entries:[]};
+  s.entries.push(item);stories.set(v.storyId,s);result.linked++;
+ }
+ result.stories=[...stories.values()].map(s=>{s.entries.sort((a,b)=>date(b.asOf)-date(a.asOf)||b.sourceDate.localeCompare(a.sourceDate)||a.eventKey.localeCompare(b.eventKey));return {...s,title:s.entries[0].baseline.title,retainedEntries:s.entries.length,entries:s.entries.slice(0,8)};}).sort((a,b)=>date(b.entries[0].asOf)-date(a.entries[0].asOf)||a.storyId.localeCompare(b.storyId)).slice(0,8);
+ if(result.stories.length)result.status="CONNECTED_REVIEW_ONLY";
+ return result;
+}
