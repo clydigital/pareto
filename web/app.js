@@ -579,6 +579,22 @@ function macroAssetImpact(){
  });
  return card("Asset implications · short-term research",rows.length?'<div class="inside">'+rows.join("")+'</div>':empty("No asset assessments supplied."),"Dated conditional research and approved assessments are distinct. Missing or expired judgments are not neutral scores. The available compass universe is shown; other sector and asset assessments require qualified records.");
 }
+function macroReleaseGroups(metrics){
+ const groups=[
+  ["Policy and liquidity",x=>["FED_UPPER","ECB_DEPOSIT","BOJ_POLICY","FED_ASSETS","US_TGA","US_RESERVES","US_RRP","US_M2_YOY"].includes(x.id)],
+  ["Inflation",x=>/CPI|PCE|HICP|PPI/.test(x.id)&&!x.id.startsWith("MY_")],
+  ["Labour, growth and credit demand",x=>/^US_(PAYROLLS|UNEMPLOYMENT|JOB_OPENINGS|HIRES|SEPARATIONS|ISM_|IPI_|CAPACITY_|REAL_RETAIL|CORE_CAPGOODS|CI_LOANS|HOUSING_STARTS)/.test(x.id)],
+  ["Physical energy",x=>x.id.startsWith("EIA_")||["WTI_SPOT","BRENT_SPOT"].includes(x.id)],
+  ["Malaysia",x=>x.id.startsWith("MY_")],
+  ["International government yields",x=>["DE02Y","JP02Y"].includes(x.id)]
+ ];
+ return card("Other macro drivers",'<div class="inside">'+groups.map(([label,test])=>{const rows=metrics.filter(test),c=macroCoverage(rows);if(!rows.length)return "";return '<details class="story-row"><summary><b>'+esc(label)+'</b> · '+c.current+'/'+rows.length+' latest · '+c.lagged+' lagged · '+c.missing+' unavailable</summary>'+table(["Indicator","Value","Observation date","Status"],rows.map(x=>[btn(x.label,"macro",x.id),macroValue(x),esc(x.date??"—"),esc(x.status.replaceAll("_"," "))]))+'</details>';}).join("")+'</div>',"Release dates and observation periods may differ. Expand a driver or open its source drawer for details.");
+}
+function macroReceiptPanel(){
+ const r=snapshot.officialReceipt;if(!r||!Array.isArray(r.results))return "";
+ const problems=r.results.filter(x=>!["CACHED","UPDATED","UNCHANGED"].includes(x.status));
+ return card("Official-source acquisition",'<div class="inside"><p class="small">Last receipt '+esc(r.asOf??"—")+' · '+r.results.length+' source checks · '+problems.length+' exceptions</p>'+(problems.length?'<details><summary>Inspect source exceptions</summary>'+table(["Source","Outcome","Reason"],problems.map(x=>[esc(x.id),esc(x.status),esc(x.reason??"—")]))+'</details>':empty("No exceptions in this receipt."))+'</div>',"A successful check may return the same observation; an access or rights exception must not be interpreted as a market signal.");
+}
 function macroPage(){
  const m=snapshot.macro.metrics,c=macroCoverage(m);
  const tabs='<div class="toolbar" aria-label="Market Conditions views">'+macroTabs.map(t=>btn(t,"macroview",t,t===macroView)).join("")+'</div>';
@@ -588,7 +604,7 @@ function macroPage(){
  const coverage=card("Macro coverage",'<div class="inside"><div class="regime-counts"><span>'+c.current+' latest for source cadence</span><span>'+c.lagged+' stale or lagged</span><span>'+c.missing+' unavailable</span></div><p class="small">'+m.length+' indicators · dates are observation dates, not live quotes.</p></div>');
  const full=card("Measured macro conditions",'<div class="inside"><details><summary>Full current comparison table · '+m.length+' indicators</summary>'+table(["Indicator","Value","1D","3D","5D","Date","Status"],m.map(x=>[btn(x.label,"macro",x.id),macroValue(x),macroChange(x,x.change1),macroChange(x,x.change3),macroChange(x,x.change5),esc(x.date??"—"),esc(x.status.replaceAll("_"," "))]))+'</details></div>',snapshot.macro.note);
  const caveat=card("Inflation comparison caveat",'<div class="inside"><p>October 2026 US CPI YoY is unavailable because October 2025 comparison data are missing. <a href="https://www.bls.gov/cpi/notices/2026/12m-changes-202610.htm" target="_blank" rel="noopener noreferrer">BLS notice</a>. MoM is a separate measure.</p></div>');
- return tabs+coverage+macroVisualGroups(m)+full+regimePanel(false)+deskBrief([["MACRO","Latest macro research"]],"Macro research briefing")+caveat+officialPanel();
+ return tabs+coverage+macroVisualGroups(m)+macroReleaseGroups(m)+full+macroReceiptPanel()+regimePanel(false)+deskBrief([["MACRO","Latest macro research"]],"Macro research briefing")+caveat+officialPanel();
 }
 let calendarView="This week",calendarImpact="High + medium",calendarRegion="All",calendarZone="MYT",calendarFeed="Auto";
 const calendarZones={MYT:"Asia/Kuala_Lumpur",ET:"America/New_York",UK:"Europe/London"};
