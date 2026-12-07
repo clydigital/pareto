@@ -41,3 +41,19 @@ test("connector bulk bootstrap uses all six sessions without replacing history",
 });
 
 test("bulk projection emits exact four closes only when every session exists",()=>{const days=Object.fromEntries(sessions.map((s,i)=>[s,parseGroupedDay(raw(s,100-i),s,now)]));const cache={entries:{"bulk-market":{value:{days}}}};const row=()=>readBulkMarket(cache,now).rows.find(x=>x.symbol==="XLK")!;assert.deepEqual(row().closeHistory,[{date:sessions[3],close:97},{date:sessions[2],close:98},{date:sessions[1],close:99},{date:sessions[0],close:100}]);delete days[sessions[2]];assert.deepEqual(row().closeHistory,[]);});
+
+import {BULK_SYMBOLS,PUBLIC_RESEARCH_US} from "../collectors/massive-bulk-market.ts";
+test("public research universe excludes non-US aliases, crypto and unresolved warrants",()=>{
+ assert.equal(PUBLIC_RESEARCH_US.length,92);
+ assert.equal(BULK_SYMBOLS.length,new Set(BULK_SYMBOLS).size);
+ for(const s of ["AAPL","ADBE","GDX","TSM","ZROZ"])assert.ok(BULK_SYMBOLS.includes(s));
+ for(const s of ["BTC","DAYANG","6742UW","ASML.AS","1164.HK","PRIVATE"])assert.ok(!BULK_SYMBOLS.includes(s));
+ const result=parseGroupedDay({status:"OK",adjusted:false,results:[{T:"ADBE",c:100,t:Date.parse(sessions[0]+"T21:00:00Z")},{T:"PRIVATE",c:99,t:Date.parse(sessions[0]+"T21:00:00Z")}]},sessions[0],now);
+ assert.deepEqual(result.closes,{ADBE:100});
+});
+test("new session wins over partial older sessions without adding requests",async()=>{
+ const old=sessions[1],cache={version:1,entries:{"bulk-market":{value:{days:{[old]:parseGroupedDay(raw(old),old,now)},attempts:{}}}}};
+ let calls=0;const transport=(async(url:URL|string)=>{calls++;const d=new URL(String(url)).pathname.split("/").at(-1)!;assert.equal(d,sessions[0]);return new Response(JSON.stringify(raw(d)),{status:200});}) as typeof fetch;
+ const next=await collectBulkMarket(cache,{PARETO_MARKET_APPROVED:"yes",PARETO_BULK_MARKET:"yes",MASSIVE_API_KEY:"fixture"},transport,()=>now);
+ assert.equal(calls,1);assert.equal(next.status,"ACQUIRED");
+});
