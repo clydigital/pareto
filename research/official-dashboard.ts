@@ -9,6 +9,10 @@ import {mergeOfficial} from "../core/official-evidence.ts";
 import {readModel} from "../web/read-model.ts";
 import {readBulkMarket} from "../collectors/massive-bulk-market.ts";
 import {readEarningsArchive} from "../core/earnings-archive.ts";
+import {PRIORITY_HISTORY_SYMBOLS} from "../collectors/us-etf-history.ts";
+import {parseTwelveHistory} from "../collectors/twelve-data-history.ts";
+import {analyzeHistory} from "../core/history-analytics.ts";
+import {equityMomentum} from "../core/stoch-rsi.ts";
 // Project only the official cache. No private vault, portfolio or research draft.
 export function officialDashboard(cache:unknown,now:Date){
  const o=mergeOfficial({},{},{},cache,now);
@@ -21,5 +25,11 @@ export function officialDashboard(cache:unknown,now:Date){
   // Return-only fallback; no promotion to ready technical history or live quote.
   return {...r,price:b.close,session:b.session,closeHistory:b.closeHistory,returns:b.returns,sourceUrl:bulkMarket.sourceUrl,status:"INDICATIVE",reason:"Massive completed close only; technical history unavailable or stale",scan:null,momentum:r.momentum.map(x=>({...x,status:"UNAVAILABLE" as const,k:null,d:null}))};
  });
- return {...model,quantReadiness:quantReadiness(m.history,now),radar:recoverBulkRadarWindows(model.radar,bulkMarket,model.expectedSession),calendar:attachCalendarValues(mergeCalendarBootstrap(model.calendar,+now),model.macro,o.macro.observations,Object.entries((cache as any)?.entries??{}).filter(([key])=>key.startsWith("calendar-vintage-")).map(([,v])=>(v as any).value),+now,+now),rows,priceCoverage:{available:rows.filter(r=>r.price!==null&&r.session===model.expectedSession).length,total:rows.length},bulkMarket,earningsArchive:readEarningsArchive((cache as any)?.earningsArchive,now),bulkReceipt:(cache as any)?.bulkReceipt??null,brain:null,refreshReceipt:(cache as any)?.collectionHealth??{},marketReceipt:(cache as any)?.marketReceipt??null,officialReceipt:(cache as any)?.officialReceipt??(cache as any)?.receipt??null,automation:(cache as any)?.automation??null,collectionWatchdog:collectionWatchdog((cache as any)?.scheduledCollection,now),xWire:readHostedX(cache,now),official:{positioning:o.positioning,changes:o.changes,receipt:o.receipt},hostedScope:hasMarket||bulkMarket.coveredSessions>0?"MARKET_AND_OFFICIAL":"OFFICIAL_ONLY"};
+ // Compact private technical evidence for additional investment symbols. Keep the core radar denominator stable.
+ const sharedHistoryRows=PRIORITY_HISTORY_SYMBOLS.flatMap(symbol=>{try{
+  const h=parseTwelveHistory(symbol,m.history[symbol],now),a=analyzeHistory(h,now);
+  if(!a.scan||!a.returns||h.asOf!==model.expectedSession)return [];
+  return [{symbol,price:h.bars.at(-1)!.close,session:h.asOf,sourceUrl:h.sourceUrl,returns:a.returns,closeHistory:h.bars.slice(-4).map(b=>({date:new Date(b.time*1000).toISOString().slice(0,10),close:b.close})),scan:{asOf:a.scan.asOf,recentSessionQuality:a.scan.recentSessionQuality,observations:a.scan.observations.map(o=>({frame:o.frame,period:o.period,asOf:o.asOf,ema:o.ema,lower:o.lower,upper:o.upper,multiplier:o.multiplier,warmup:o.warmup,sampleCount:o.sampleCount}))},momentum:equityMomentum(h,now)}];
+ }catch{return [];}});
+ return {...model,sharedHistoryRows,quantReadiness:quantReadiness(m.history,now),radar:recoverBulkRadarWindows(model.radar,bulkMarket,model.expectedSession),calendar:attachCalendarValues(mergeCalendarBootstrap(model.calendar,+now),model.macro,o.macro.observations,Object.entries((cache as any)?.entries??{}).filter(([key])=>key.startsWith("calendar-vintage-")).map(([,v])=>(v as any).value),+now,+now),rows,priceCoverage:{available:rows.filter(r=>r.price!==null&&r.session===model.expectedSession).length,total:rows.length},bulkMarket,earningsArchive:readEarningsArchive((cache as any)?.earningsArchive,now),bulkReceipt:(cache as any)?.bulkReceipt??null,brain:null,refreshReceipt:(cache as any)?.collectionHealth??{},marketReceipt:(cache as any)?.marketReceipt??null,officialReceipt:(cache as any)?.officialReceipt??(cache as any)?.receipt??null,automation:(cache as any)?.automation??null,collectionWatchdog:collectionWatchdog((cache as any)?.scheduledCollection,now),xWire:readHostedX(cache,now),official:{positioning:o.positioning,changes:o.changes,receipt:o.receipt},hostedScope:hasMarket||bulkMarket.coveredSessions>0?"MARKET_AND_OFFICIAL":"OFFICIAL_ONLY"};
 }
