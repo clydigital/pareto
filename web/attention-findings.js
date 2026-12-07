@@ -62,7 +62,7 @@ const ideaLanes=["MACRO","CREATOR","AI16","EVENTS"];
 const ideaFamilies=["ISSUER","OFFICIAL_MACRO","MARKET_TAPE","TRANSCRIPT","EVENT","QUANT","OTHER_PRIMARY"];
 const ideaDirections=["BULLISH","BEARISH","RELATIVE","TWO_WAY","WAIT"];
 function parseIdeasEdition(x,now){
- if(!x||x.version!==1||!sourceDay(x.session)||!["COMPLETE","PARTIAL","NO_QUALIFIED_IDEAS"].includes(x.status)||!Array.isArray(x.inputs)||x.inputs.length!==4||!["CURRENT","RETAINED","UNAVAILABLE"].includes(x.marketState)||!Array.isArray(x.ideas)||x.ideas.length>6)return null;
+ if(!x||x.version!==1||!sourceDay(x.session)||!["COMPLETE","PARTIAL","NO_QUALIFIED_IDEAS"].includes(x.status)||!Array.isArray(x.inputs)||x.inputs.length!==4||!["CURRENT","RETAINED","UNAVAILABLE"].includes(x.marketState)||!Array.isArray(x.ideas)||x.ideas.length>6||(x.marketState==="UNAVAILABLE"?x.marketRevision!==null:!Number.isSafeInteger(x.marketRevision)||x.marketRevision<1))return null;
  const as=date(x.asOf),until=date(x.validUntil);
  if(!Number.isFinite(as)||as>now||Date.parse(x.session)>as||!Number.isFinite(until)||until<=as||until-as>DAY)return null;
  const inputs=[];
@@ -71,7 +71,7 @@ function parseIdeasEdition(x,now){
  if(x.status!=="PARTIAL"&&!complete||x.status==="NO_QUALIFIED_IDEAS"&&x.ideas.length||x.status==="COMPLETE"&&!x.ideas.length)return null;
  const ideas=[],ids=new Set(),assets=new Set(),clusters=new Set();let primary=0,secondary=0;
  for(const i of x.ideas){
-  if(!i||!id(i.id)||ids.has(i.id)||!id(i.instrument)||assets.has(i.instrument)||!id(i.cluster)||!text(i.title,120)||!["PRIMARY","SECONDARY"].includes(i.tier)||!["STOCK","TRANSCRIPT","MOVER","DIVERGENCE","CATALYST","TECHNICAL"].includes(i.category)||!ideaDirections.includes(i.direction)||!text(i.whyNow,350)||!text(i.confirmation,250)||!text(i.invalidation,250)||!text(i.countercase,250)||!text(i.limitation,200)||!Array.isArray(i.evidence)||i.evidence.length<1||i.evidence.length>4)return null;
+  if(!i||!id(i.id)||ids.has(i.id)||!id(i.instrument)||assets.has(i.instrument)||!id(i.cluster)||!text(i.title,120)||!["PRIMARY","SECONDARY"].includes(i.tier)||!["STOCK","TRANSCRIPT","MOVER","DIVERGENCE","CATALYST","TECHNICAL"].includes(i.category)||!ideaDirections.includes(i.direction)||!["LOW","MEDIUM"].includes(i.confidence)||!uniq(i.lenses,4,v=>lenses.includes(v))||!text(i.whyNow,350)||!text(i.confirmation,250)||!text(i.invalidation,250)||!text(i.countercase,250)||!text(i.limitation,200)||!Array.isArray(i.evidence)||i.evidence.length<1||i.evidence.length>4)return null;
   const expiry=date(i.reviewBy);if(!Number.isFinite(expiry)||expiry<=as||expiry>until)return null;
   const evidence=[];
   for(const e of i.evidence){
@@ -83,13 +83,13 @@ function parseIdeasEdition(x,now){
   }
   if(i.tier==="PRIMARY"){
    if(++primary>3||secondary||clusters.has(i.cluster)||i.direction==="WAIT"||new Set(evidence.filter(e=>e.basis!=="RETAINED").map(e=>e.root)).size<2||new Set(evidence.filter(e=>e.basis!=="RETAINED").map(e=>e.family)).size<2||!evidence.some(e=>["SOURCE_CHECKED","RULES_EXECUTED"].includes(e.basis)&&e.family!=="TRANSCRIPT"))return null;
-   if(["MOVER","DIVERGENCE","TECHNICAL"].includes(i.category)&&!evidence.some(e=>e.family==="MARKET_TAPE"&&["SOURCE_CHECKED","RULES_EXECUTED"].includes(e.basis)&&e.session===x.session))return null;
+   if(x.marketState!=="CURRENT"||!evidence.some(e=>e.family==="MARKET_TAPE"&&["SOURCE_CHECKED","RULES_EXECUTED"].includes(e.basis)&&e.session===x.session))return null;
    clusters.add(i.cluster);
   }else if(++secondary>3)return null;
   ids.add(i.id);assets.add(i.instrument);
-  ideas.push({id:i.id,instrument:i.instrument,cluster:i.cluster,title:i.title,tier:i.tier,category:i.category,direction:i.direction,whyNow:i.whyNow,confirmation:i.confirmation,invalidation:i.invalidation,countercase:i.countercase,limitation:i.limitation,reviewBy:i.reviewBy,evidence});
+  ideas.push({id:i.id,instrument:i.instrument,cluster:i.cluster,title:i.title,tier:i.tier,category:i.category,direction:i.direction,confidence:i.confidence,lenses:i.lenses,whyNow:i.whyNow,confirmation:i.confirmation,invalidation:i.invalidation,countercase:i.countercase,limitation:i.limitation,reviewBy:i.reviewBy,evidence});
  }
- const out={version:1,session:x.session,status:x.status,asOf:x.asOf,validUntil:x.validUntil,inputs,marketState:x.marketState,ideas};
+ const out={version:1,session:x.session,status:x.status,asOf:x.asOf,validUntil:x.validUntil,inputs,marketState:x.marketState,marketRevision:x.marketRevision,ideas};
  return sensitive.test(JSON.stringify(out))?null:out;
 }
 export function readIdeasToday(reports,expectedSession,now=Date.now(),readState="READABLE"){
@@ -100,6 +100,7 @@ export function readIdeasToday(reports,expectedSession,now=Date.now(),readState=
  if(!e)return {state:"INVALID_OR_UNAVAILABLE",edition:null,marker:latest.marker};
  const conflict=list.some(r=>r!==latest&&r.ideas_today?.asOf===e.asOf&&JSON.stringify(r.ideas_today)!==JSON.stringify(e));
  if(conflict)return {state:"CONFLICT",edition:null,marker:latest.marker};
+ if(list.some(r=>r.ideas_validation==="VALID"&&date(r.ideas_today?.asOf)>date(e.asOf)))return {state:"REVIEW_DUE",edition:e,marker:latest.marker,active:[]};
  const retained=readState!=="READABLE"||e.session!==expectedSession||date(e.validUntil)<=now;
  return {state:retained?"REVIEW_DUE":e.status,edition:e,marker:latest.marker,active:retained?[]:e.ideas.filter(i=>date(i.reviewBy)>now)};
 }
