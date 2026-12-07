@@ -1,4 +1,4 @@
-import test from "node:test";import assert from "node:assert/strict";import {splitAttention,attentionDesk,readAttentionArchive,storyJourneys} from "../web/attention-findings.js";import {readReportIndex} from "../web/research-report-index.js";
+import test from "node:test";import assert from "node:assert/strict";import {splitAttention,attentionDesk,readAttentionArchive,storyJourneys,calendarPreparation} from "../web/attention-findings.js";import {readReportIndex} from "../web/research-report-index.js";
 const now=Date.parse("2026-12-06T04:30:00Z"),f={eventKey:"leadership:chips:2026-12-04",title:"Synthetic leadership test",views:["DIVERGENCES","CHANGES"],kind:"MATERIAL_CHANGE",evidence:"RETAINED_REVIEW",materiality:"HIGH",lenses:["CAPITAL_COMPETITION"],assets:["SMH","QQQ"],sourceMarkers:["BRI-prior"],sourceLinks:["https://example.com/release"],sourceDate:"2026-12-04",asOf:"2026-12-06T04:00:00Z",reviewBy:"2026-12-08T00:00:00Z",prior:"Prior leadership",observation:"Dated synthetic observation",implication:"Research hypothesis",countercase:"Alternative",nextTest:"Next close",limitations:"Synthetic",priorReference:"BRI-prior",relationshipId:"chips"};
 const body=(rows:any[])=>"Full source-dated report\n\nPARETO_ATTENTION_V1\n"+JSON.stringify({version:1,findings:rows});
 const r=(rows:any[],marker="BRI-fixture")=>readReportIndex([{lane:"INVESTIGATION",marker,report_day:"2026-12-06",status:"PARTIAL",title:"Fixture",summary:"Fixture",limitations:"Synthetic",body:body(rows)}],now,true)[0];
@@ -22,4 +22,20 @@ test("Story Journey exact version links and distinct dated reviews; no current t
  assert.equal(storyJourneys([{...v,asOf:"2026-12-06T04:20:00Z"}],[r([linked])],now).linked,0);
  assert.equal(storyJourneys([v],[r([linked]),r([{...linked,observation:"Conflict"}],"BRI-conflict")],now).conflicts,1);
  assert.equal(storyJourneys([v,{...v,thesis:"Conflicting version"}],[r([linked])],now).linked,0);
+});
+
+test("calendar preparation uses exact event and original report clocks, never invents actual reaction",()=>{
+ const e={id:"us-fed-2026-12",title:"FOMC decision",scheduledAt:"2026-12-09T19:00:00.000Z",scheduleUrl:"https://example.com/fed"};
+ const p={...f,eventKey:"calendar:"+e.id,priorReference:v.id,sourceLinks:[e.scheduleUrl]};
+ const j=storyJourneys([v],[r([p])],now);
+ const out=calendarPreparation(j,[e],now);
+ assert.equal(out.length,1);assert.equal(out[0].state,"PRE_EVENT_RESEARCH");assert.equal(out[0].marker,"BRI-fixture");
+ assert.equal(out[0].preparedAt,p.asOf);assert.equal(out[0].leadHours,87);assert.equal(out[0].actualReaction,"NOT_EVALUATED");
+ const after=Date.parse("2026-12-10T01:00:00Z");
+ assert.equal(calendarPreparation(j,[e],after)[0].state,"OUTCOME_REVIEW_REQUIRED");
+ assert.equal(calendarPreparation(j,[{...e,id:"different"}],now).length,0);
+ assert.equal(calendarPreparation(j,[{...e,scheduleUrl:"https://example.com/other"}],now).length,0);
+ assert.equal(calendarPreparation(j,[{...e,timeMode:"date_only"}],now).length,0);
+ assert.equal(calendarPreparation(j,[{...e,scheduledAt:"2026-12-05T19:00:00Z"}],after).length,0);
+ assert.equal(calendarPreparation(j,[e,{...e,scheduledAt:"2026-12-10T19:00:00Z"}],now).length,0);
 });
