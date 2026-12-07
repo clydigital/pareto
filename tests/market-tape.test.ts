@@ -1,0 +1,13 @@
+import test from "node:test";import assert from "node:assert/strict";import {readFileSync} from "node:fs";import {runInNewContext} from "node:vm";
+const app=readFileSync(new URL("../web/app.js",import.meta.url),"utf8");
+const code=app.slice(app.indexOf("let marketWindow=3"),app.indexOf("function legacyMomentumCell"));
+const session="2026-12-04",source="Massive grouped daily · unadjusted price",sourceUrl="https://massive.com/docs/rest/stocks/aggregates/daily-market-summary";
+const row=(symbol:string,value:number|null)=>({symbol,session,source,status:value===null?"UNAVAILABLE":"COMPLETED_CLOSE",close:value===null?null:100,returns:{1:value,3:value,5:value}});
+const fixture={expectedSession:session,publicResearch:true,privateMarket:{revision:31},rows:[{symbol:"SPY",label:"S&P 500"}],bulkMarket:{session,source,sourceUrl,rows:[row("SPY",2),row("AMZN",3),row("TLT",-1),row("UNAVAILABLE",null),{...row("STALE",9),session:"2026-12-03"},{...row("MIXED",99),source:"other"}]}};
+const model=(s:any)=>runInNewContext(code+"marketTapeModel(fixture)",{fixture:s});
+test("expanded universe is included with current matched source only",()=>{
+ const m=model(fixture);assert.equal(m.total,6);assert.equal(m.current,3);assert.equal(m.rows.find((r:any)=>r.symbol==="AMZN").returns[3],3);assert.equal(m.rows.find((r:any)=>r.symbol==="STALE").returns[3],null);assert.equal(m.rows.find((r:any)=>r.symbol==="MIXED").close,null);assert.equal(m.rows.find((r:any)=>r.symbol==="TLT").group,"Bonds");
+ assert.equal(model({...fixture,privateMarket:null}).rows.length,0);
+ assert.equal(model({...fixture,expectedSession:"2026-12-07"}).rows.length,0);
+});
+test("duplicate symbols cannot create a false rank or coverage count",()=>{const m=model({...fixture,bulkMarket:{...fixture.bulkMarket,rows:[...fixture.bulkMarket.rows,row("AMZN",50)]}});assert.equal(m.rows.some((r:any)=>r.symbol==="AMZN"),false);});
