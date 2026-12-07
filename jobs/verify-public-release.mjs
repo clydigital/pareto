@@ -48,7 +48,14 @@ assert.equal(PROJECT,"https://qdtlrfgxpsnxajiptrno.supabase.co");
 const publicRead=async path=>JSON.parse((await get(PROJECT+path,{apikey:PUBLIC_KEY})).toString("utf8"));
 const base=JSON.parse(await readFile(join(dir,"api/snapshot.json"),"utf8"));
 const html=await readFile(join(dir,"index.html"),"utf8");
-assert.ok(html.includes('src="./hosted-reader.js"')&&html.includes('src="./app.js"')&&html.includes("Content-Security-Policy"));
+assert.ok(html.includes('src="./hosted-reader.js"')&&html.includes("Content-Security-Policy"));
+for(const [file,attribute] of [["app.js","src"],["style.css","href"]]){
+ const expected=digest(await readFile(join(dir,file))).slice(0,16);
+ const versioned="./"+file+"?v="+expected;
+ assert.ok(html.includes(attribute+'="'+versioned+'"'),"Missing or stale asset version: "+file);
+ assert.equal(digest(await get(new URL(versioned,origin))),digest(await readFile(join(dir,file))),"Versioned asset differs: "+file);
+}
+console.log(JSON.stringify({check:"VERSIONED_UI_ASSETS",status:"PASS"}));
 const context=await publicRead("/rest/v1/pareto_desk_context?select=key,payload");
 assert.ok(Array.isArray(context));
 const c=context.find(x=>x.key==="context")?.payload;
