@@ -48,8 +48,8 @@ assert.equal(PROJECT,"https://qdtlrfgxpsnxajiptrno.supabase.co");
 const publicRead=async path=>JSON.parse((await get(PROJECT+path,{apikey:PUBLIC_KEY})).toString("utf8"));
 const base=JSON.parse(await readFile(join(dir,"api/snapshot.json"),"utf8"));
 const html=await readFile(join(dir,"index.html"),"utf8");
-assert.ok(html.includes('src="./hosted-reader.js"')&&html.includes("Content-Security-Policy"));
-for(const [file,attribute] of [["app.js","src"],["style.css","href"]]){
+assert.ok(html.includes("Content-Security-Policy"));
+for(const [file,attribute] of [["app.js","src"],["style.css","href"],["hosted-reader.js","src"]]){
  const expected=digest(await readFile(join(dir,file))).slice(0,16);
  const versioned="./"+file+"?v="+expected;
  assert.ok(html.includes(attribute+'="'+versioned+'"'),"Missing or stale asset version: "+file);

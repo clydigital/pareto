@@ -54,7 +54,8 @@ export function readBulkMarket(cache:unknown,now:Date){
    const valid=sessions.length===6&&sessions.slice(0,n+1).every(d=>positive(days[d]?.closes[symbol]));
    return [n,valid?(close!/days[sessions[n]].closes[symbol]-1)*100:null];
   }));
-  return {symbol,session,close,returns,status:close===null?"UNAVAILABLE":"COMPLETED_CLOSE",source:SOURCE};
+  const closeHistory=returns[3]===null?[]:sessions.slice(0,4).reverse().map(date=>({date,close:days[date].closes[symbol]}));
+  return {symbol,session,close,closeHistory,returns,status:close===null?"UNAVAILABLE":"COMPLETED_CLOSE",source:SOURCE};
  });
  const sectors=rows.filter(r=>r.symbol.startsWith("XL"));
  return {source:SOURCE,sourceUrl:"https://massive.com/docs/rest/stocks/aggregates/daily-market-summary",session,sessions,coveredSessions:sessions.filter(s=>days[s]).length,rows,sectorCells:sectors.reduce((n,r)=>n+Object.values(r.returns).filter(Number.isFinite).length,0),limitation:"Unadjusted closes, not total return; splits and distributions can distort moves. Separate from EMA history and intraday quotes."};

@@ -94,3 +94,6 @@
 .creator-banner img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;z-index:1;color:var(--ink);font-size:12px}.creator-banner-fallback{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:12px;font-size:20px;font-weight:700;letter-spacing:.02em}.creator-banner:focus-visible{outline:3px solid #698c70;outline-offset:3px}
 .creator-grid>.creator-card:last-child:nth-child(odd) .creator-banner{max-width:420px;width:100%}
 @media(max-width:650px){.creator-banner{max-height:180px;margin-bottom:9px}}
+
+/* Last-close first, compact shared market card. */
+.price-watch-card{text-align:left;min-width:0}.price-watch-card .condition-number{font-size:25px;font-weight:750;line-height:1.25}.close-path{border-block:1px solid var(--line);padding:7px 0;margin:8px 0;min-width:0}.close-path-head{display:flex;justify-content:space-between;align-items:center;gap:4px}.close-path-svg{display:block;width:100%;max-height:94px}.close-path-svg.up{color:var(--green)}.close-path-svg.down{color:var(--red)}.close-path-svg text{fill:var(--muted);font-size:10px}.price-watch-card .vertical-levels{max-height:160px}.market-access-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-block:8px}

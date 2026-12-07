@@ -39,3 +39,5 @@ test("connector bulk bootstrap uses all six sessions without replacing history",
  assert.throws(()=>importMarketSeed(previous,{...seed,days:[...seed.days.slice(0,5),seed.days[0]]},now));
  assert.throws(()=>importMarketSeed(previous,{...seed,days:seed.days.map((d,i)=>i?d:{...d,results:raw(d.session).results})},now));
 });
+
+test("bulk projection emits exact four closes only when every session exists",()=>{const days=Object.fromEntries(sessions.map((s,i)=>[s,parseGroupedDay(raw(s,100-i),s,now)]));const cache={entries:{"bulk-market":{value:{days}}}};const row=()=>readBulkMarket(cache,now).rows.find(x=>x.symbol==="XLK")!;assert.deepEqual(row().closeHistory,[{date:sessions[3],close:97},{date:sessions[2],close:98},{date:sessions[1],close:99},{date:sessions[0],close:100}]);delete days[sessions[2]];assert.deepEqual(row().closeHistory,[]);});

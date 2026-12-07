@@ -176,7 +176,7 @@ export function parseBiquoteTechnical(raw,symbol,now=Date.now()){
    else if(Math.abs(m.deltaD)>=10)add("MOMENTUM_SHIFT",m.deltaD>0?"UP":"DOWN","Daily D-line shift "+m.deltaD.toFixed(2)+" pts");
   }
  }
- return {symbol,label:technicalLabel(symbol),status,asOf:last.at,close:last.close,returns,windowDates,frames,events,closedBars:bars.length,excludedOpen:open,excludedEarlier:sorted.length-bars.length,source:"Biquote indicative mid candles"};
+ return {symbol,label:technicalLabel(symbol),status,asOf:last.at,close:last.close,closeHistory:bars.length>=4?bars.slice(-4).map(b=>({date:b.at,close:b.close})):[],returns,windowDates,frames,events,closedBars:bars.length,excludedOpen:open,excludedEarlier:sorted.length-bars.length,source:"Biquote indicative mid candles"};
 }
 // At most five read-only requests per half-hour per tab. Each source has its
 // own fallback state; one failed symbol never discards another's observations.
