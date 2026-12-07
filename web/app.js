@@ -1029,8 +1029,8 @@ function hpSelectedChart(i){
  if(!snapshot||i.assetClass!=="STOCK"||!/^US:[A-Z0-9.-]+$/.test(i.instrument)||snapshot.publicResearch&&!snapshot.privateMarket)return "";
  const symbol=i.instrument.slice(3),rows=(snapshot.rows??[]).filter(r=>r.symbol===symbol&&r.session===snapshot.expectedSession&&r.status==="INDICATIVE");
  if(rows.length!==1)return "";
- const r=rows[0];if(!Array.isArray(r.closeHistory)||r.closeHistory.length!==4)return "";
- return '<details><summary>Completed-session chart · '+esc(r.session)+'</summary>'+closePath(r.closeHistory,r.price,r.session,r.returns?.[3])+'</details>';
+ const t=marketTapeModel(snapshot),matches=t.rows.filter(r=>r.symbol===symbol&&r.close!==null),raw=(snapshot.bulkMarket?.rows??[]).filter(r=>r.symbol===symbol&&r.session===t.session&&r.status==="COMPLETED_CLOSE");if(matches.length!==1||raw.length!==1||!Array.isArray(raw[0].closeHistory)||raw[0].closeHistory.length!==4)return "";
+ return '<details><summary>Completed-session chart · '+esc(t.session)+'</summary>'+closePath(raw[0].closeHistory,matches[0].close,t.session,matches[0].returns?.[3])+'</details>';
 }
 function hpWatchCard(i,n){
  const due=i.displayState==="REVIEW_DUE",conditional=i.displayState==="CONDITIONAL_SETUP",setup=due?"Review due":i.setup.replaceAll("_"," ").toLowerCase();
@@ -1044,7 +1044,7 @@ function hpCompactRows(rows,section){
  const body=rows.map(i=>{
  const due=i.displayState==="REVIEW_DUE"||retainedRefreshAt||Date.parse(i.reviewBy)<=Date.now();
  const symbol=i.instrument.split(":").at(-1),color=due||i.readiness==="DISCOVERED"?"muted":i.direction==="BULLISH"?"up":i.direction==="BEARISH"?"down":"muted";
- return '<details class="hp-compact"><summary><span class="hp-ticker"><b>'+esc(symbol)+'</b><small>'+esc(i.instrumentType??i.assetClass)+'</small></span><span class="'+color+'">'+esc(due?"Review due":i.setup.replaceAll("_"," ").toLowerCase())+'</span><span class="hp-compact-reason">'+esc(i.title)+'</span><small>'+esc(due?"Dated":i.displayState==="CONDITIONAL_SETUP"?"Conditional":i.compact?"Discovery":"Watch")+'</small></summary><div class="hp-compact-body"><p>'+esc(i.whyNow)+'</p><p><b>Next test:</b> '+esc(i.confirmation)+'</p>'+(i.invalidation?'<p><b>Invalidation:</b> '+esc(i.invalidation)+'</p>':"")+(i.countercase?'<p><b>Countercase:</b> '+esc(i.countercase)+'</p>':"")+(i.limitation?'<p>'+esc(i.limitation)+'</p>':"")+'<p class="small">'+esc(i.venue)+' · Review by '+esc(i.reviewBy)+' · '+hotpicksLink(i.identityUrl??i.evidence?.[0]?.url??"https://www.sec.gov/edgar/search/","Source / identity")+'</p>'+hpSelectedChart(i)+hotpicksSources(i.evidence)+'</div></details>';
+ return '<details class="hp-compact"><summary><span class="hp-ticker"><b>'+esc(symbol)+'</b><small>'+esc(i.instrumentType??i.assetClass)+'</small></span><span class="'+color+'">'+esc(due?"Review due":i.setup.replaceAll("_"," ").toLowerCase())+'</span><span class="hp-compact-reason">'+esc(i.title)+'</span><small>'+esc(due?"Dated":i.displayState==="CONDITIONAL_SETUP"?"Conditional":i.compact?"Discovery":"Watch")+'</small></summary><div class="hp-compact-body"><p>'+esc(i.whyNow)+'</p><p><b>Next test:</b> '+esc(i.confirmation)+'</p>'+(i.invalidation?'<p><b>Invalidation:</b> '+esc(i.invalidation)+'</p>':"")+(i.countercase?'<p><b>Countercase:</b> '+esc(i.countercase)+'</p>':"")+(i.limitation?'<p>'+esc(i.limitation)+'</p>':"")+'<p class="small">'+esc(i.venue)+' · Review by '+esc(i.reviewBy)+' · '+(i.identityUrl?hotpicksLink(i.identityUrl,"Instrument source"):i.evidence?.[0]?.url?hotpicksLink(i.evidence[0].url,"Research source"):"")+'</p>'+hpSelectedChart(i)+hotpicksSources(i.evidence)+'</div></details>';
  }).join("");
  return body;
 }
