@@ -111,3 +111,40 @@ export function storyJourneys(versions,reports,now=Date.now()){
  if(result.stories.length)result.status="CONNECTED_REVIEW_ONLY";
  return result;
 }
+
+// Calendar preparation uses only already qualified, source-dated review
+// records. It is not an event forecast, private presenter studio, or actual
+// reaction. Exact calendar ID and pre-event clock are required; a later
+// review must not rewrite the frozen pre-event record.
+export function calendarPreparation(journey,events,now=Date.now()){
+ if(!Array.isArray(journey?.stories)||!Array.isArray(events)||events.length>500||!Number.isFinite(now))return [];
+ const byId=new Map(),conflicts=new Set();
+ for(const e of events){
+  const t=date(e?.scheduledAt);
+  if(!id(e?.id)||!text(e?.title,200)||!Number.isFinite(t)||e.timeMode==="date_only"||!safeLink(e.scheduleUrl))continue;
+  if(byId.has(e.id)&&byId.get(e.id).scheduledAt!==e.scheduledAt)conflicts.add(e.id);
+  byId.set(e.id,e);
+ }
+ const groups=new Map();
+ for(const s of journey.stories.slice(0,8))for(const f of (s.entries??[]).slice(0,8)){
+  if(!f.eventKey?.startsWith("calendar:")||!marker(f.marker))continue;
+  const k=f.eventKey.slice(9),e=byId.get(k),t=date(f.asOf);
+  if(!e||conflicts.has(k)||!Number.isFinite(t)||t>=date(e.scheduledAt)||t>now||!f.sourceLinks?.includes(e.scheduleUrl))continue;
+  const g=groups.get(k)??[];g.push({f,e});groups.set(k,g);
+ }
+ const result=[];
+ for(const g of groups.values()){
+  g.sort((a,b)=>date(b.f.asOf)-date(a.f.asOf)||a.f.marker.localeCompare(b.f.marker));
+  const {f,e}=g[0];
+  // Conflicting same-clock preparation is not a valid frozen expectation.
+  const sig=x=>JSON.stringify([x.f.prior,x.f.observation,x.f.implication,x.f.countercase,x.f.nextTest,x.f.limitations]);
+  if(g.some(x=>date(x.f.asOf)===date(f.asOf)&&sig(x)!==sig(g[0])))continue;
+  result.push({eventId:e.id,title:e.title,scheduledAt:e.scheduledAt,scheduleUrl:e.scheduleUrl,
+   preparedAt:f.asOf,sourceDate:f.sourceDate,marker:f.marker,storyTitle:f.baseline.title,
+   state:now<date(e.scheduledAt)?"PRE_EVENT_RESEARCH":"OUTCOME_REVIEW_REQUIRED",
+   leadHours:(date(e.scheduledAt)-date(f.asOf))/3600000,
+   expectation:f.prior,setup:f.observation,conditionalView:f.implication,countercase:f.countercase,nextTest:f.nextTest,limitations:f.limitations,
+   actualReaction:"NOT_EVALUATED",earlierMarkers:[...new Set(g.slice(1).map(x=>x.f.marker))].filter(x=>x!==f.marker).slice(0,5)});
+ }
+ return result.sort((a,b)=>date(a.scheduledAt)-date(b.scheduledAt)).slice(0,8);
+}
