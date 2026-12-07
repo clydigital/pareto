@@ -39,14 +39,31 @@ export function overlayOwnerMarket(base,row,now=Date.now()){
  }
  return {...base,...market,...(watchdog?{collectionWatchdog:watchdog}:{}),privateMarket:{revision:row.revision,asOf:s.generatedAt,session:s.expectedSession,stale:now-Date.parse(s.generatedAt)>24*3600000},hostedNotice:base.hostedNotice+" Market snapshot · "+s.generatedAt+" · revision "+row.revision+"."};
 }
-let token=null,expires=0,epoch=0,timer=null,accessState="SIGNED_OUT";
+export const REMEMBER_KEY="pareto-owner-refresh-v1";
+const REMEMBER_MS=30*86400000,LOCK_NAME="pareto-owner-session-v1";
+let token=null,expires=0,epoch=0,timer=null,accessState="SIGNED_OUT",sessionId=null,volatileRecord=null,renewal=null;
+const persistent=()=>typeof navigator!=="undefined"&&!!navigator.locks?.request;
+function locked(fn){return persistent()?navigator.locks.request(LOCK_NAME,fn):fn();}
+export function validRemembered(r,now=Date.now()){
+ return !!r&&typeof r.id==="string"&&/^[0-9a-f-]{36}$/.test(r.id)&&typeof r.refreshToken==="string"&&r.refreshToken.length>0&&r.refreshToken.length<=16000&&Number.isFinite(r.until)&&r.until>now&&r.until<=now+REMEMBER_MS+60000;
+}
+function saved(){
+ if(!persistent())return validRemembered(volatileRecord)?volatileRecord:null;
+ try{const r=JSON.parse(localStorage.getItem(REMEMBER_KEY)||"null");return validRemembered(r)?r:null;}catch{return validRemembered(volatileRecord)?volatileRecord:null;}
+}
+function save(r){volatileRecord=r;if(persistent())try{localStorage.setItem(REMEMBER_KEY,JSON.stringify(r));}catch{}}
+function forget(){volatileRecord=null;try{localStorage.removeItem(REMEMBER_KEY);}catch{}}
+function sessionResponse(auth){
+ if(typeof auth?.access_token!=="string"||!auth.access_token.length||auth.access_token.length>16000||typeof auth.refresh_token!=="string"||!auth.refresh_token.length||auth.refresh_token.length>16000||!Number.isFinite(auth.expires_in)||auth.expires_in<=0)throw Error("Invalid auth");
+ return {access:auth.access_token,refresh:auth.refresh_token,expires:Date.now()+Math.min(3600,auth.expires_in)*1000};
+}
 const $=id=>document.getElementById(id);
 function status(label,tip=""){const b=$("auth-open");if(b){b.textContent=label;b.title=tip;}}
 function changed(){window.dispatchEvent(new Event("pareto-auth-change"));}
 async function request(path,t=null,body=null){
  const headers={apikey:PUBLIC_KEY,...(t?{Authorization:"Bearer "+t}:{}),...(body?{"Content-Type":"application/json"}:{})};
  const r=await fetch(PROJECT+path,{headers,method:body?"POST":"GET",...(body?{body:JSON.stringify(body)}:{}),cache:"no-store",credentials:"omit",redirect:"error",signal:AbortSignal.timeout(15000)});
- if(!r.ok)throw Error("Owner read rejected");const reader=r.body?.getReader();if(!reader)throw Error("Missing owner response");
+ if(!r.ok){const err=Error("Owner read rejected");err.status=r.status;throw err;}const reader=r.body?.getReader();if(!reader)throw Error("Missing owner response");
  let size=0,bodyText="";const decoder=new TextDecoder();try{while(true){const v=await reader.read();if(v.done)break;size+=v.value.length;if(size>2100000)throw Error("Owner response too large");bodyText+=decoder.decode(v.value,{stream:true});}return JSON.parse(bodyText+decoder.decode());}
  finally{await reader.cancel().catch(()=>{});}
 }
@@ -55,10 +72,47 @@ async function ownerRow(t){
  if(!Array.isArray(rows)||rows.length!==1||!Number.isSafeInteger(rows[0].revision)||!rows[0].snapshot)throw Error("Account not authorized for market snapshot");
  return rows[0];
 }
-function clear(message="Sign in"){
- epoch++;token=null;expires=0;accessState="SIGNED_OUT";if(timer!==null)clearTimeout(timer);timer=null;status(message,"Public research remains open.");changed();
+function clear(message="Sign in",state="SIGNED_OUT"){
+ epoch++;token=null;expires=0;sessionId=null;accessState=state;if(timer!==null)clearTimeout(timer);timer=null;status(message,"Public research remains open.");changed();
+}
+function scheduleRenewal(delay){
+ if(timer!==null)clearTimeout(timer);
+ timer=setTimeout(()=>{void renew();},Math.max(1000,delay));
+}
+function activate(auth,id){
+ token=auth.access;expires=auth.expires;sessionId=id;accessState="CONNECTED";
+ status("Sign out","Signed in · this browser remembers your session for 30 days of inactivity.");
+ scheduleRenewal(expires-Date.now()-60000);changed();
+}
+function renew(){
+ if(renewal)return renewal;
+ const e=epoch;
+ renewal=Promise.resolve(locked(async()=>{
+  if(e!==epoch)return;
+  const record=saved();
+  if(!record){forget();clear();return;}
+  if(sessionId&&sessionId!==record.id){clear();return;}
+  sessionId=record.id;
+  try{
+   const auth=sessionResponse(await request("/auth/v1/token?grant_type=refresh_token",null,{refresh_token:record.refreshToken}));
+   if(e!==epoch)return;
+   // Save the rotated refresh token before another network request. Never
+   // retain an access token in persistent browser storage.
+   save({id:record.id,refreshToken:auth.refresh,until:Date.now()+REMEMBER_MS});
+   await ownerRow(auth.access);
+   if(e===epoch)activate(auth,record.id);
+  }catch(err){
+   if(e!==epoch)return;
+   if([400,401,403].includes(err?.status)){forget();clear("Sign in","AUTH_FAILED");return;}
+   // Transient network failures must not erase a valid remembered session.
+   if(Date.now()>=expires){token=null;accessState="CONNECTING";status("Reconnect","Saved session · retrying connection");changed();}
+   scheduleRenewal(60000);
+  }
+ })).finally(()=>{renewal=null;});
+ return renewal;
 }
 export async function readOptionalOwnerMarket(base){
+ if(token&&expires-Date.now()<=60000)await renew();
  const t=token,e=epoch;if(!t||Date.now()>=expires)return {...base,marketAccess:accessState};
  try{const row=await ownerRow(t);if(e!==epoch||t!==token||Date.now()>=expires)return base;
  let next=overlayOwnerMarket(base,row);accessState=next.privateMarket?"CONNECTED":"SESSION_MISMATCH";
@@ -69,23 +123,39 @@ export async function readOptionalOwnerMarket(base){
 }
 export function initOwnerMarket(){
  const b=$("auth-open");if(!b)return;
- // One ordinary account control; no separate market access action.
  b.addEventListener("click",async()=>{
-  if(token){const old=token;clear();fetch(PROJECT+"/auth/v1/logout?scope=local",{method:"POST",headers:{apikey:PUBLIC_KEY,Authorization:"Bearer "+old},credentials:"omit",redirect:"error"}).catch(()=>{});return;}
+  if(token||sessionId&&accessState!=="CONNECTING"){
+   const old=token,id=sessionId;clear();
+   await locked(async()=>{
+    const record=saved();if(record&&id&&record.id!==id)return;
+    forget();
+    let access=old;
+    if(!access&&record)try{access=sessionResponse(await request("/auth/v1/token?grant_type=refresh_token",null,{refresh_token:record.refreshToken})).access;}catch{}
+    if(access)await fetch(PROJECT+"/auth/v1/logout?scope=local",{method:"POST",headers:{apikey:PUBLIC_KEY,Authorization:"Bearer "+access},credentials:"omit",redirect:"error",signal:AbortSignal.timeout(10000)}).catch(()=>{});
+   });return;
+  }
+  if(accessState==="CONNECTING"&&saved()){void renew();return;}
   try{if(!isDeskEntry(location.href))throw Error("Unexpected site");const flow=await createFlow(PROJECT);sessionStorage.setItem(STORAGE_KEY,JSON.stringify({...flow.pending,returnHash:safeDeskHash(location.hash)}));location.assign(flow.url);}
   catch{accessState="AUTH_FAILED";status("Sign in","Unable to start sign-in. Retry from this desk.");changed();}
  });
+ window.addEventListener("storage",event=>{
+  if(event.key!==REMEMBER_KEY&&event.key!==null)return;
+  const record=saved();
+  if(sessionId&&(!record||record.id!==sessionId))clear();
+ });
+ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&saved()&&(!token||expires-Date.now()<=60000))void renew();});
  const u=new URL(location.href);
- if(!u.searchParams.has("code")&&!u.searchParams.has("error")&&!u.searchParams.has("error_code")&&!/access_token|refresh_token|error_description/.test(u.hash))return;
- let pending=null;try{const saved=sessionStorage.getItem(STORAGE_KEY);sessionStorage.removeItem(STORAGE_KEY);pending=saved?JSON.parse(saved):null;}catch{}
+ if(!u.searchParams.has("code")&&!u.searchParams.has("error")&&!u.searchParams.has("error_code")&&!/access_token|refresh_token|error_description/.test(u.hash)){
+  if(saved()){accessState="CONNECTING";status("Connecting…","Restoring your remembered session");void renew();}
+  return;
+ }
+ let pending=null;try{const record=sessionStorage.getItem(STORAGE_KEY);sessionStorage.removeItem(STORAGE_KEY);pending=record?JSON.parse(record):null;}catch{}
  history.replaceState(null,"",CALLBACK+safeDeskHash(pending?.returnHash));
- accessState="CONNECTING";const e=++epoch;
- void (async()=>{let candidate=null;try{
-  const auth=await request("/auth/v1/token?grant_type=pkce",null,consumeCallback(u.href,pending));
-  if(typeof auth?.access_token!=="string"||auth.access_token.length>16000||!Number.isFinite(auth.expires_in)||auth.expires_in<=0)throw Error("Invalid auth");
-  candidate=auth.access_token;await ownerRow(candidate);
-  if(e!==epoch)return;token=candidate;accessState="CONNECTED";expires=Date.now()+Math.min(3600,auth.expires_in)*1000;
-  timer=setTimeout(()=>clear("Sign in"),Math.max(0,expires-Date.now()));
-  status("Sign out","Signed in · market observations load automatically.");changed();
- }catch{if(e===epoch){accessState="AUTH_FAILED";status("Sign in","Sign-in unavailable or account not authorized. Public research remains open.");changed();}}})();
+ accessState="CONNECTING";status("Connecting…","Verifying authorized exchange access");const e=++epoch;
+ void locked(async()=>{try{
+  const auth=sessionResponse(await request("/auth/v1/token?grant_type=pkce",null,consumeCallback(u.href,pending)));
+  await ownerRow(auth.access);
+  if(e!==epoch)return;
+  const id=crypto.randomUUID();save({id,refreshToken:auth.refresh,until:Date.now()+REMEMBER_MS});activate(auth,id);
+ }catch{if(e===epoch){clear("Sign in","AUTH_FAILED");}}});
 }
