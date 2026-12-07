@@ -1,4 +1,4 @@
-import {compactOfficialObservations,packObservationEntry} from "../collectors/official-observation-packing.ts";
+import {compactOfficialObservations,packObservationEntry,unpackObservationValue} from "../collectors/official-observation-packing.ts";
 import {recoveryJobs,fetchRecovery,recoveryHealth} from "../collectors/public-source-recovery.ts";
 import {fetchTwseRevenue} from "../collectors/twse-revenue.ts";
 import {SEC_FACT_ISSUERS,fetchSecCompanyFacts} from "../collectors/sec-companyfacts.ts";
@@ -33,6 +33,9 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  if(retryIds.has(id)){const elapsed=+now-Date.parse(retry[id]??"");if(elapsed>=0&&elapsed<ttl*3600000){results.push({id,status:prior?"RETAINED_UNAVAILABLE":"UNAVAILABLE",reason:"RETRY_COOLDOWN"});return;}retry[id]=now.toISOString();}
  try{
  const value=await fn();if(Array.isArray(value)&&!value.length)throw Error("No observations");
+ // A stale mirror of the rolling national release must not erase a newer CPI month.
+ if(id==="jp-cpi"&&prior){const previous=unpackObservationValue(prior.value);
+ if(Array.isArray(previous)&&Array.isArray(value)&&previous.some((x:any)=>x.id==="JP_CPI_YOY"&&typeof x.date==="string"&&value.every((v:any)=>v.date<x.date))){results.push({id,status:"RETAINED_UNAVAILABLE",reason:"OLDER_REFERENCE_PERIOD"});return;}}
  const candidate=packObservationEntry(cacheEntry(value,clock(),prior));
  // Reserve space for receipts and subsequent preparation. Keep an existing
  // observation if replacement cannot fit, rather than abort the whole refresh.
