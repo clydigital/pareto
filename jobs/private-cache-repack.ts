@@ -1,10 +1,11 @@
+import {compactOfficialObservations} from "../collectors/official-observation-packing.ts";
 import {packFourHour} from "../collectors/four-hour.ts";
 import {marketInput,HISTORY,FOUR_H_CORE} from "./hosted-market-pilot.ts";
 import {packTwelveHistory,parseTwelveHistory} from "../collectors/twelve-data-history.ts";
 import {cacheEntry} from "../collectors/official-sources.ts";
 // Cache-only maintenance. Never delete observations, replace source dates,
 // change quota counters or rebuild history from a different provider.
-export function repackPrivateMarketCache(cache:any,now:Date){
+function repackMarketOnly(cache:any,now:Date){
  if(cache?.version!==1||!cache.entries||typeof cache.entries!=="object")throw Error("Invalid cache");
  const original=cache.entries["market-pilot"],raw=original?.value;
  if(!raw||typeof raw!=="object")return {payload:cache,results:[],savedBytes:0};
@@ -28,4 +29,9 @@ export function repackPrivateMarketCache(cache:any,now:Date){
  const next={...cache,entries:{...cache.entries,"market-pilot":{...cacheEntry({...raw,history,fourHour},now,original),checkedAt:original.checkedAt,changedAt:original.changedAt}}};
  const savedBytes=Buffer.byteLength(JSON.stringify(cache))-Buffer.byteLength(JSON.stringify(next));
  return savedBytes>0&&results.some(x=>x.status==="REPACKED")?{payload:next,results,savedBytes}:{payload:cache,results,savedBytes:0};
+}
+
+export function repackPrivateMarketCache(cache:any,now:Date){
+ const market=repackMarketOnly(cache,now),official=compactOfficialObservations(market.payload);
+ return {payload:official.payload,results:[...market.results,...official.results],savedBytes:market.savedBytes+official.savedBytes};
 }

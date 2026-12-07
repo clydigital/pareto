@@ -1,3 +1,4 @@
+import {compactOfficialObservations,packObservationEntry} from "../collectors/official-observation-packing.ts";
 import {recoveryJobs,fetchRecovery,recoveryHealth} from "../collectors/public-source-recovery.ts";
 import {fetchTwseRevenue} from "../collectors/twse-revenue.ts";
 import {SEC_FACT_ISSUERS,fetchSecCompanyFacts} from "../collectors/sec-companyfacts.ts";
@@ -22,7 +23,7 @@ export function fitsOfficialCache(old:Record<string,unknown>,entries:Record<stri
 export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()){
  const lock=join(dir,".official-lock"),handle=await open(lock,"wx",0o600),tmp=join(dir,".official-"+randomUUID());
  try{
- const old=await loadObject(dir,"official-cache.json",2_000_000),entries=(old.version===1&&old.entries&&typeof old.entries==="object"&&!Array.isArray(old.entries)?old.entries:{}) as Record<string,CacheEntry>,results: {id:string;status:string;reason?:string}[]=[];
+ const old=compactOfficialObservations(await loadObject(dir,"official-cache.json",2_000_000)).payload,entries=(old.version===1&&old.entries&&typeof old.entries==="object"&&!Array.isArray(old.entries)?old.entries:{}) as Record<string,CacheEntry>,results: {id:string;status:string;reason?:string}[]=[];
  const retryIds=new Set(['my-fx','my-cpi','my-labour','eia-weekly','de2y','twse-revenue-2330',...Object.keys(BLS_DIRECT).map(s=>'bls-direct-'+s),...recoveryJobs]),retryKey='official-source-attempts',rawRetry=entries[retryKey]?.value;
  const retry:Record<string,string>=rawRetry&&typeof rawRetry==='object'&&!Array.isArray(rawRetry)?Object.fromEntries(Object.entries(rawRetry).filter(([id,v])=>retryIds.has(id)&&typeof v==='string'&&Number.isFinite(Date.parse(v)))) as Record<string,string>:{};
  const run=async(id:string,ttl:number,fn:()=>Promise<unknown>)=>{
@@ -31,7 +32,7 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  if(retryIds.has(id)){const elapsed=+now-Date.parse(retry[id]??"");if(elapsed>=0&&elapsed<ttl*3600000){results.push({id,status:prior?"RETAINED_UNAVAILABLE":"UNAVAILABLE",reason:"RETRY_COOLDOWN"});return;}retry[id]=now.toISOString();}
  try{
  const value=await fn();if(Array.isArray(value)&&!value.length)throw Error("No observations");
- const candidate=cacheEntry(value,clock(),prior);
+ const candidate=packObservationEntry(cacheEntry(value,clock(),prior));
  // Reserve space for receipts and subsequent preparation. Keep an existing
  // observation if replacement cannot fit, rather than abort the whole refresh.
  if(!fitsOfficialCache(old,entries,id,candidate)){results.push({id,status:prior?"RETAINED_UNAVAILABLE":"CACHE_BUDGET_DEFERRED",reason:"CACHE_CAPACITY"});return;}
