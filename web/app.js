@@ -1036,8 +1036,15 @@ function hpSelectedChart(i){
 function hpTechnicalModel(s,i,retained=false){
  if(!s||s.publicResearch&&!s.privateMarket)return {state:"OWNER_ACCESS"};
  if(!i||i.assetClass!=="STOCK"||!/^US:[A-Z0-9.-]+$/.test(i.instrument))return {state:"NO_EXACT_SERIES"};
- const symbol=i.instrument.slice(3),rows=(s.rows??[]).filter(r=>r.symbol===symbol),r=rows.length===1?rows[0]:null,session=s.expectedSession;
- if(!r||!session||r.status!=="INDICATIVE"||r.session!==session||r.scan?.asOf!==session||r.scan?.recentSessionQuality?.status!=="VERIFIED"||r.scan.recentSessionQuality.expectedSession!==session||!Number.isFinite(r.price)||r.price<=0)return {state:"UNAVAILABLE",symbol};
+ const symbol=i.instrument.slice(3),rows=(s.rows??[]).filter(r=>r.symbol===symbol),session=s.expectedSession;
+ const qualified=r=>r&&session&&r.status==="INDICATIVE"&&r.session===session&&r.scan?.asOf===session&&r.scan?.recentSessionQuality?.status==="VERIFIED"&&r.scan.recentSessionQuality.expectedSession===session&&!r.scan.recentSessionQuality.missingSessions?.length&&!r.scan.recentSessionQuality.unexpectedSessions?.length&&Number.isFinite(r.price)&&r.price>0;
+ if(rows.length>1)return {state:"UNAVAILABLE",symbol};
+ let r=rows[0],shared=false;
+ if(!qualified(r)){
+  const a=(s.sharedMarket?.rows??[]).filter(x=>x.symbol===symbol),h=a.length===1?a[0]:null,t=h?.technical;
+  if(!session||!h||h.session!==session||h.disagree!==false||t?.contractVersion!=="pareto-native-technicals/1"||t.asOf!==session||!Number.isFinite(h.technicalClose)||h.technicalClose<=0)return {state:"UNAVAILABLE",symbol};
+  shared=true;r={symbol,price:h.technicalClose,scan:{observations:Object.entries(t.frames??{}).flatMap(([frame,entries])=>Object.entries(entries??{}).map(([n,b])=>({frame,period:Number(n),multiplier:Number(n)<=50?1:Number(n)===100?0.5:0.25,asOf:session,ema:b.basis,lower:b.lower,upper:b.upper,warmup:b.warmup})))},momentum:Number.isFinite(t.stochRsiD)?[{frame:"D",d:t.stochRsiD,status:"INDICATIVE",asOf:session}]:[]};
+ }
  const bands=[],momentum=[];
  const periods={20:1,50:1,100:0.5,200:0.25};
  for(const frame of ["D","W","M"]){
@@ -1058,7 +1065,7 @@ function hpTechnicalModel(s,i,retained=false){
  const changes=(s.technicalChanges?.items??[]).filter(e=>e.symbol===symbol&&e.asOf===session).slice(0,4);
  const levels=bands.flatMap(b=>["lower","ema","upper"].map(k=>({frame:b.frame,period:b.period,key:k,value:b[k]})));
  const nearest=(side)=>levels.filter(l=>side==="above"?l.value>r.price:l.value<r.price).sort((a,b)=>Math.abs(a.value-r.price)-Math.abs(b.value-r.price)||a.period-b.period)[0]??null;
- return {state:retained||s.privateMarket?.stale?"DATED":"COMPLETED",symbol,session,close:r.price,bands,momentum,signals:signals.slice(0,8),changes,above:nearest("above"),below:nearest("below"),row:r};
+ return {state:retained||s.privateMarket?.stale?"DATED":"COMPLETED",symbol,session,close:r.price,bands,momentum,signals:signals.slice(0,8),changes,above:nearest("above"),below:nearest("below"),shared};
 }
 function hpTechnicalCard(i){
  const t=hpTechnicalModel(snapshot,i,!!retainedRefreshAt);
@@ -1075,7 +1082,7 @@ function hpTechnicalCard(i){
  const events=t.signals.map(x=>'<div class="small">'+esc(x.frame+" "+x.period+" · "+x.label+" · "+x.state.replaceAll("_"," ")+" · "+x.count+" close(s)")+'</div>').join("");
  const changes=t.changes.map(x=>'<div class="small">'+esc(x.frame+" · "+x.title)+" · "+esc(x.detail)+'</div>').join("");
  const crosses=t.momentum.filter(m=>["BULLISH","BEARISH"].includes(m.cross)).map(m=>'<div class="small">'+esc(m.frame+" Stoch RSI "+m.cross.toLowerCase()+" crossover · D "+fmt(m.d))+'</div>').join("");
- return '<section class="hp-tech">'+title+'<div class="hp-tech-head"><span class="price">'+price+'</span><span class="small">'+esc(t.state==="DATED"?"Dated snapshot · recheck":"Completed reference · not live")+' · '+esc(t.session)+'</span></div>'+visuals+'<div class="hp-conditions"><div><b>Nearest band level above</b><p>'+level(t.above)+'</p></div><div><b>Nearest band level below</b><p>'+level(t.below)+'</p></div></div><div class="hp-tech-signals"><b>Observed scanner signals</b>'+ (events+changes+crosses||'<p class="small">No qualifying event in available observations.</p>')+'</div><details><summary>All D/W/M EMA levels &amp; momentum</summary>'+frames+'<div class="vertical-frames">'+["D","W","M"].map(f=>verticalMomentum(t.momentum.find(m=>m.frame===f),f)).join("")+'</div>'+btn("Full instrument","instrument",t.symbol)+'</details><p class="small">Band boundaries are reference levels, not validated support/resistance or entry targets. Indicator seed/chart parity and live trigger are not certified.</p></section>';
+ return '<section class="hp-tech">'+title+'<div class="hp-tech-head"><span class="price">'+price+'</span><span class="small">'+esc(t.state==="DATED"?"Dated snapshot · recheck":"Completed reference · not live")+' · '+esc(t.session)+(t.shared?" · shared native history":" · core scanner")+'</span></div>'+visuals+'<div class="hp-conditions"><div><b>Nearest band level above</b><p>'+level(t.above)+'</p></div><div><b>Nearest band level below</b><p>'+level(t.below)+'</p></div></div><div class="hp-tech-signals"><b>Observed scanner signals</b>'+ (events+changes+crosses||'<p class="small">No qualifying event in available observations.</p>')+'</div><details><summary>All D/W/M EMA levels &amp; momentum</summary>'+frames+'<div class="vertical-frames">'+["D","W","M"].map(f=>verticalMomentum(t.momentum.find(m=>m.frame===f),f)).join("")+'</div>'+(t.shared?"":btn("Full instrument","instrument",t.symbol))+'</details><p class="small">Band boundaries are reference levels, not validated support/resistance or entry targets. Indicator seed/chart parity and live trigger are not certified.</p></section>';
 }
 function hpFundamentalCard(i){
  const evidence=(i.evidence??[]).filter(e=>["ISSUER","OFFICIAL_MACRO","OTHER_PRIMARY","EVENT"].includes(e.family));
