@@ -119,3 +119,5 @@
 .market-performance th{position:sticky;top:0;z-index:1}
 
 .hotpicks-widget,.hotpick-widget{width:100%;border:0;display:block;background:#131722}.hotpick-widget{max-width:100%}
+
+.hp-focus{display:grid;gap:12px}.hp-idea{border:1px solid var(--line);border-radius:8px;padding:14px;margin:8px 0}.hp-idea-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.hp-idea-top h3{font-size:23px;margin:4px 0}.hp-direction{text-align:right;flex-shrink:0}.hp-direction b{text-transform:uppercase;letter-spacing:.03em}.hp-why{font-size:15px;line-height:1.5;margin:12px 0}.hp-conditions{display:grid;grid-template-columns:1fr 1fr;gap:12px}.hp-conditions p{font-size:13px;line-height:1.45;margin:5px 0 12px}.hp-conditions>div{border-top:1px solid var(--line);padding-top:9px}.hp-filters{flex-wrap:wrap}.hp-more{margin-top:12px}.hp-idea details{margin-top:9px}.hp-idea .toolbar{flex-wrap:wrap}.hp-idea .eyebrow{overflow-wrap:anywhere}@media(max-width:650px){.hp-idea-top{flex-wrap:wrap}.hp-direction{text-align:left}.hp-conditions{grid-template-columns:1fr}.hp-idea{padding:10px}}
