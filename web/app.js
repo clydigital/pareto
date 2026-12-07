@@ -1095,22 +1095,27 @@ function hpFundamentalCard(i){
 }
 function hpWatchCard(i,priority=false){
  const due=i.displayState==="REVIEW_DUE"||!!retainedRefreshAt||Date.parse(i.reviewBy)<=Date.now(),discovery=i.readiness==="DISCOVERED"||i.compact===true,conditional=!due&&i.displayState==="CONDITIONAL_SETUP";
- const setup=i.setup.replaceAll("_"," ").toLowerCase();
- const color=due?"muted":i.direction==="BULLISH"?"up":i.direction==="BEARISH"?"down":"muted";
+ const setup=i.setup.replaceAll("_"," ").toLowerCase(),color=due?"muted":i.direction==="BULLISH"?"up":i.direction==="BEARISH"?"down":"muted";
  const symbol=i.instrument.includes("|")?i.instrument.replaceAll("US:","").replaceAll("|"," / "):i.instrument.split(":").at(-1);
  const state=due?"Review due":conditional?"Conditional setup · not triggered":discovery?"Discovery only":"Research watch";
- const t=hpTechnicalModel(snapshot,i,!!retainedRefreshAt);
- const available=["COMPLETED","DATED"].includes(t.state);
- const m=available?t.momentum.find(x=>x.frame==="D"):null;
- const level=l=>l?'<b>'+fmt(l.value)+'</b><small>'+esc(l.frame+" "+l.period+" "+l.key)+'</small>':'<b>—</b><small>Unavailable</small>';
- const metrics=available?'<div class="hp-metrics"><div><small>Close</small><b>'+fmt(t.close)+'</b><small>'+esc(t.session)+'</small></div><div><small>Level above</small>'+level(t.above)+'</div><div><small>Level below</small>'+level(t.below)+'</div><div><small>Stoch RSI D</small><b class="'+(m?.d>=80?"down":m?.d<=20?"up":"muted")+'">'+(m?fmt(m.d):"—")+'</b><small>'+(m?m.d>=80?"Overbought":m.d<=20?"Oversold":"Neutral":"Unavailable")+'</small></div></div>':'<p class="hp-missing small">'+esc(t.state==="OWNER_ACCESS"?"Connect exchange data for technicals":t.state==="NO_EXACT_SERIES"?"Exact technical series unavailable":"Technical history unavailable")+'</p>';
- const signal=available?(t.changes[0]?t.changes[0].frame+" · "+t.changes[0].title:t.signals[0]?t.signals[0].frame+" "+t.signals[0].period+" · "+t.signals[0].label:"No qualifying event in available observations"):null;
- const fact=(i.evidence??[]).find(e=>["ISSUER","OFFICIAL_MACRO","OTHER_PRIMARY","EVENT"].includes(e.family));
  const setupClass=due?"hp-dated":conditional?"hp-conditional":discovery?"hp-discovery":"hp-research";
- return '<article class="hp-idea hp-pick '+setupClass+'" data-hp-pick="'+esc(i.instrument)+'"><div class="hp-idea-top"><div class="hp-id"><div class="eyebrow">'+esc(i.instrumentType??i.assetClass??"MARKET")+' · '+esc(i.venue??"")+'</div><h3>'+esc(symbol)+'</h3></div><div class="hp-direction"><b class="'+color+'">'+esc(setup)+'</b><div class="hp-status">'+esc(state)+'</div>'+(priority&&!due?'<span class="hp-priority">Priority</span>':"")+'</div></div><h4 class="hp-pick-title">'+esc(i.title)+'</h4><p class="hp-why" aria-label="Trade reasoning">'+esc(i.whyNow)+'</p>'+metrics+(signal?'<p class="hp-signal small"><b>Observed:</b> '+esc(signal)+'</p>':"")+'<div class="hp-conditions"><div><b>Watch for</b><p>'+esc(i.confirmation)+'</p></div><div><b>Invalidation / risk</b><p>'+esc(i.invalidation??"Not qualified · verify before trading")+'</p></div></div>'+(fact?'<p class="hp-fact small"><b>Catalyst evidence:</b> '+esc(fact.claim)+' · '+esc(fact.basis.replaceAll("_"," "))+'</p>':"")+'<details class="hp-card-detail"><summary>Technical card, fundamentals &amp; reasoning</summary>'+hpTechnicalCard(i)+hpFundamentalCard(i)+hpSelectedChart(i)+(i.countercase?'<p><b>Countercase:</b> '+esc(i.countercase)+'</p>':"")+(i.limitation?'<p><b>Limitation:</b> '+esc(i.limitation)+'</p>':"")+'<p class="small">Review by '+esc(i.reviewBy)+' · '+esc(i.confidence??"Unqualified discovery")+'</p>'+hotpicksSources(i.evidence)+(i.chartUrl?hotpicksLink(i.chartUrl,"Open chart"):"")+'</details></article>';
+ return '<article class="hp-idea hp-pick '+setupClass+'" data-hp-pick="'+esc(i.instrument)+'"><div class="hp-idea-top"><div class="hp-id"><div class="eyebrow">'+esc(i.instrumentType??i.assetClass??"MARKET")+' · '+esc(i.venue??"")+'</div><h3>'+esc(symbol)+'</h3></div><div class="hp-direction"><b class="'+color+'">'+esc(setup)+'</b><div class="hp-status">'+esc(state)+'</div>'+(priority&&!due?'<span class="hp-priority">Priority</span>':"")+'</div></div><h4 class="hp-pick-title">'+esc(i.title)+'</h4><p class="hp-why" aria-label="Trade reasoning">'+esc(i.whyNow)+'</p>'+hpTechnicalCard(i)+hpFundamentalCard(i)+'<div class="hp-conditions"><div><b>Watch for</b><p>'+esc(i.confirmation)+'</p></div><div><b>Invalidation / risk</b><p>'+esc(i.invalidation??"Not qualified · verify before trading")+'</p></div></div>'+(i.countercase?'<p class="hp-fact small"><b>Countercase:</b> '+esc(i.countercase)+'</p>':"")+(i.limitation?'<p class="hp-fact small"><b>Limitation:</b> '+esc(i.limitation)+'</p>':"")+'<p class="small hp-review">Review by '+esc(i.reviewBy)+' · '+esc(i.confidence??"Unqualified discovery")+'</p>'+hpSelectedChart(i)+'<details class="hp-card-detail"><summary>Original evidence &amp; source links</summary>'+hotpicksSources(i.evidence)+(i.chartUrl?hotpicksLink(i.chartUrl,"Open chart"):"")+'</details></article>';
 }
-function hpCompactRows(rows,section){
- return rows.length?'<div class="hp-pick-grid">'+rows.map(i=>hpWatchCard(i,false)).join("")+'</div>':"";
+function hpCompactRows(rows,section,priorityIds=new Set()){
+ return rows.length?'<div class="hp-pick-grid">'+rows.map(i=>hpWatchCard(i,priorityIds.has(i.id))).join("")+'</div>':"";
+}
+function hpRankSections(selected,leads,now){
+ const all=[...selected.top,...selected.rest,...leads],priority=new Set(selected.top.map(i=>i.id));
+ const due=i=>i.displayState==="REVIEW_DUE"||!!retainedRefreshAt||Date.parse(i.reviewBy)<=now;
+ const discovery=i=>i.readiness==="DISCOVERED"||i.compact===true;
+ const active=all.filter(i=>!due(i));
+ const groups=[
+ {title:selected.qualified?"Rank A · Priority conditional setups":"Rank A · Priority research watches",note:selected.qualified?"Conditional setups, not triggered trades.":"Highest-priority research; no confirmed entry.",rows:active.filter(i=>priority.has(i.id))},
+ {title:"Rank B · Other research watches",note:"Additional qualified research and conditional setups.",rows:active.filter(i=>!priority.has(i.id)&&!discovery(i))},
+ {title:"Rank C · Emerging opportunities",note:"Discovery leads to investigate; not qualified entries.",rows:active.filter(i=>!priority.has(i.id)&&discovery(i))},
+ {title:"Review due · Previous edition",note:"Dated context only. Recheck before trading.",rows:all.filter(due)}
+ ];
+ return groups.filter(g=>g.rows.length).map(g=>'<section class="hp-rank-section"><div class="hp-rank-heading"><h3>'+esc(g.title)+' <span>'+g.rows.length+'</span></h3><p class="small">'+esc(g.note)+'</p></div>'+hpCompactRows(g.rows,null,priority)+'</section>').join("");
 }
 function hotpicksPage(){
  const now=Date.now(),retained=!snapshot&&hotpicksLastPublic,source=snapshot??hotpicksLastPublic,v=source?.hotpicksV2;
@@ -1119,13 +1124,12 @@ function hotpicksPage(){
  const selected=hpWatchRows(section,hpFilters[hotpicksFilter],now),story=markRetained(v?.stories),leadsSection=markRetained(v?.leads);
  const known=new Set((section?.rows??[]).map(i=>i.instrument));
  const leads=(leadsSection?.rows??[]).filter(i=>!known.has(i.instrument)&&hpMatches(i,hpFilters[hotpicksFilter])).map(i=>({...i,displayState:leadsSection.state==="REVIEW_DUE"||Date.parse(leadsSection.validUntil)<=now?"REVIEW_DUE":i.displayState}));
- const ordered=[...selected.top,...selected.rest],priorityIds=new Set(selected.top.map(i=>i.id));
- const visibleCards=ordered.length?'<div class="hp-focus hp-pick-grid">'+ordered.map(i=>hpWatchCard(i,priorityIds.has(i.id))).join("")+'</div>':"";
+ const rankedCards=hpRankSections(selected,leads,now);
  const filter='<div class="toolbar hp-filters">'+Object.keys(hpFilters).map(k=>btn(k,"hpfilter",k,k===hotpicksFilter)).join("")+'</div>';
  const coverage=section?'<p class="small">'+esc(section.state.replaceAll("_"," "))+' · Research '+esc(section.asOf??"—")+' · '+(selected.total+leads.length)+' visible · '+selected.total+' research watches · '+leads.length+' discovery leads · '+selected.qualified+' conditional setups'+(section.legacy?' · legacy edition; no confirmed entries':"")+((section.rejected??0)+(leadsSection?.rejected??0)>0?' · '+((section.rejected??0)+(leadsSection?.rejected??0))+' invalid cards omitted':"")+'</p>':'';
- const main=card("Pareto Brain · US trade & watch today",'<div class="inside">'+filter+coverage+(ordered.length?'<h3 class="hp-section-title">'+(selected.qualified?"Research watches · conditional setups marked":"Research watches · no qualified setup")+'</h3>'+visibleCards:empty(section?.state==="CONFLICT"?"Conflicting selections withheld.":section?"No watches in this filter.":"Awaiting the first validated research edition. Trending discovery is still available."))+(section?.marker&&snapshot?'<p class="small">'+btn("Read research edition","report",section.marker)+'</p>':"")+'</div>',"Watchlist, not orders. Price/trigger confirmation and risk management remain separate.");
+ const main=card("Pareto Brain · US trade & watch today",'<div class="inside">'+filter+coverage+(rankedCards||empty(section?.state==="CONFLICT"?"Conflicting selections withheld.":section?"No watches in this filter.":"Awaiting the first validated research edition. Trending discovery is still available."))+(section?.marker&&snapshot?'<p class="small">'+btn("Read research edition","report",section.marker)+'</p>':"")+'</div>',"Watchlist, not orders. Price/trigger confirmation and risk management remain separate.");
  const stories=card("Story Radar",'<div class="inside">'+(story?.rows?.length?story.rows.map(i=>'<article class="story-row"><div class="eyebrow">'+esc(i.format)+(story.state==="REVIEW_DUE"||retainedRefreshAt||Date.parse(story.validUntil)<=now?' · Review due':'')+'</div><h3>'+esc(i.headline)+'</h3><p>'+esc(i.whyNow)+'</p><p><b>Angle:</b> '+esc(i.angle)+'</p><p><b>Verify:</b> '+esc(i.check)+'</p><details><summary>Evidence</summary>'+hotpicksSources(i.evidence)+'</details></article>').join(""):empty(story?.state==="CONFLICT"?"Conflicting story angles withheld.":"No source-qualified editorial angles in this edition."))+'</div>',"Research suggestions for COTD, Opening Bell and livestreams; never auto-published.");
- return main+card("Emerging opportunities · "+leads.length,'<div class="inside">'+(leads.length?hpCompactRows(leads,leadsSection):empty("No additional source-qualified discovery leads in this filter."))+'</div>',"Discovery leads are visible cards; they are not qualified entry signals.")+hotpicksLive()+stories;
+ return main+hotpicksLive()+stories;
 }
 function v05Overview(){
  const hasTechnical=snapshot.technicalChanges.items.length>0,hasRadar=snapshot.radar.leads.length>0;
