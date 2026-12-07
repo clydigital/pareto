@@ -23,17 +23,24 @@ test("full 113-symbol performance table is rendered and count is not the 39-row 
  assert.ok(html.includes('<svg class="market-return-bar"'));assert.ok(!html.includes('style="width:'));
 });
 
-test("home breadth uses qualified returns, exposes missing coverage and preserves horizon-specific counts",()=>{
- const model=(s:any)=>runInNewContext(code+"marketBreadthModel(fixture)",{fixture:s});
- const input={...fixture,rows:[{symbol:"SPY",label:"S&P 500",status:"INDICATIVE",session,price:100,scan:{asOf:session,recentSessionQuality:{status:"VERIFIED",expectedSession:session},observations:[{frame:"D",period:50,asOf:session,anchorDay:session,warmup:"READY",ema:95},{frame:"D",period:200,asOf:session,anchorDay:session,warmup:"SHORT_HISTORY",ema:90}]}}],bulkMarket:{...fixture.bulkMarket,rows:[row("SPY",2),{...row("RSP",3),returns:{1:3,3:-2,5:null}},row("TLT",-1),row("FLAT",0),row("UNAVAILABLE",null),{...row("STALE",9),session:"2026-12-03"},{...row("MIXED",99),source:"other"}]}};
- const m=model(input);
- assert.equal(m.total,7);assert.equal(m.windows[0].up,2);assert.equal(m.windows[0].down,1);assert.equal(m.windows[0].flat,1);assert.equal(m.windows[0].valid,4);
- assert.equal(m.windows[1].up,1);assert.equal(m.windows[1].down,2);assert.equal(m.windows[2].valid,3);
- assert.equal(m.relative[0].values[0],1);assert.equal(m.relative[0].values[1],-4);assert.equal(m.relative[0].values[2],null);
- assert.equal(m.moving[0].above,1);assert.equal(m.moving[0].valid,1);assert.equal(m.moving[1].valid,0);
- assert.equal(model({...input,privateMarket:null}).total,0);assert.equal(model({...input,expectedSession:"2026-12-07"}).total,0);
- const ctx={fixture:input,esc:(x:unknown)=>String(x??""),btn:()=>"",card:(t:string,b:string,f:string)=>t+b+f,empty:(x:string)=>x,tone:()=>"",table:(h:string[],r:string[][])=>r.flat().join("")};
+test("index breadth uses exact constituent series and never tracked-universe proxies",()=>{
+ const check=(symbol:string,value:number,asOf=session)=>({id:"breadth-"+symbol,asOf,sources:[{label:"Licensed test series",url:"https://example.com/breadth"}],metrics:[{label:"Level",value,unit:"%"},{label:"1 session",value:-2,unit:"pp"},{label:"Latest 5",value:4,unit:"pp"}]});
+ const input={...fixture,radar:{checks:[check("S5FI",55),check("S5TH",70,"2026-12-03"),check("NDFI",110),check("NDTH",49,"2026-12-07"),check("DIFI",30),check("DIFI",50),check("R2FI",0)]}};
+ const m=runInNewContext(code+"marketBreadthModel(fixture)",{fixture:input});
+ assert.equal(m.length,4);assert.equal(m[0].series[0].level,55);assert.equal(m[0].series[0].change,-2);assert.equal(m[0].series[1].level,70);assert.equal(m[0].series[1].current,false);assert.equal(m[1].series[0].level,null);assert.equal(m[1].series[1].level,null);assert.equal(m[2].series[0].level,null);assert.equal(m[3].series[0].level,0);
+ const blank=runInNewContext(code+"marketBreadthModel(fixture)",{fixture});assert.ok(blank.every((r:any)=>r.series.every((x:any)=>x.level===null)));
+ const ctx={fixture:input,esc:(x:unknown)=>String(x??""),card:(t:string,b:string,f:string)=>t+b+f,table:(h:string[],r:string[][])=>h.join(" ")+r.flat().join("")};
  const html=runInNewContext(code+"marketBreadthPanel(fixture)",ctx);
- assert.match(html,/Market breadth watch/);assert.match(html,/50D EMA · 100.0% above/);assert.match(html,/200D EMA · — above/);assert.match(html,/4\/7 covered/);assert.match(html,/fill="#39835d"/);assert.match(html,/fill="#b85850"/);assert.match(html,/not exchange-wide/);
+ assert.match(html,/Index breadth watch/);assert.match(html,/Above 50-day SMA/);assert.match(html,/Above 200-day SMA/);assert.match(html,/55.00%/);assert.match(html,/lagged/);assert.match(html,/2 \/ 8 current breadth series/);assert.match(html,/No verified source reading/);assert.match(html,/DITH/);
  assert.match(app,/function v05Overview\(\)[\s\S]*?marketBreadthPanel\(snapshot\)/);
+});
+test("full screener sorts all 113 instruments by actual D-line with missing values last",()=>{
+ const core=(symbol:string,d:number,asOf=session)=>({symbol,session,status:"INDICATIVE",price:100,scan:{asOf:session,recentSessionQuality:{status:"VERIFIED",expectedSession:session},observations:[{frame:"D",period:50,asOf:session,warmup:"READY",ema:95}]},momentum:[{frame:"D",status:"INDICATIVE",asOf,d}]});
+ const full={...fixture,rows:[core("T0",80),core("T1",0),core("T2",50,"2026-12-03")],bulkMarket:{...fixture.bulkMarket,rows:Array.from({length:113},(_,i)=>row("T"+i,i-56))},sharedMarket:{rows:[{symbol:"T3",session,technicalClose:100,technical:{contractVersion:"pareto-close-bridge/1",asOf:session,stochRsiD:12}}]}};
+ const sc=app.slice(app.indexOf("function screenerModel("),app.indexOf("function brokerSymbol("));
+ const result=runInNewContext(code+sc+"({rows:screenerModel(fixture),asc:sortScreenerRows(screenerModel(fixture),'stoch','asc'),desc:sortScreenerRows(screenerModel(fixture),'stoch','desc')})",{fixture:full});
+ assert.equal(result.rows.length,113);assert.equal(result.asc[0].symbol,"T1");assert.equal(result.asc[1].symbol,"T3");assert.equal(result.asc[2].symbol,"T0");assert.equal(result.desc[0].symbol,"T0");assert.equal(result.desc[1].symbol,"T3");assert.equal(result.desc[2].symbol,"T1");assert.equal(result.rows.find((r:any)=>r.symbol==="T2").d,null);assert.equal(result.rows.find((r:any)=>r.symbol==="T3").kind,"Provisional");assert.equal(result.asc.at(-1).d,null);assert.equal(result.desc.at(-1).d,null);
+ const ctx={snapshot:full,group:"All",search:"",screenFilter:"All",screenSort:"stoch",screenDirection:"asc",esc:(x:unknown)=>String(x??""),fmt:String,pct:String,tone:()=>"",btn:(l:string,a:string,v:string)=>'<button data-'+a+'="'+v+'">'+l+'</button>',card:(t:string,b:string)=>t+b,filterBar:()=>"",momentumCell:(m:any)=>String(m.d),attentionPanel:()=>"",brokerOpportunityPanel:()=>""};
+ const html=runInNewContext(code+sc+"screenerPage()",ctx);
+ assert.match(html,/Screener · 113 \/ 113 instruments/);assert.match(html,/3 \/ 113 current daily Stoch RSI readings/);assert.match(html,/aria-sort="ascending"/);for(let i=0;i<113;i++)assert.ok(html.includes('data-instrument="T'+i+'"'));
 });
