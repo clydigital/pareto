@@ -64,7 +64,7 @@ export function planHostedMarket(cache:unknown,now:Date){
  // returns to the existing queue; no increased provider budget.
  const f=four.shift();
  const compass=q.filter(j=>j.lane==="compass").slice(0,2);
- const other=bulkReady?(compass.length?[...compass,...(f?[f]:[])]:[...q,...(f?[f]:[])].sort(order).slice(0,1)):[...q.slice(0,3-(f?1:0)),...(f?[f]:[])];
+ const other=bulkReady?(compass.length?[...compass,...(f?[f]:[])]:(f?[f]:q.slice(0,1))):[...q.slice(0,3-(f?1:0)),...(f?[f]:[])];
  const reserve=6-other.length;
  const chosen=[...protectedJobs,...rest.splice(0,reserve-protectedJobs.length),...other];
  for(const j of other){const i=q.indexOf(j);if(i>=0)q.splice(i,1);}
@@ -101,8 +101,8 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  const size=historyDepth(sym);
  const next=await fetchTwelveHistory(sym,key,bounded,size,clock),h=parseTwelveHistory(sym,next,clock());
  if(h.status!=="CURRENT")throw Error("History not current");
- // Preserve an equally dated longer record; new listings may have shorter histories.
- if(prior&&(prior.asOf>h.asOf||prior.asOf===h.asOf&&prior.bars.length>h.bars.length)){results.push({id:s,status:"RETAINED_NEWER"});continue;}
+ // Preserve longer history even if a newer provider response is truncated.
+ if(prior&&(prior.asOf>h.asOf||prior.bars.length>h.bars.length)){results.push({id:s,status:"RETAINED_NEWER"});continue;}
  const packed=packTwelveHistory(sym,next,clock()),priorRaw=p.history[s];p.history[s]=packed;
  // Do not lose other successful acquisitions if this symbol exceeds capacity.
  const candidate={...c,entries:{...c.entries,"market-pilot":cacheEntry(p,clock(),c.entries["market-pilot"])} };
