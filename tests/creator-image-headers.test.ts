@@ -23,5 +23,5 @@ test("noncreator and inconsistent or malformed identity do not create remote ima
 });
 test("render includes creator banners and restrictive thumbnail origin",()=>{
  assert.doesNotThrow(()=>new vm.Script(app));assert.match(app,/\+creatorBanner\(r\)\+/);
- assert.match(build,/img-src 'self' https:\/\/i\.ytimg\.com;/);
+ assert.match(build,/img-src 'self' https:\/\/i\.ytimg\.com https:\/\/yt3\.ggpht\.com;/);
 });
