@@ -382,7 +382,7 @@ function readResearchSignals(reports,now=Date.now()){
  const short=(x,n)=>typeof x==="string"&&x.trim().length>0&&x.length<=n;
  const numeric=(x,lo,hi)=>typeof x==="number"&&Number.isFinite(x)&&x>=lo&&x<=hi;
  const opt=(x,lo,hi)=>x===null||numeric(x,lo,hi);
- const stamp=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(x)&&Number.isFinite(Date.parse(x))?Date.parse(x):NaN;
+ const stamp=x=>{if(typeof x!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(x))return NaN;const t=Date.parse(x),canonical=x.includes(".")?x:x.slice(0,-1)+".000Z";return Number.isFinite(t)&&new Date(t).toISOString()===canonical?t:NaN;};
  const source=(x,kind)=>{if(!short(x,600))return false;try{const u=new URL(x);if(u.protocol!=="https:"||u.username||u.password||u.port||u.search||u.hash)return false;return kind==="GPU"?["ornn.com","data.ornn.com","www.ornn.com"].includes(u.hostname):["polymarket.com","www.polymarket.com"].includes(u.hostname)&&(/^\/(?:event|market)\//.test(u.pathname)||u.pathname==="/tech/compute");}catch{return false;}};
  if(!Array.isArray(reports)||!Number.isFinite(now))return {rows:[],rejected:0,conflicts:0};
  for(const r of reports.slice(0,25)){
@@ -392,13 +392,13 @@ function readResearchSignals(reports,now=Date.now()){
   if(lines.length!==1||lines[0].length>18000){rejected++;continue;}
   let packet;try{packet=JSON.parse(lines[0].slice(signalPrefix.length));}catch{rejected++;continue;}
   if(packet?.version!==1||!Array.isArray(packet.rows)||packet.rows.length>16){rejected++;continue;}
-  const local=new Set();
+  const duplicateKeys=new Set(),local=new Set();for(const x of packet.rows){const k=x?.kind+"|"+x?.id;if(local.has(k))duplicateKeys.add(k);local.add(k);}
   for(const x of packet.rows){
    const t=stamp(x?.asOf),kind=x?.kind;
    const laneOK=kind==="GPU"?r.lane==="AI16":kind==="PREDICTION"||kind==="POSITIONING";
    if(!x||!signalKinds.has(kind)||!laneOK||!short(x.id,160)||!/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/.test(x.id)||!short(x.label,240)||!short(x.note,600)||!source(x.sourceUrl,kind)||!Number.isFinite(t)||t>now||now-t>14*86400000){rejected++;continue;}
    const k=kind+"|"+x.id;
-   if(local.has(k)){rejected++;continue;}local.add(k);
+   if(duplicateKeys.has(k)){rejected++;continue;}
    const base={kind,id:x.id,label:x.label,note:x.note,sourceUrl:x.sourceUrl,asOf:x.asOf,marker:r.marker};
    let row;
    if(kind==="PREDICTION"){
@@ -406,7 +406,7 @@ function readResearchSignals(reports,now=Date.now()){
     if(!numeric(x.value,0,100)||!opt(x.change24h,-100,100)||!opt(x.change7d,-100,100)||!opt(x.volumeUsd,0,1e12)||!opt(x.liquidityUsd,0,1e12)||!opt(x.spreadPp,0,100)||!["MID","LAST"].includes(x.quoteType)||!Number.isFinite(end)||end<=t||!short(x.resolution,600)){rejected++;continue;}
     row={...base,value:x.value,change24h:x.change24h,change7d:x.change7d,volumeUsd:x.volumeUsd,liquidityUsd:x.liquidityUsd,spreadPp:x.spreadPp,quoteType:x.quoteType,deadline:x.deadline,resolution:x.resolution};
    }else if(kind==="GPU"){
-    if(!["H100","H200","B200","B300"].includes(x.id)||!numeric(x.value,0.000001,10000)||!opt(x.change24h,-100,10000)||!opt(x.change7d,-100,10000)||!opt(x.change30d,-100,10000)||x.unit!=="USD/GPU-hour"||!short(x.observedOn,10)||!/^\d{4}-\d{2}-\d{2}$/.test(x.observedOn)||!Number.isFinite(Date.parse(x.observedOn))||Date.parse(x.observedOn)>t){rejected++;continue;}
+    if(!["H100","H200","B200","B300"].includes(x.id)||!numeric(x.value,0.000001,10000)||!opt(x.change24h,-100,10000)||!opt(x.change7d,-100,10000)||!opt(x.change30d,-100,10000)||x.unit!=="USD/GPU-hour"||!short(x.observedOn,10)||!/^\d{4}-\d{2}-\d{2}$/.test(x.observedOn)||!Number.isFinite(Date.parse(x.observedOn))||new Date(Date.parse(x.observedOn)).toISOString().slice(0,10)!==x.observedOn||Date.parse(x.observedOn)>t){rejected++;continue;}
     row={...base,value:x.value,change24h:x.change24h,change7d:x.change7d,change30d:x.change30d,unit:x.unit,observedOn:x.observedOn};
    }else{
     if(x.metric!=="EXECUTED_NOTIONAL_USD"||!numeric(x.value,0.01,1e12)||!["YES","NO","MIXED"].includes(x.side)||!short(x.market,240)){rejected++;continue;}
