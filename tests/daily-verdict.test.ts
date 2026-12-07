@@ -21,6 +21,6 @@ test("newer qualitative caution does not silently become a short recommendation"
  assert.equal(model({...base,researchVault:{status:"CONNECTED",reviews:[{...review,stance:"RECOVERY_TEST"}]}}).verdict,"WATCH CONFIRMATION");
 });
 test("decision panel is first on both overview and Power Stack",()=>{
- assert.match(app,/function v05Overview\(\)[\s\S]*?return dailyVerdictPanel\(snapshot\)\+deskBrief/);
- assert.match(app,/function psPage\(\)[\s\S]*?dailyVerdictPanel\(snapshot\)\+powerContinuityPanel/);
+ assert.match(app,/function v05Overview\(\)[\s\S]*?return dailyOpportunityPanel\(snapshot\)\+deskBrief/);
+ assert.match(app,/function psPage\(\)[\s\S]*?dailyOpportunityPanel\(snapshot\)\+powerContinuityPanel/);
 });
