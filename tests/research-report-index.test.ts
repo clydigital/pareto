@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {readReportIndex,createReadCache,reviewQueue} from "../web/research-report-index.js";
+import {readReportIndex,createReadCache,reviewQueue,reviewQueueState,compareReportLog} from "../web/research-report-index.js";
 const row={lane:"MACRO",status:"RECOVERED",marker:"fixture",report_day:"2026-12-04",title:"Example",summary:"Example summary",limitations:"Partial evidence",report_url:"https://docs.google.com/document/d/fixture_123456/edit"};
 test("valid pointer, no arbitrary attributes or owner identifiers",()=>{assert.deepEqual(readReportIndex([{...row,owner_id:"secret",html_content:"<script>"}]),[row]);assert.deepEqual(readReportIndex([]),[]);});
 test("reject unsafe URLs, malformed records, duplicate IDs and oversized collections",()=>{for(const url of ["javascript:alert(1)","https://docs.google.com.evil.test/document/d/fixture_123456/edit","https://docs.google.com/document/d/fixture_123456/edit?x=1"])assert.throws(()=>readReportIndex([{...row,report_url:url}]));assert.throws(()=>readReportIndex([row,row]));assert.throws(()=>readReportIndex([{...row,status:"CURRENT"}]));assert.throws(()=>readReportIndex(Array(26).fill(row)));});
@@ -16,4 +16,20 @@ test("same review in two reports is not a conflict; genuine same-clock disagreem
  assert.equal(reviewQueue([a,b],s,now).length,1);assert.equal(reviewQueue([b,a],s,now)[0].marker,"second");
  assert.equal(reviewQueue([a,mk("other","2026-12-06",{stance:"CAUTION"})],s,now).length,0);
  assert.equal(reviewQueue([a,{...b,status:"UNAVAILABLE",review_candidates:[{...candidate,stance:"CAUTION"}]}],s,now).length,1);
+});
+
+test("same-day ordering follows original logged clock, not manual marker; unknown is not newest",()=>{
+ const now=Date.parse("2026-12-07T09:00:00Z");
+ const p=(marker:string,at?:string)=>readReportIndex([{...row,marker,report_day:"2026-12-07",report_logged_at:at}],now,true)[0];
+ const rows=[p("MP-20261207-MANUAL-0622","2026-12-06T22:25:06.000Z"),p("MP-20261207-1600","2026-12-07T08:26:10.000Z"),p("MP-20261207-MANUAL-UNKNOWN"),p("MP-20261207-MANUAL-GAPS","2026-12-07T07:40:00.000Z")];
+ assert.deepEqual(rows.sort(compareReportLog).map(r=>r.marker),["MP-20261207-1600","MP-20261207-MANUAL-GAPS","MP-20261207-MANUAL-0622","MP-20261207-MANUAL-UNKNOWN"]);
+ assert.equal(p("future","2026-12-08T00:00:00Z").loggedAt,undefined);
+ assert.throws(()=>readReportIndex([{...row,report_day:"2026-12-08"}],now,true));
+ assert.throws(()=>readReportIndex([{...row,report_day:"2026-11-31"}],now,true));
+});
+test("conclusion conflict is visible without admitting either contradictory judgment",()=>{
+ const now=Date.parse("2026-12-07T09:00:00Z"),c={kind:"MARKET",instrument:"SPX",horizon:"1–5 sessions",stance:"MIXED",confidence:"LOW",observation:"Fixture",thesis:"Fixture",countercase:"Fixture",trigger:"Fixture",limitations:"Fixture",asOf:"2026-12-07T07:00:00Z",reviewBy:"2026-12-09T07:00:00Z"};
+ const read=(marker:string,candidate:any)=>readReportIndex([{...row,marker,review_candidates:[candidate]}],now,true)[0];
+ const result=reviewQueueState([read("first",c),read("second",{...c,stance:"CAUTION"}),read("bad",{...c,stance:"UNKNOWN"})],{},now);
+ assert.equal(result.reviews.length,0);assert.equal(result.conflicts.length,1);assert.deepEqual(result.conflicts[0].markers,["first","second"]);assert.deepEqual(result.invalidReports,["bad"]);
 });
