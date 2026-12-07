@@ -995,7 +995,8 @@ function researchDelivery(){
 
 // Isolated provider embeds: no access to owner session, app state or portfolio.
 let hotpicksFilter="All",hotpicksLastPublic=null;
-const hpFilters={All:null,Stocks:"STOCK",Forex:"FX",Indices:"INDEX",Commodities:"COMMODITY",Crypto:"CRYPTO"};
+const hpFilters={All:null,"US stocks":"US_STOCK",ETFs:"ETF",Indices:"INDEX",Macro:"MACRO",Forex:"FX",Crypto:"CRYPTO"};
+function hpMatches(i,filter){return !filter||filter==="US_STOCK"&&i.assetClass==="STOCK"&&i.instrument.startsWith("US:")&&i.instrumentType!=="ETF"||filter==="ETF"&&i.instrumentType==="ETF"||filter==="MACRO"&&["COMMODITY","FX"].includes(i.assetClass)||i.assetClass===filter;}
 function hotpicksLink(url,label){return '<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(label)+'</a>';}
 function hotpicksSources(evidence){return (evidence??[]).map(q=>'<p class="small">'+esc(q.family.replaceAll("_"," "))+' · '+esc(q.basis.replaceAll("_"," "))+' · '+esc(q.observedAt)+'<br>'+esc(q.claim)+' · '+hotpicksLink(q.url,"Source")+' '+(snapshot?btn("Research","report",q.marker):"")+'</p>').join("");}
 function hotpicksLive(){
@@ -1017,11 +1018,12 @@ function hpLegacy(s,now){
 }
 function hpWatchRows(section,filter,now){
  const all=(section?.rows??[]).filter(i=>!["INVALIDATED","EXPIRED"].includes(i.readiness)).map(i=>({...i,displayState:retainedRefreshAt||section.state==="REVIEW_DUE"||Date.parse(i.reviewBy)<=now||Date.parse(section.validUntil)<=now?"REVIEW_DUE":i.displayState}));
- const rows=all.filter(i=>!filter||i.assetClass===filter);
- // Keep the first three diverse; remaining selected ideas stay below.
- const top=[],clusters=new Set();
- for(const i of rows)if(top.length<3&&i.displayState!=="REVIEW_DUE"&&i.readiness!=="DISCOVERED"&&!clusters.has(i.cluster)){top.push(i);clusters.add(i.cluster);}
- return {top,rest:rows.filter(i=>!top.some(t=>t.id===i.id)),total:rows.length};
+ const rows=all.filter(i=>!filter|| (typeof hpMatches==="function"?hpMatches(i,filter):i.assetClass===filter));
+ // Global priority selection: conditional setups first, then research watches.
+ const top=[],clusters=new Set(),ready=all.filter(i=>i.displayState==="CONDITIONAL_SETUP"),pool=ready.length?ready:all.filter(i=>i.displayState==="RESEARCH_WATCH");
+ for(const i of pool)if(top.length<3&&!clusters.has(i.cluster)){top.push(i);clusters.add(i.cluster);}
+ const visibleTop=top.filter(i=>rows.some(r=>r.id===i.id));
+ return {top:visibleTop,rest:rows.filter(i=>!visibleTop.some(t=>t.id===i.id)),total:rows.length,qualified:ready.length};
 }
 function hpSelectedChart(i){
  if(!snapshot||i.assetClass!=="STOCK"||!/^US:[A-Z0-9.-]+$/.test(i.instrument)||snapshot.publicResearch&&!snapshot.privateMarket)return "";
@@ -1037,16 +1039,29 @@ function hpWatchCard(i,n){
  const state=due?"Dated research · recheck":conditional?"Conditional setup · not triggered":i.displayState==="DISCOVERED"?"Discovery only":"Research watch · not triggered";
  return '<article class="hp-idea"><div class="hp-idea-top"><div><div class="eyebrow">'+esc(i.assetClass??"MARKET")+' · '+esc(i.venue??"")+'</div><h3>'+esc(symbol)+'</h3><p class="small">'+esc(i.title)+'</p></div><div class="hp-direction"><b class="'+color+'">'+esc(setup)+'</b><div class="small">'+esc(state)+'</div></div></div><p class="hp-why">'+esc(i.whyNow)+'</p><div class="hp-conditions"><div><b>Watch for</b><p>'+esc(i.confirmation)+'</p></div><div><b>Invalidation</b><p>'+esc(i.invalidation)+'</p></div></div><div class="toolbar">'+(i.chartUrl?hotpicksLink(i.chartUrl,"Open chart"):"")+(i.identityUrl?hotpicksLink(i.identityUrl,"Instrument"):"")+'<span class="small">'+esc(i.horizon??"Review")+' · '+esc(i.confidence??"LOW")+' confidence</span></div>'+hpSelectedChart(i)+'<details><summary>Countercase, evidence & review clock</summary><p>'+esc(i.countercase)+'</p><p>'+esc(i.limitation)+'</p><p class="small">Review by '+esc(i.reviewBy)+'</p>'+hotpicksSources(i.evidence)+'</details></article>';
 }
+function hpCompactRows(rows,section){
+ if(!rows.length)return "";
+ const body=rows.map(i=>{
+ const due=i.displayState==="REVIEW_DUE"||retainedRefreshAt||Date.parse(i.reviewBy)<=Date.now();
+ const symbol=i.instrument.split(":").at(-1),color=due||i.readiness==="DISCOVERED"?"muted":i.direction==="BULLISH"?"up":i.direction==="BEARISH"?"down":"muted";
+ return '<details class="hp-compact"><summary><span class="hp-ticker"><b>'+esc(symbol)+'</b><small>'+esc(i.instrumentType??i.assetClass)+'</small></span><span class="'+color+'">'+esc(due?"Review due":i.setup.replaceAll("_"," ").toLowerCase())+'</span><span class="hp-compact-reason">'+esc(i.title)+'</span><small>'+esc(due?"Dated":i.displayState==="CONDITIONAL_SETUP"?"Conditional":i.compact?"Discovery":"Watch")+'</small></summary><div class="hp-compact-body"><p>'+esc(i.whyNow)+'</p><p><b>Next test:</b> '+esc(i.confirmation)+'</p>'+(i.invalidation?'<p><b>Invalidation:</b> '+esc(i.invalidation)+'</p>':"")+(i.countercase?'<p><b>Countercase:</b> '+esc(i.countercase)+'</p>':"")+(i.limitation?'<p>'+esc(i.limitation)+'</p>':"")+'<p class="small">'+esc(i.venue)+' · Review by '+esc(i.reviewBy)+' · '+hotpicksLink(i.identityUrl??i.evidence?.[0]?.url??"https://www.sec.gov/edgar/search/","Source / identity")+'</p>'+hpSelectedChart(i)+hotpicksSources(i.evidence)+'</div></details>';
+ }).join("");
+ return body;
+}
 function hotpicksPage(){
  const now=Date.now(),retained=!snapshot&&hotpicksLastPublic,source=snapshot??hotpicksLastPublic,v=source?.hotpicksV2;
  const markRetained=x=>retained&&x?{...x,state:"REVIEW_DUE"}:x;
  const section=markRetained(v&&v.state!=="NOT_PUBLISHED"?v.watches:hpLegacy(source,now));
- const selected=hpWatchRows(section,hpFilters[hotpicksFilter],now),story=markRetained(v?.stories);
+ const selected=hpWatchRows(section,hpFilters[hotpicksFilter],now),story=markRetained(v?.stories),leadsSection=markRetained(v?.leads);
+ const known=new Set((section?.rows??[]).map(i=>i.instrument));
+ const leads=(leadsSection?.rows??[]).filter(i=>!known.has(i.instrument)&&hpMatches(i,hpFilters[hotpicksFilter])).map(i=>({...i,displayState:leadsSection.state==="REVIEW_DUE"||Date.parse(leadsSection.validUntil)<=now?"REVIEW_DUE":i.displayState}));
+ const groups=[["US stock opportunities",i=>i.assetClass==="STOCK"&&i.instrumentType!=="ETF"],["Sector & thematic ETFs",i=>i.instrumentType==="ETF"],["Indices & macro assets",i=>i.assetClass!=="STOCK"]];
+ const remaining=groups.map(([name,accept])=>{const rows=selected.rest.filter(accept);return rows.length?'<h3 class="hp-section-title">'+esc(name)+' · '+rows.length+'</h3>'+hpCompactRows(rows,section):"";}).join("");
  const filter='<div class="toolbar hp-filters">'+Object.keys(hpFilters).map(k=>btn(k,"hpfilter",k,k===hotpicksFilter)).join("")+'</div>';
- const coverage=section?'<p class="small">'+esc(section.state.replaceAll("_"," "))+' · Research '+esc(section.asOf??"—")+' · '+selected.total+' selected'+(section.legacy?' · legacy edition; no confirmed entries':"")+(section.rejected?' · '+section.rejected+' invalid cards omitted':"")+'</p>':'';
- const main=card("Pareto Brain · trade & watch today",'<div class="inside">'+filter+coverage+(selected.top.length?'<div class="hp-focus">'+selected.top.map(hpWatchCard).join("")+'</div>':empty(section?.state==="CONFLICT"?"Conflicting selections withheld.":section?.state==="REVIEW_DUE"?"Previous edition needs review. Dated watches are below.":section?"No current qualified watches in this filter.":"Awaiting the first validated research edition. Trending discovery is still available."))+(selected.rest.length?'<details class="hp-more"><summary>More watches / dated ideas · '+selected.rest.length+'</summary>'+selected.rest.map(hpWatchCard).join("")+'</details>':"")+(section?.marker&&snapshot?'<p class="small">'+btn("Read research edition","report",section.marker)+'</p>':"")+'</div>',"Watchlist, not orders. Price/trigger confirmation and risk management remain separate.");
+ const coverage=section?'<p class="small">'+esc(section.state.replaceAll("_"," "))+' · Research '+esc(section.asOf??"—")+' · '+(selected.total+leads.length)+' selected · '+selected.qualified+' conditional setups'+(section.legacy?' · legacy edition; no confirmed entries':"")+(section.rejected?' · '+section.rejected+' invalid cards omitted':"")+'</p>':'';
+ const main=card("Pareto Brain · US trade & watch today",'<div class="inside">'+filter+coverage+(selected.top.length?'<h3 class="hp-section-title">'+(selected.qualified?"Priority conditional setups":"Top research watches · no qualified setup")+'</h3><div class="hp-focus">'+selected.top.map(hpWatchCard).join("")+'</div>':empty(section?.state==="CONFLICT"?"Conflicting selections withheld.":section?.state==="REVIEW_DUE"?"Previous edition needs review. Dated watches are below.":section?"No current qualified watches in this filter.":"Awaiting the first validated research edition. Trending discovery is still available."))+remaining+(section?.marker&&snapshot?'<p class="small">'+btn("Read research edition","report",section.marker)+'</p>':"")+'</div>',"Watchlist, not orders. Price/trigger confirmation and risk management remain separate.");
  const stories=card("Story Radar",'<div class="inside">'+(story?.rows?.length?story.rows.map(i=>'<article class="story-row"><div class="eyebrow">'+esc(i.format)+(story.state==="REVIEW_DUE"||retainedRefreshAt||Date.parse(story.validUntil)<=now?' · Review due':'')+'</div><h3>'+esc(i.headline)+'</h3><p>'+esc(i.whyNow)+'</p><p><b>Angle:</b> '+esc(i.angle)+'</p><p><b>Verify:</b> '+esc(i.check)+'</p><details><summary>Evidence</summary>'+hotpicksSources(i.evidence)+'</details></article>').join(""):empty(story?.state==="CONFLICT"?"Conflicting story angles withheld.":"No source-qualified editorial angles in this edition."))+'</div>',"Research suggestions for COTD, Opening Bell and livestreams; never auto-published.");
- return main+hotpicksLive()+stories;
+ return main+card("Emerging opportunities · "+leads.length,'<div class="inside">'+(leads.length?hpCompactRows(leads,leadsSection):empty("No additional source-qualified discovery leads in this filter."))+'</div>',"Compact discovery leads, not entry signals.")+hotpicksLive()+stories;
 }
 function v05Overview(){
  const hasTechnical=snapshot.technicalChanges.items.length>0,hasRadar=snapshot.radar.leads.length>0;
