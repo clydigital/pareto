@@ -38,3 +38,23 @@ test("bounded outage lookback, exact dedup and original post freshness",async()=
  assert.equal(readHostedX(r.cache,now).posts.length,1);
  assert.equal(readHostedX(r.cache,now).status,"STALE_PREVIEW");
 });
+
+import {readFileSync} from "node:fs";
+import {runInNewContext} from "node:vm";
+test("X archive freshness uses publication not retrieval and exact original evidence survives discovery",()=>{
+ const js=readFileSync(new URL("../web/hosted-auth.js",import.meta.url),"utf8");
+ const start=js.indexOf("function readXArchive("),end=js.indexOf("async function ownerResearchIndex",start);
+ const out=runInNewContext(js.slice(start,end)+`
+ const old={id:"123456789",handle:"KobeissiLetter",url:"https://x.com/KobeissiLetter/status/123456789",publishedAt:"2026-11-30T19:00:00Z",retrievedAt:"2026-12-07T05:59:00Z",text:"Verified archive fixture",verified:true};
+ const archive=readXArchive([{source_at:"2026-12-07T05:59:00Z",posts:[old]}],now);
+ const fresh={id:"123456790",handle:"KobeissiLetter",url:"https://x.com/KobeissiLetter/status/123456790",publishedAt:"2026-12-07T05:55:00Z",retrievedAt:"2026-12-07T05:59:00Z",text:"Discovery fixture",provider:"FxEmbed",verified:true};
+ const mixed=mergeXArchive({asOf:fresh.retrievedAt,posts:[fresh,{...old,text:"Mirror replacement",provider:"FxEmbed"}]},archive,now);
+ const noArchive=mergeXArchive({asOf:fresh.retrievedAt,posts:[{...fresh,publishedAt:"2026-11-30T19:00:00Z"}]},null,now);
+ ({archive,mixed,noArchive})
+ `,{now:Date.parse("2026-12-07T06:00:00Z")});
+ assert.equal(out.archive.status,"STALE_ARCHIVE");
+ assert.equal(out.mixed.status,"DISCOVERY_PREVIEW");assert.equal(out.mixed.verifiedCount,1);
+ assert.equal(out.mixed.latestPublishedAt,"2026-12-07T05:55:00Z");
+ assert.equal(out.mixed.posts[0].verified,false);assert.equal(out.mixed.posts[1].text,"Verified archive fixture");
+ assert.equal(out.noArchive.status,"STALE_FALLBACK");assert.equal(out.noArchive.verifiedCount,0);
+});
