@@ -15,3 +15,18 @@ test("private data cannot overlay the wrong session or invalid snapshot",()=>{
  assert.equal(overlayOwnerMarket(base,{...owner,snapshot:{...owner.snapshot,generatedAt:"2026-12-08T00:00:00Z"}},now),base);
  assert.equal(overlayOwnerMarket(base,null,now),base);
 });
+
+test("owner Compass ages recent direct quotes at read time without mutating snapshot or counting proxies",()=>{
+ const quotes=[
+ {id:"USDJPY",status:"RECENT",price:160,changePct:1,observedAt:"2026-12-06T23:40:00Z"},
+ {id:"EURUSD",status:"RECENT",price:1.08,changePct:.1,observedAt:"2026-12-06T23:58:00Z"},
+ {id:"SEMIS",status:"LAST_SESSION",price:440,changePct:-6,observedAt:"2026-12-04T20:59:00Z"},
+ {id:"SPX",status:"UNAVAILABLE",price:null,observedAt:null,changePct:null},
+ {id:"NDX",status:"UNAVAILABLE",price:null,observedAt:null,changePct:null},
+ {id:"XAUUSD",status:"RECENT",price:3700,changePct:1,observedAt:"2026-12-07T00:01:00Z"}];
+ const row={...owner,snapshot:{...owner.snapshot,generatedAt:"2026-12-06T23:59:00Z",compassQuotes:quotes,compassQuoteCoverage:{available:4,total:6}}};
+ const next=overlayOwnerMarket(base,row,now);
+ assert.equal(next.compassQuoteCoverage.available,2);assert.equal(next.compassQuotes[0].status,"STALE");
+ assert.equal(next.compassQuotes[0].changePct,null);assert.equal(next.compassQuotes[1].status,"RECENT");
+ assert.equal(next.compassQuotes[5].status,"UNAVAILABLE");assert.equal(quotes[0].status,"RECENT");
+});
