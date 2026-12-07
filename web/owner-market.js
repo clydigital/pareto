@@ -6,9 +6,21 @@ import {SHARED_US_SYMBOLS,sharedMarket,readPowerTape} from "./shared-market.js";
 import {CALLBACK,STORAGE_KEY,createFlow,consumeCallback,isDeskEntry,safeDeskHash} from "./hosted-pkce.js";
 const marketKeys=["rows","bulkMarket","fourHour","coverage","priceCoverage","quoteCoverage","compassQuotes","compassQuoteCoverage","technicalChanges","quantReadiness","radar","bulkReceipt","marketReceipt","sharedMarket","sharedHistoryRows"];
 const date=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x));
+// Recompute scheduled-slot health at read time, even if the market snapshot
+// is from a prior session. Never certify a manual import as a schedule.
+export function refreshCollectionWatchdog(receipt,now=Date.now()){
+ if(!receipt||typeof receipt!=="object"||Array.isArray(receipt))return null;
+ const midnight=Date.parse(new Date(now).toISOString().slice(0,10)+"T00:00:00Z");
+ const due=Math.max(...[-1,0].flatMap(d=>[1,8,15].map(h=>midnight+d*86400000+h*3600000+47*60000)).filter(t=>t+90*60000<=now));
+ const stamp=x=>typeof x==="string"&&Number.isFinite(Date.parse(x))&&Date.parse(x)<=now?new Date(x).toISOString():null;
+ const last=stamp(receipt.lastScheduledCommitAt),allowed=new Set(["ACQUIRED","UPDATED","UNCHANGED","CACHED","NOT_DUE","NO_NEW_DATA","FAILED","SIZE_LIMIT_RETAINED","NOT_APPROVED","NO_CREDENTIAL","UNAVAILABLE","NOT_RUN","CONFIGURED","UNVERIFIED"]);
+ return {status:!last?"UNVERIFIED":Date.parse(last)<due?"MISSED_OR_DELAYED":"SCHEDULE_COMMIT_VERIFIED",expectedSlot:new Date(due).toISOString(),lastScheduledCommitAt:last,lastAcquiredMarketAt:stamp(receipt.lastAcquiredMarketAt),lastUsableOfficialAt:stamp(receipt.lastUsableOfficialAt),marketOutcome:allowed.has(receipt.marketOutcome)?receipt.marketOutcome:"UNVERIFIED",bulkOutcome:allowed.has(receipt.bulkOutcome)?receipt.bulkOutcome:"UNVERIFIED"};
+}
 export function overlayOwnerMarket(base,row,now=Date.now()){
  const s=row?.snapshot;
- if(!s||s.version!==1||s.hostedScope!=="MARKET_AND_OFFICIAL"||!Number.isSafeInteger(row.revision)||row.revision<1||!Number.isFinite(Date.parse(s.generatedAt))||Date.parse(s.generatedAt)>now+60000||!date(s.expectedSession)||s.expectedSession!==base.expectedSession||!Array.isArray(s.rows)||s.rows.length>100||s.rows.some(r=>!r||typeof r.symbol!=="string"||!Array.isArray(r.momentum)))return base;
+ if(!s||s.version!==1||s.hostedScope!=="MARKET_AND_OFFICIAL"||!Number.isSafeInteger(row.revision)||row.revision<1||!Number.isFinite(Date.parse(s.generatedAt))||Date.parse(s.generatedAt)>now+60000||!date(s.expectedSession)||!Array.isArray(s.rows)||s.rows.length>100||s.rows.some(r=>!r||typeof r.symbol!=="string"||!Array.isArray(r.momentum)))return base;
+ const watchdog=refreshCollectionWatchdog(s.collectionWatchdog,now);
+ if(s.expectedSession!==base.expectedSession)return watchdog?{...base,collectionWatchdog:watchdog}:base;
  // Never copy private account state, full snapshot, raw feeds or auth tokens
  // into the public research model or persist it in public caches.
  const market=Object.fromEntries(marketKeys.filter(k=>Object.hasOwn(s,k)).map(k=>[k,s[k]]));
@@ -25,7 +37,7 @@ export function overlayOwnerMarket(base,row,now=Date.now()){
   });
   market.compassQuoteCoverage={available:market.compassQuotes.filter(q=>["RECENT","LAST_SESSION"].includes(q.status)).length,total:6};
  }
- return {...base,...market,privateMarket:{revision:row.revision,asOf:s.generatedAt,session:s.expectedSession,stale:now-Date.parse(s.generatedAt)>24*3600000},hostedNotice:base.hostedNotice+" Market snapshot · "+s.generatedAt+" · revision "+row.revision+"."};
+ return {...base,...market,...(watchdog?{collectionWatchdog:watchdog}:{}),privateMarket:{revision:row.revision,asOf:s.generatedAt,session:s.expectedSession,stale:now-Date.parse(s.generatedAt)>24*3600000},hostedNotice:base.hostedNotice+" Market snapshot · "+s.generatedAt+" · revision "+row.revision+"."};
 }
 let token=null,expires=0,epoch=0,timer=null,accessState="SIGNED_OUT";
 const $=id=>document.getElementById(id);
