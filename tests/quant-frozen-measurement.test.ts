@@ -1,0 +1,33 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {measureFrozenReentry,measureFrozenOutcome} from "../core/quant-frozen-measurement.ts";
+import {calculateEmaBand} from "../core/ema-sd-levels.ts";
+test("frozen measurement uses first-close seed and strict prior breach; not a qualified signal",()=>{
+ const constant=Array(1002).fill(100);
+ const no=measureFrozenReentry(constant)!;
+ assert.equal(no.matchesFrozenRule,false);
+ assert.equal(no.priorRegime,"AT_OR_BELOW");
+ assert.equal(no.measurementOnly,true);
+ const recovery=[...Array(1000).fill(100),80,99];
+ const yes=measureFrozenReentry(recovery)!;
+ assert.equal(yes.matchesFrozenRule,true);
+ assert.equal(yes.priorRegime,"AT_OR_BELOW");
+ assert.equal(yes.seedSamples,1002);
+ assert.equal(yes.prior.lower50,calculateEmaBand(recovery.slice(0,-1),50,1)!.lower);
+ assert.equal(yes.current.upper50,calculateEmaBand(recovery,50,1)!.upper);
+ assert.equal(measureFrozenReentry([...recovery.slice(0,-1),80])!.matchesFrozenRule,false);
+ assert.equal(measureFrozenReentry(recovery.slice(1)),null);
+ assert.equal(measureFrozenReentry([...recovery.slice(0,-1),NaN]),null);
+ assert.equal(measureFrozenReentry([...recovery.slice(0,-1),0]),null);
+});
+test("frozen outcome uses next-open through signal+h close, fixed costs and lowest low",()=>{
+ const bars=Array.from({length:5},(_,i)=>({open:100,high:110,low:i===2?90:99,close:i===4?105:100}));
+ const m=measureFrozenOutcome(5,bars)!;
+ assert.ok(Math.abs(m.netReturnPct-4.9)<1e-10);assert.ok(Math.abs(m.adversePct+10)<1e-10);
+ assert.equal(m.minimumLow,90);assert.equal(m.measurementOnly,true);
+ assert.equal(measureFrozenOutcome(20,bars),null);
+ assert.equal(measureFrozenOutcome(5,bars.slice(1)),null);
+ assert.equal(measureFrozenOutcome(5,[...bars.slice(0,-1),{open:100,high:99,low:98,close:100}]),null);
+ const rising=Array(5).fill({open:100,high:110,low:100,close:105});
+ assert.equal(measureFrozenOutcome(5,rising)!.adversePct,0);
+});
