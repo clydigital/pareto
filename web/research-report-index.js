@@ -18,7 +18,7 @@ export function readReportIndex(input,now=Date.now(),display=false){
   const logged=display?r.report_logged_at:r.created_at,t=Date.parse(logged);
   // Logged time is the archive-index creation clock, never event or analysis time.
   if(typeof logged==="string"&&Number.isFinite(t)&&t<=now)report.loggedAt=new Date(t).toISOString();
-  if(display&&report.body){const a=splitAttention(report.body,now);report.body=a.body;report.attention_findings=a.findings;report.attention_validation=a.validation;}
+  if(display&&report.body){const a=splitAttention(report.body,now);report.body=a.body;report.attention_findings=a.findings;report.attention_validation=a.validation;report.ideas_today=a.ideas_today??null;report.ideas_validation=a.ideas_validation??"ABSENT";}
   if(r.review_candidates===undefined)return report;
   const raw=r.review_candidates;
   const parsed=Array.isArray(raw)&&raw.length<=8?raw.map(x=>parseReview(x,now)).filter(Boolean):[];
