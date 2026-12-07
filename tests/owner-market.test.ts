@@ -40,3 +40,6 @@ test("watchdog ages a real scheduled receipt independently of manual revision an
  assert.equal(next.collectionWatchdog?.status,"MISSED_OR_DELAYED");assert.equal(next.privateMarket,undefined);assert.equal(next.rows.length,0);assert.equal(next.collectionWatchdog?.private,undefined);
  assert.equal(refreshCollectionWatchdog({lastScheduledCommitAt:null},now)?.status,"UNVERIFIED");
 });
+
+
+test("owner watchdog retains bounded delayed-slot receipt and ages it normally",()=>{const r={lastScheduledSlot:"2026-12-07T08:47:00Z",lastScheduledCommitAt:"2026-12-07T10:35:17Z",lastSlotDelayMinutes:107};const t=Date.parse("2026-12-07T10:36:00Z");assert.equal(refreshCollectionWatchdog(r,t)?.lastSlotDelayMinutes,107);assert.equal(refreshCollectionWatchdog(r,t)?.status,"SCHEDULE_COMMIT_VERIFIED");assert.equal(refreshCollectionWatchdog(r,Date.parse("2026-12-07T17:18:00Z"))?.status,"MISSED_OR_DELAYED");assert.equal(refreshCollectionWatchdog({...r,lastSlotDelayMinutes:999},t)?.lastSlotDelayMinutes,null);});

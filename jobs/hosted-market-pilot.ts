@@ -36,7 +36,7 @@ export function planHostedMarket(cache:unknown,now:Date){
  const add=(lane:Lane,symbol:string,due:boolean)=>{const key=lane+"|"+symbol,attempt=Date.parse(String(p.lastTried[key]??""));if(due&&(!Number.isFinite(attempt)||+now-attempt>=30*60000))jobs.push({lane,symbol,key});};
  const studySet=new Set<string>(QUANT_UNIVERSE),studyRepairs=new Set<string>();
  for(const s of HISTORY){
-  let current=false,repair=false;
+  let current=false,repair=studySet.has(s)&&Object.hasOwn(p.history,s);
   try{
    const h=parseTwelveHistory(s,p.history[s],now),raw=obj(p.history[s]),recentAttempt=Date.parse(String(raw.retrievedAt??""));
    current=h.status==="CURRENT"&&h.asOf===expectedHomeEtfSession(now)&&(h.bars.length>=historyDepth(s)-5||Number(raw.depthRequested)>=historyDepth(s)||Number.isFinite(recentAttempt)&&+now-recentAttempt<7*86400000);
@@ -85,9 +85,15 @@ export function planHostedMarket(cache:unknown,now:Date){
   const j=rest.filter(x=>studyRepairs.has(x.symbol)).sort(order)[0];
   if(j){const i=rest.indexOf(j),at=extra&&rest[0]===extra?1:0;if(i>at)rest.splice(at,0,...rest.splice(i,1));}
  }
- const chosen=[...protectedJobs,...rest.splice(0,reserve-protectedJobs.length),...other];
+ // A bounded recovery phase substitutes at most three study repairs for
+ // lower-priority history work, preserving one non-reserved history slot
+ // and the existing quote allocation. No extra requests or shorter cooldown.
+ const repairJobs=coreEstablished?h.filter(j=>studyRepairs.has(j.symbol)).sort(order).slice(0,Math.min(3,reserve-1)):[];
+ const selectedProtected=repairJobs.length?[...repairJobs,...protectedJobs.filter(j=>!repairJobs.includes(j))].slice(0,reserve-1):protectedJobs;
+ const queue=repairJobs.length?[...new Set([...rest,...protectedJobs])].filter(j=>!selectedProtected.includes(j)):rest;
+ const chosen=[...selectedProtected,...queue.splice(0,reserve-selectedProtected.length),...other];
  for(const j of other){const i=q.indexOf(j);if(i>=0)q.splice(i,1);}
- return [...chosen,...[...rest,...q].sort(order)].slice(0,6);
+ return [...chosen,...[...queue,...q].filter(j=>!chosen.includes(j)).sort(order)].slice(0,6);
 }
 export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()){
  if(env.PARETO_MARKET_APPROVED!=="yes")return {cache,receipt:{status:"NOT_APPROVED",attempts:0,results:[]}};
@@ -114,7 +120,7 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  if(lane==="history"){
  const sym=s as HistorySymbol;
  let prior;try{prior=parseTwelveHistory(sym,p.history[s],clock());}catch{}
- const priorRaw=p.history[s],size=historyRequestDepth(sym,priorRaw,historyDepth(sym),now);
+ const priorRaw=p.history[s],studyRepair=(QUANT_UNIVERSE as readonly string[]).includes(sym)&&(!prior||prior.bars.length<1002||!verifiedSplitProvenance(obj(priorRaw),now)),size=studyRepair?historyDepth(sym):historyRequestDepth(sym,priorRaw,historyDepth(sym),now);
  const next=await fetchTwelveHistory(sym,key,bounded,size,clock,size===INCREMENTAL_DEPTH?obj(obj(priorRaw).payload).meta?.mic_code:undefined);
  if(size===INCREMENTAL_DEPTH){
  const merged=reconcileIncrementalHistory(sym,priorRaw,next,clock());
