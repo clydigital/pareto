@@ -33,7 +33,7 @@ export function planHostedMarket(cache:unknown,now:Date){
  const bulk=readBulkMarket(cache,now),bulkCovered=new Set(bulk.rows.filter(r=>r.close!==null&&r.returns[1]!==null).map(r=>r.symbol));
  const bulkReady=bulkCovered.size>=25;
  const add=(lane:Lane,symbol:string,due:boolean)=>{const key=lane+"|"+symbol,attempt=Date.parse(String(p.lastTried[key]??""));if(due&&(!Number.isFinite(attempt)||+now-attempt>=30*60000))jobs.push({lane,symbol,key});};
- for(const s of HISTORY){let current=false;try{const h=parseTwelveHistory(s,p.history[s],now);current=h.status==="CURRENT"&&h.asOf===expectedHomeEtfSession(now)&&(h.bars.length>=1000||Number(obj(p.history[s]).depthRequested)>=COMPACT_HISTORY_BARS);}catch{}add("history",s,!current);}
+ for(const s of HISTORY){let current=false;try{const h=parseTwelveHistory(s,p.history[s],now);current=h.status==="CURRENT"&&h.asOf===expectedHomeEtfSession(now)&&(h.bars.length>=historyDepth(s)-5||Number(obj(p.history[s]).depthRequested)>=historyDepth(s));}catch{}add("history",s,!current);}
  for(const s of COMPASS){const q=parseCompassQuote(s,p.compass[s],now);add("compass",s,!["RECENT","LAST_SESSION"].includes(q.status));}
  for(const s of QUOTES){const raw=obj(p.quotes[s]),q=parseTwelveQuote(s,raw.payload,new Date(String(raw.retrievedAt??"")),now);add("quote",s,!bulkCovered.has(s)&&(!q||!["RECENT","LAST_SESSION"].includes(q.status)));}
  // Macro 4H freshness deliberately uses elapsed-window rules; skip the
@@ -100,7 +100,7 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  const packed=packTwelveHistory(sym,next,clock()),priorRaw=p.history[s];p.history[s]=packed;
  // Do not lose other successful acquisitions if this symbol exceeds capacity.
  const candidate={...c,entries:{...c.entries,"market-pilot":cacheEntry(p,clock(),c.entries["market-pilot"])} };
- if(Buffer.byteLength(JSON.stringify(candidate))>1770000){if(priorRaw===undefined)delete p.history[s];else p.history[s]=priorRaw;results.push({id:s,status:"CACHE_LIMIT_RETAINED"});continue;}
+ if(Buffer.byteLength(JSON.stringify(candidate))>2570000){if(priorRaw===undefined)delete p.history[s];else p.history[s]=priorRaw;results.push({id:s,status:"CACHE_LIMIT_RETAINED"});continue;}
  }else if(lane==="four-hour"){
  const next=await fetchFourHour(s,key,bounded,clock),r=readFourHour(s,next,clock());
  const old=readFourHour(s,p.fourHour[s],clock());
@@ -111,7 +111,7 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  if(readFourHour(s,packed,clock()).status!=="INDICATIVE")throw Error("Invalid compact 4H");
  const previous=p.fourHour[s];p.fourHour[s]=packed;
  const candidate={...c,entries:{...c.entries,"market-pilot":cacheEntry(p,clock(),c.entries["market-pilot"])}};
- if(Buffer.byteLength(JSON.stringify(candidate))>1770000){if(previous===undefined)delete p.fourHour[s];else p.fourHour[s]=previous;results.push({id:s,status:"CACHE_LIMIT_RETAINED"});continue;}
+ if(Buffer.byteLength(JSON.stringify(candidate))>2570000){if(previous===undefined)delete p.fourHour[s];else p.fourHour[s]=previous;results.push({id:s,status:"CACHE_LIMIT_RETAINED"});continue;}
  }else if(lane==="compass"){
  const id=s as CompassId,next=await fetchCompassQuote(id,key,bounded,clock),q=parseCompassQuote(id,next,clock()),old=parseCompassQuote(id,p.compass[id],clock());
  if(q.price===null||old.observedAt&&q.observedAt!<old.observedAt)throw Error("Quote not newer");
@@ -125,6 +125,6 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  }
  
  const next={...c,entries:{...c.entries,"market-pilot":cacheEntry(p,clock(),c.entries["market-pilot"])}};
- if(Buffer.byteLength(JSON.stringify(next))>1800000)return {cache,receipt:{status:"SIZE_LIMIT_RETAINED",attempts,results}};
+ if(Buffer.byteLength(JSON.stringify(next))>2600000)return {cache,receipt:{status:"SIZE_LIMIT_RETAINED",attempts,results}};
  return {cache:next,receipt:{status:!plan.length?"NOT_DUE":results.some(r=>r.status==="ACQUIRED")?"ACQUIRED":"NO_NEW_DATA",attempts,results}};
 }

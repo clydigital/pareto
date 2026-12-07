@@ -29,10 +29,10 @@ async function publish(l:any,payload:any,now:Date){
  try{
  const context=await call("research_context");
  const archive=readEarningsArchive(context.earnings,now);
- if(archive.rows.length&&Buffer.byteLength(JSON.stringify({...payload,earningsArchive:archive.rows}))<=1800000){payload.earningsArchive=archive.rows;Object.assign(snapshot,{earningsArchive:archive});}
+ if(archive.rows.length&&Buffer.byteLength(JSON.stringify({...payload,earningsArchive:archive.rows}))<=2600000){payload.earningsArchive=archive.rows;Object.assign(snapshot,{earningsArchive:archive});}
  const prepared=prepareHostedPacket(snapshot,context,now);
  const candidate={...payload,researchPacket:{version:1,...prepared}};
- if(Buffer.byteLength(JSON.stringify(candidate))<=1800000){
+ if(Buffer.byteLength(JSON.stringify(candidate))<=2600000){
  Object.assign(payload,{researchPacket:candidate.researchPacket});
  preparation={status:"PREPARED_LOCAL_ONLY",asOf:now.toISOString(),hash:prepared.hash,sources:prepared.packet.sources.length,measurements:prepared.packet.measurements.length,priorTheses:prepared.packet.theses.length,gaps:prepared.packet.gaps,relationshipCoverage:prepared.relationshipReview.coverage,thesisChangeCoverage:prepared.thesisChangeReview.coverage,opportunityCoverage:prepared.opportunityReview.coverage};
  }else preparation={status:"SIZE_LIMIT"};

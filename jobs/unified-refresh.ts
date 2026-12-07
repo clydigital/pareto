@@ -74,7 +74,7 @@ export async function refresh(dir:string,keys:Partial<Record<Job["provider"],str
  results.push({key:job.key,status:"ACQUIRED"});
  }catch{results.push({key:job.key,status:"UNAVAILABLE"});}
  }
- const end=clock(),official=mergeOfficial(input.macro,input.calendar,{},await loadObject(dir,"official-cache.json",2000000),end),model=readModel(input.history,end,input.quotes,{},input.compass,input.fourhour,official.macro,official.calendar);
+ const end=clock(),official=mergeOfficial(input.macro,input.calendar,{},await loadObject(dir,"official-cache.json",3000000),end),model=readModel(input.history,end,input.quotes,{},input.compass,input.fourhour,official.macro,official.calendar);
  // Evidence handoff is explicitly measured, no automatic GPT judgment or fabricated citations.
  const evidence={version:1,generatedAt:end.toISOString(),expectedSession:model.expectedSession,compassQuotes:model.compassQuotes,technicalChanges:model.technicalChanges,macro:model.macro,calendar:model.calendar,positioning:official.positioning,sourceChanges:official.changes,officialFilingLeads:official.intelligence.records,radar:model.radar,rows:model.rows.map(r=>({symbol:r.symbol,quote:r.quote,session:r.session,status:r.status,sourceUrl:r.sourceUrl,returns:r.returns,momentum:r.momentum,ema:r.scan?.observations??[]})),limitations:["Source adjustment and chart parity unverified","No external news or creator research included","Qualitative market biases require separate source-verified GPT research"]};
  await atomic(dir,"research-evidence.json",evidence);

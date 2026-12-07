@@ -24,7 +24,7 @@ export function acquire(env:NodeJS.ProcessEnv):Lease|null{
 }
 export function commitCache(env:NodeJS.ProcessEnv,lease:Lease,payload:unknown){
  if(!uuid.test(lease.lease)||!Number.isSafeInteger(lease.revision)||lease.revision<0)throw Error("Invalid lease");
- const body=JSON.stringify(payload);if(!body||Buffer.byteLength(body)>2_000_000)throw Error("Cache exceeds limit");
+ const body=JSON.stringify(payload);if(!body||Buffer.byteLength(body)>2_800_000)throw Error("Cache exceeds limit");
  const hex=Buffer.from(body).toString("hex");
  // Fencing prevents a stale or expired worker overwriting newer state.
  const r=sql(`update pareto_research_private.official_cache set payload=convert_from(decode('${hex}','hex'),'UTF8')::jsonb,revision=revision+1,committed_at=now(),lease=null,lease_until=null where singleton and lease='${lease.lease}'::uuid and revision=${lease.revision} and lease_until>now() returning revision;`,env);

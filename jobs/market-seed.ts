@@ -24,26 +24,26 @@ export function importMarketSeed(cache:unknown,raw:unknown,now:Date){
  const r=obj(x),m=obj(r.reference),symbol=r.symbol as typeof HISTORY[number];
  if(!HISTORY.includes(symbol)||seen.has(symbol))throw Error("Invalid seed identity");seen.add(symbol);
  try{
- if(m.symbol!==symbol||m.currency!=="USD"||m.instrument_type!==historyAssetType(symbol)||!["United States","US"].includes(m.country)||m.exchange_timezone!=="America/New_York"||!mics.has(m.mic_code)||r.requestMic!==m.mic_code||r.interval!=="1day"||typeof r.csv!=="string"||r.csv.length>150000)throw Error("Seed reference mismatch");
+ if(m.symbol!==symbol||m.currency!=="USD"||m.instrument_type!==historyAssetType(symbol)||!["United States","US"].includes(m.country)||m.exchange_timezone!=="America/New_York"||!mics.has(m.mic_code)||r.requestMic!==m.mic_code||r.interval!=="1day"||typeof r.csv!=="string"||r.csv.length>300000)throw Error("Seed reference mismatch");
  const lines=r.csv.trim().split(/\r?\n/);
- if(lines.shift()!=="datetime;open;high;low;close;volume"||lines.length<30||lines.length>1005)throw Error("Invalid seed CSV");
+ if(lines.shift()!=="datetime;open;high;low;close;volume"||lines.length<30||lines.length>2505)throw Error("Invalid seed CSV");
  const values=lines.map((line:string)=>{const f=line.split(";");if(f.length!==6||f.some(v=>!v.trim()))throw Error("Invalid CSV row");return {datetime:f[0],open:f[1],high:f[2],low:f[3],close:f[4],volume:f[5]};});
  // Metadata is independently returned by symbol search, not invented from CSV.
  const next={provider:"Twelve Data",provenance:"CONNECTOR_CSV_PLUS_EXACT_REFERENCE",retrievedAt:new Date(s.retrievedAt).toISOString(),payload:{status:"ok",meta:{symbol:m.symbol,interval:r.interval,currency:m.currency,type:m.instrument_type,exchange_timezone:m.exchange_timezone,mic_code:m.mic_code},values}};
  const h=parseTwelveHistory(symbol,next,now);
  let old=null;try{old=parseTwelveHistory(symbol,p.history[symbol],now);}catch{}
  if(old&&(old.asOf>h.asOf||old.asOf===h.asOf&&old.bars.length>=h.bars.length)){results.push({id:symbol,status:"RETAINED_NEWER"});continue;}
- next.payload.values=next.payload.values.filter(v=>v.datetime<=h.asOf).sort((a,b)=>a.datetime.localeCompare(b.datetime)).slice(-1000);
+ next.payload.values=next.payload.values.filter(v=>v.datetime<=h.asOf).sort((a,b)=>a.datetime.localeCompare(b.datetime)).slice(-2500);
  // Pack before admission; never discard valid earlier history on a size failure.
  const prior=p.history[symbol];
  p.history[symbol]=packTwelveHistory(symbol,next,now);
  const candidate={...c,entries:{...c.entries,"market-pilot":cacheEntry(p,now,c.entries?.["market-pilot"])}};
- if(Buffer.byteLength(JSON.stringify(candidate))>1770000){if(prior===undefined)delete p.history[symbol];else p.history[symbol]=prior;results.push({id:symbol,status:"CACHE_LIMIT_RETAINED"});continue;}
+ if(Buffer.byteLength(JSON.stringify(candidate))>2570000){if(prior===undefined)delete p.history[symbol];else p.history[symbol]=prior;results.push({id:symbol,status:"CACHE_LIMIT_RETAINED"});continue;}
  results.push({id:symbol,status:"ACQUIRED"});
  }catch{results.push({id:symbol,status:"UNAVAILABLE"});}
  }
  if(!results.some(r=>r.status==="ACQUIRED"||r.status==="RETAINED_NEWER"))throw Error("No validated seed histories");
  const payload={...c,connectorSeedId:s.id,entries:{...c.entries,"market-pilot":cacheEntry(p,now,c.entries?.["market-pilot"])},marketReceipt:{status:"CONNECTOR_SEED",asOf:new Date(s.retrievedAt).toISOString(),attempts:0,results}};
- if(Buffer.byteLength(JSON.stringify(payload))>1800000)throw Error("Seed exceeds cache bound");
+ if(Buffer.byteLength(JSON.stringify(payload))>2600000)throw Error("Seed exceeds cache bound");
  return {payload,results};
 }
