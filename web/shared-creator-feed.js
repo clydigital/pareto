@@ -1,4 +1,5 @@
 const roster=new Set(["StockedUp","Wall Street Truth Bombs","FXEvolution","TraderNick","MeetKevin","ClearValueTax"]);
+const supplement="Traders Reality",manualMarker=x=>typeof x==="string"&&/^CMI-[A-Za-z0-9_-]*-MANUAL-[A-Za-z0-9_-]+$/.test(x);
 const s=(x,n)=>typeof x==="string"&&x.trim().length>0&&x.length<=n;
 // Only bounded, attributed review fields; no raw transcript or HTML is admitted.
 export function readCreatorDetails(input,reviewed){
@@ -8,11 +9,11 @@ export function readCreatorDetails(input,reviewed){
  const topics=Array.isArray(input.topics)?[...new Set(input.topics.filter(x=>s(x,100)))].slice(0,16):[];
  return {logic:s(input.logic,1200)?input.logic:null,claims,notes,topics};
 }
-export function mergeCreatorFeed(snapshot,row,now=Date.now()){
+export function mergeCreatorFeed(snapshot,row,now=Date.now(),allowManualSupplement=false){
  if(!row||!Array.isArray(row.records)||row.records.length>150||!Number.isFinite(Date.parse(row.refreshed_at))||Date.parse(row.refreshed_at)>now+60000)return {...snapshot,creatorFeedStatus:"UNAVAILABLE"};
- const records=new Map((snapshot.intelligence?.records??[]).filter(r=>r.kind!=="CREATOR"||roster.has(r.publisher)).map(r=>[r.id,r]));
+ const records=new Map((snapshot.intelligence?.records??[]).filter(r=>r.kind!=="CREATOR"||roster.has(r.publisher)||(r.publisher===supplement&&r.scheduledReview===true&&manualMarker(r.sourceReportMarker))).map(r=>[r.id,r]));
  for(const r of row.records){
- if(!r||!/^bb-youtube-[A-Za-z0-9_-]{11}$/.test(r.id)||r.kind!=="CREATOR"||!roster.has(r.publisher)||r.url!=="https://www.youtube.com/watch?v="+r.id.slice(11)||!s(r.title,200)||!s(r.summary,1000)||!s(r.whyItMatters,1200)||!s(r.countercase,500)||!s(r.nextCheck,500))continue;
+ if(!r||!/^bb-youtube-[A-Za-z0-9_-]{11}$/.test(r.id)||r.kind!=="CREATOR"||!(roster.has(r.publisher)||(allowManualSupplement&&r.publisher===supplement&&r.transcriptStatus==="PARTIAL"&&r.summaryBasis==="TRANSCRIPT"))||r.url!=="https://www.youtube.com/watch?v="+r.id.slice(11)||!s(r.title,200)||!s(r.summary,1000)||!s(r.whyItMatters,1200)||!s(r.countercase,500)||!s(r.nextCheck,500))continue;
  const pub=Date.parse(r.publishedAt),ret=Date.parse(r.retrievedAt);
  if(!Number.isFinite(pub)||!Number.isFinite(ret)||pub>ret||ret>now+60000)continue;
  const partial=r.transcriptStatus==="PARTIAL"&&r.summaryBasis==="TRANSCRIPT",pending=r.transcriptStatus==="UNAVAILABLE"&&r.summaryBasis==="METADATA_ONLY";
@@ -28,7 +29,7 @@ export function mergeCreatorDossiers(snapshot,input,now=Date.now()){
  if(!Array.isArray(input)||input.length>100)return {...snapshot,creatorDossierStatus:"UNAVAILABLE"};
  const map=new Map();
  for(const x of input){
-  if(!x||!roster.has(x.publisher)||!/^([A-Za-z0-9_-]{11})$/.test(x.video_id)||!Array.isArray(x.rows)||x.rows.length>30||!s(x.quality,1200)||!Number.isFinite(Date.parse(x.published_at))||!Number.isFinite(Date.parse(x.reviewed_at))||Date.parse(x.reviewed_at)<Date.parse(x.published_at)||Date.parse(x.reviewed_at)>now+60000)continue;
+  if(!x||!(roster.has(x.publisher)||x.publisher===supplement)||!/^([A-Za-z0-9_-]{11})$/.test(x.video_id)||!Array.isArray(x.rows)||x.rows.length>30||!s(x.quality,1200)||!Number.isFinite(Date.parse(x.published_at))||!Number.isFinite(Date.parse(x.reviewed_at))||Date.parse(x.reviewed_at)<Date.parse(x.published_at)||Date.parse(x.reviewed_at)>now+60000)continue;
   const rows=x.rows.filter(r=>r&&dossierKinds.has(r.kind)&&bases.has(r.basis)&&s(r.label,160)&&s(r.text,1000)).map(r=>({kind:r.kind,basis:r.basis,label:r.label,text:r.text,evidenceUrl:typeof r.evidenceUrl==="string"&&/^https:\/\/[^\s]+$/.test(r.evidenceUrl)&&r.evidenceUrl.length<=500?r.evidenceUrl:null}));
   if(rows.length)map.set("bb-youtube-"+x.video_id,{publisher:x.publisher,publishedAt:x.published_at,reviewedAt:x.reviewed_at,rows,quality:x.quality});
  }
@@ -63,8 +64,8 @@ export function mergeScheduledCreatorReviews(snapshot,rows,now=Date.now()){
  let admitted=0,rejected=0;
  for(const item of rows){
   const p=item?.payload,r=p?.record,d=p?.dossier,at=Date.parse(p?.reviewedAt);
-  if(!r||!d||item.key!=="creator-video:"+r.id?.slice(11)||!/^CMI-[A-Za-z0-9_-]{1,90}$/.test(p.sourceReportMarker??"")||!Number.isFinite(at)||at>now+60000||at<Date.parse(r.retrievedAt)||r.transcriptStatus!=="PARTIAL"||r.summaryBasis!=="TRANSCRIPT"||Date.parse(d.reviewed_at)!==at){rejected++;continue;}
-  const checked=mergeCreatorFeed({intelligence:{records:[]}},{refreshed_at:p.reviewedAt,records:[r]},now).intelligence.records[0];
+  if(!r||!d||(r.publisher===supplement&&!manualMarker(p.sourceReportMarker))||item.key!=="creator-video:"+r.id?.slice(11)||!/^CMI-[A-Za-z0-9_-]{1,90}$/.test(p.sourceReportMarker??"")||!Number.isFinite(at)||at>now+60000||at<Date.parse(r.retrievedAt)||r.transcriptStatus!=="PARTIAL"||r.summaryBasis!=="TRANSCRIPT"||Date.parse(d.reviewed_at)!==at){rejected++;continue;}
+  const checked=mergeCreatorFeed({intelligence:{records:[]}},{refreshed_at:p.reviewedAt,records:[r]},now,true).intelligence.records[0];
   if(!checked){rejected++;continue;}
   const enriched=mergeCreatorDossiers({intelligence:{records:[checked]}},[d],now).intelligence.records[0];
   if(!enriched.dossier||enriched.dossier.rows.length!==d.rows.length){rejected++;continue;}
