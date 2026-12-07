@@ -38,3 +38,23 @@ test("explicit split adjustment request survives the provider cache",async()=>{
  const raw=await fetchTwelveHistory("NVDA","fixture",f,1005,()=>now);
  const packed=packTwelveHistory("NVDA",raw,now);assert.equal(packed.adjustmentRequested,"splits");assert.equal(packed.provenance,"DIRECT_TIME_SERIES_EXPLICIT_ADJUST");
 });
+
+test("verified incremental descendants remain structurally ready only within reconciled provenance window",()=>{
+ const raw=make("SPY");
+ const valid={...raw,provenance:"VERIFIED_SPLIT_INCREMENTAL",fullReconciledAt:"2026-12-05T06:00:00.000Z"};
+ const blocked=(x:unknown)=>quantReadiness({SPY:x},now).rows[0].blockers.includes("ADJUSTMENT_REQUEST_UNVERIFIED");
+ assert.equal(blocked(valid),false);
+ assert.equal(blocked({...valid,fullReconciledAt:"2026-11-28T06:00:00.000Z"}),true);
+ assert.equal(blocked({...valid,fullReconciledAt:"2026-12-08T06:00:00.000Z"}),true);
+ assert.equal(blocked({...valid,reconciliationRequired:true}),true);
+ assert.equal(blocked({...raw,reconciliationRequired:true}),true);
+});
+test("current but unqualified study history is retried within existing request budget",()=>{
+ const raw=make("SPY",1005),legacy={...raw,provenance:"CONNECTOR_CSV_PLUS_EXACT_REFERENCE",adjustmentRequested:undefined};
+ const cache=(history:unknown,lastTried:Record<string,string>={})=>({entries:{"market-pilot":{value:{history,lastTried}}}});
+ const due=planHostedMarket(cache({SPY:legacy}),now);
+ assert.ok(due.some(x=>x.lane==="history"&&x.symbol==="SPY"));
+ assert.ok(due.length<=6);
+ assert.ok(!planHostedMarket(cache({SPY:raw}),now).some(x=>x.lane==="history"&&x.symbol==="SPY"));
+ assert.ok(!planHostedMarket(cache({SPY:legacy},{"history|SPY":new Date(+now-3600000).toISOString()}),now).some(x=>x.lane==="history"&&x.symbol==="SPY"));
+});
