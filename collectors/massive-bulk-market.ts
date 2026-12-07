@@ -6,7 +6,11 @@ import {boundedText,cacheEntry} from "./official-sources.ts";
 
 const SOURCE="Massive grouped daily · unadjusted price";
 const obj=(v:unknown):Record<string,any>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,any>:{};
-export const BULK_SYMBOLS=[...new Set<string>([...QUOTE_SYMBOLS,...SHARED_US_SYMBOLS])];
+// Frozen exact US listing identities from the public PowerStack research
+// registry at source blob 52f610dca365b6e9f3fc0410d99305e959516ecf; no private holdings or account records.
+// Other markets, crypto, unresolved warrants and aliases stay out of this lane.
+export const PUBLIC_RESEARCH_US=["AAPL","ADBE","AEM","AMD","AMZN","ARKK","AVGO","BG","BKR","BWXT","CCJ","CEG","CF","CI","COIN","CRDO","CRM","CRWD","CRWV","CTVA","CVS","CVX","DELL","DIA","EDV","ETN","FCFS","FCX","FLEX","GDX","GEV","GLD","GLDM","GOOGL","GRAB","HYG","IEF","IGV","INTC","IWM","JBL","LEU","LNG","LQD","META","MPC","MSFT","MSTR","MU","NTR","NVDA","NVT","PLTR","PSX","PWR","QQQ","RSP","SGOV","SLB","SMH","SMR","SNDK","SOXX","SPCX","SPY","STNG","SYM","TLT","TSLA","TSM","TTWO","VGIT","VGT","VLO","VMI","VST","VYX","WPM","XBI","XLB","XLC","XLE","XLF","XLI","XLK","XLP","XLRE","XLU","XLV","XLY","XOM","ZROZ"] as const;
+export const BULK_SYMBOLS=[...new Set<string>([...QUOTE_SYMBOLS,...SHARED_US_SYMBOLS,...PUBLIC_RESEARCH_US])];
 const symbols=new Set<string>(BULK_SYMBOLS);
 const positive=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v)&&v>0;
 const dayFmt=new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"});
@@ -67,7 +71,7 @@ export async function collectBulkMarket(cache:unknown,env:NodeJS.ProcessEnv,tran
  if(env.PARETO_MARKET_APPROVED!=="yes"||env.PARETO_BULK_MARKET!=="yes")return {cache,status:"NOT_APPROVED"};
  if(!key)return {cache,status:"NO_CREDENTIAL"};
  const now=clock(),p=readDays(c,now),sessions=bulkSessions(now);
- const due=sessions.filter(s=>!p.days[s]||Object.keys(p.days[s].closes).length<symbols.size).filter(s=>!p.attempts[s]||+now-Date.parse(p.attempts[s])>=6*3600000).sort((a,b)=>(Date.parse(p.attempts[a]??"")||0)-(Date.parse(p.attempts[b]??"")||0)||b.localeCompare(a));
+ const due=sessions.filter(s=>!p.days[s]||Object.keys(p.days[s].closes).length<symbols.size).filter(s=>!p.attempts[s]||+now-Date.parse(p.attempts[s])>=6*3600000).sort((a,b)=>Number(!!p.days[a])-Number(!!p.days[b])||(Date.parse(p.attempts[a]??"")||0)-(Date.parse(p.attempts[b]??"")||0)||b.localeCompare(a));
  const session=due[0];if(!session)return {cache,status:"NOT_DUE"};
  p.attempts[session]=now.toISOString();let status="UNAVAILABLE";
  try{
