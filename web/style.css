@@ -50,3 +50,19 @@
 .xl-heatmap{min-width:0}.xl-heatmap table{width:100%;table-layout:fixed}.xl-heatmap th,.xl-heatmap td{padding:5px 3px;text-align:center;font-size:12px}.xl-heatmap th:first-child,.xl-heatmap td:first-child{width:65px;text-align:left}.xl-heatmap .button{border:0;background:none;padding:4px 2px;font-weight:700;font-size:12px}.xl-heat{display:block;border-radius:4px;padding:6px 2px;text-align:center;font-size:12px;font-weight:650;white-space:nowrap;min-width:0}.xl-gain-1{background:#e3efe2;color:#245c43}.xl-gain-2{background:#b9d9bd;color:#1b5138}.xl-gain-3{background:#3a7656;color:#fff}.xl-loss-1{background:#f6e6e0;color:#923f36}.xl-loss-2{background:#edbdb3;color:#7a322a}.xl-loss-3{background:#a64a41;color:#fff}.xl-neutral{background:#e6e8df;color:#526053}.xl-missing{background:#f1f1eb;color:#747c71;font-weight:400;border:1px dashed #d4d8ce}.xl-details{margin-top:14px}.xl-details summary{cursor:pointer;font-size:14px;font-weight:650;padding:8px 0}.xl-details .tablewrap{margin-top:5px}
 @media(max-width:1200px){.xl-layout{grid-template-columns:minmax(0,1fr)}.xl-heatmap{max-width:100%}.xl-heatmap th:first-child,.xl-heatmap td:first-child{width:22%}}
 @media(max-width:620px){.xl-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.xl-bar-row{grid-template-columns:18px 82px minmax(45px,1fr) 58px;gap:4px}.xl-name span{font-size:9px}.xl-number{font-size:11px}.xl-layout{gap:10px}.xl-heatmap th,.xl-heatmap td{padding:4px 2px}.xl-heat{font-size:11px}.xl-stats b{font-size:14px}}
+
+/* Compact reusable technical cards */
+.vertical-context{border:1px solid var(--line);border-radius:7px;background:#f4f6f1;padding:8px;margin:8px 0;min-width:0;color:#273c30}
+.vertical-pair{display:grid;grid-template-columns:minmax(0,1fr) 76px;gap:7px;align-items:center;min-width:0}
+.vertical-price{min-width:0}.vertical-levels{display:block;width:100%;max-height:154px;overflow:visible}
+.vl-axis{stroke:#d7ddd4;stroke-width:7;stroke-linecap:round}.vl-upper{color:#986422}.vl-lower{color:#327957}.vl-anchor{color:#496b96}.vl-mark{color:#20332d}
+.vertical-levels text{fill:currentColor;font-family:inherit}.vl-value{font-size:13px;font-weight:750}.vl-label{font-size:10px}
+.vertical-momentum{text-align:center;display:grid;justify-items:center;gap:1px;min-width:0;line-height:1.15;color:#273c30}
+.vertical-pair>.vertical-momentum{border-left:1px solid #dce2d9;padding-left:5px}.vertical-stoch{display:block;height:83px;width:67px}
+.vertical-stoch text{font-size:9px;fill:#69786b}.vs-overbought{fill:#efbfc0}.vs-oversold{fill:#bfe4c9}.vs-neutral{fill:#d4d9d1}.vs-missing{fill:#e7e9e4}
+.vs-threshold{stroke:#8e9b90;stroke-width:.8;fill:none}.vs-marker{stroke:#25352f;stroke-width:1.7}.vs-dot{fill:#25352f}.vs-number{font-size:18px;font-variant-numeric:tabular-nums}
+.vertical-momentum .small{font-size:10px;overflow-wrap:anywhere}.vertical-empty{padding:9px;color:var(--muted);font-size:12px;border:1px dashed var(--line);border-radius:6px;margin-block:6px}
+.vertical-frames{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
+.vertical-asset,.ps-card,.bias-card{min-width:0}.vertical-asset details,.ps-card details{margin-top:8px}.vertical-asset summary,.ps-card summary{cursor:pointer;font-size:13px;font-weight:650}
+.ps-card .ps-values{display:block}
+@media(max-width:420px){.vertical-pair{grid-template-columns:minmax(0,1fr) 68px;gap:4px}.vertical-context{padding:5px}.vertical-momentum .small{font-size:9px}}
