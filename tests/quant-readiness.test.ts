@@ -58,3 +58,19 @@ test("current but unqualified study history is retried within existing request b
  assert.ok(!planHostedMarket(cache({SPY:raw}),now).some(x=>x.lane==="history"&&x.symbol==="SPY"));
  assert.ok(!planHostedMarket(cache({SPY:legacy},{"history|SPY":new Date(+now-3600000).toISOString()}),now).some(x=>x.lane==="history"&&x.symbol==="SPY"));
 });
+
+test("established cache repairs nine legacy study histories in bounded rotating slots",()=>{
+ const histories:Record<string,unknown>=Object.fromEntries(HISTORY.map(s=>[s,{}]));
+ for(const s of QUANT_UNIVERSE)histories[s]={...make(s,s==="XLE"?1000:1005),provenance:"CONNECTOR_CSV_PLUS_EXACT_REFERENCE",adjustmentRequested:undefined};
+ const repaired=new Set<string>();const lastTried:Record<string,string>={};
+ for(let round=0;round<3;round++){
+  const plan=planHostedMarket({entries:{"market-pilot":{value:{history:histories,lastTried}}}},now);
+  assert.ok(plan.length<=6);assert.equal(new Set(plan.map(j=>j.key)).size,plan.length);
+  assert.ok(plan.filter(j=>j.lane!=="history").length<=2);
+  const repairs=plan.filter(j=>j.lane==="history"&&(QUANT_UNIVERSE as readonly string[]).includes(j.symbol)&&!repaired.has(j.symbol));
+  assert.equal(repairs.length,3);
+  for(const j of repairs){repaired.add(j.symbol);histories[j.symbol]=make(j.symbol,1005);lastTried[j.key]=now.toISOString();}
+ }
+ assert.equal(repaired.size,9);
+ assert.equal(quantReadiness(histories,now).readyForReview,9);
+});
