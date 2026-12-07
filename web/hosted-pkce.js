@@ -2,8 +2,8 @@ export const CALLBACK="https://clydigital.github.io/pareto/";
 export const STORAGE_KEY="pareto.oauth.pkce.v1";
 // GitHub Pages serves the same desk at /pareto/ and /pareto/index.html.
 export function isDeskEntry(href){try{const u=new URL(href),c=new URL(CALLBACK);return u.origin===c.origin&&(u.pathname===c.pathname||u.pathname===c.pathname+"index.html");}catch{return false;}}
-const routes=new Set(["overview","markets","live-markets","intelligence","creator-intelligence","ideas-today","power-stack","ema-scanner","market-conditions","thesis-monitor","fundamentals","calendar","divergences","changes","screener","quant-lab","research-tools","data-health"]);
-export function safeDeskHash(hash){const id=typeof hash==="string"?hash.replace(/^#/,""):"";return routes.has(id)?"#"+(id==="live-markets"?"markets":id):"";}
+const routes=new Set(["overview","markets","live-markets","intelligence","creator-intelligence","ideas-today","hotpicks","power-stack","ema-scanner","market-conditions","thesis-monitor","fundamentals","calendar","divergences","changes","screener","quant-lab","research-tools","data-health"]);
+export function safeDeskHash(hash){const id=typeof hash==="string"?hash.replace(/^#/,""):"";return routes.has(id)?"#"+(id==="live-markets"?"markets":id==="ideas-today"?"hotpicks":id):"";}
 const b64=bytes=>btoa(String.fromCharCode(...bytes)).replaceAll("+","-").replaceAll("/","_").replaceAll("=","");
 export async function createFlow(project,now=Date.now()){
  const verifier=b64(crypto.getRandomValues(new Uint8Array(32)));

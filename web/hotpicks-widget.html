@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://s3.tradingview.com https://widgets-api.stocktwits-cdn.com https://chunks-prd.stocktwits-cdn.com; style-src 'unsafe-inline' https://chunks-prd.stocktwits-cdn.com; img-src https: data:; connect-src https://*.stocktwits.com https://*.stocktwits-cdn.com https://*.tradingview.com https://*.tradingview-widget.com wss://*.tradingview.com; frame-src https://*.tradingview.com https://*.tradingview-widget.com https://*.stocktwits.com https://*.stocktwits-cdn.com; font-src https: data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Hotpicks external discovery</title><style>html,body{margin:0;width:100%;height:100%;font:13px system-ui,sans-serif;background:#131722;color:#d1d4dc}a{color:#8fb8ff}#widget{height:calc(100% - 38px)}.tradingview-widget-container{height:100%;width:100%}.tradingview-widget-container__widget{height:calc(100% - 24px);width:100%}.tradingview-widget-copyright{font-size:11px;padding:3px}.controls{padding:6px 8px}select{background:#222735;color:#eee;border:1px solid #555;padding:4px}#message{padding:4px 8px;font-size:11px}</style></head>
+<body><div class="controls" id="controls"></div><div id="widget"></div><div id="message">External provider widget. Loading is subject to provider and browser availability.</div>
+<script>
+(()=>{"use strict";
+// Never load third-party code in a same-origin/top-level document. The
+// parent embeds this page in a sandbox WITHOUT allow-same-origin.
+if(window.top===window.self||window.origin!=="null"){document.getElementById("message").textContent="Open Hotpicks to view the isolated widget.";return;}
+const kind=new URLSearchParams(location.search).get("widget"),host=document.getElementById("widget"),controls=document.getElementById("controls"),msg=document.getElementById("message");
+function add(url,config,parent){const s=document.createElement("script");s.async=true;s.src=url;s.textContent=JSON.stringify(config);s.onerror=()=>{msg.textContent="Provider script unavailable; use the source link.";};parent.append(s);}
+function link(url,text){const a=document.createElement("a");a.href=url;a.target="_blank";a.rel="noopener noreferrer";a.textContent=text;return a;}
+function tv(name,config,url,label){host.replaceChildren();const c=document.createElement("div");c.className="tradingview-widget-container";const inner=document.createElement("div");inner.className="tradingview-widget-container__widget";const credit=document.createElement("div");credit.className="tradingview-widget-copyright";credit.append(link(url,label+" by TradingView"));c.append(inner,credit);host.append(c);add("https://s3.tradingview.com/external-embedding/embed-widget-"+name+".js",config,c);}
+if(kind==="movers"){controls.append(link("https://www.tradingview.com/markets/stocks-usa/market-movers-gainers/","Open US market movers"));tv("hotlists",{colorTheme:"dark",dateRange:"1D",exchange:"NASDAQ",showChart:false,locale:"en",width:"100%",height:"100%",isTransparent:false,showSymbolLogo:true},"https://www.tradingview.com/markets/stocks-usa/","Stocks today");}
+else if(kind==="trending"){controls.append(link("https://stocktwits.com/sentiment/trending","Open Stocktwits trending"));const c=document.createElement("div");c.className="stocktwits-widget";host.append(c);add("https://widgets-api.stocktwits-cdn.com/loader.js",{assetClass:"all",colorTheme:"dark",location:"US",logos:true,quantity:10,sparklines:true,transparent:false,widget:"cards"},c);}
+else if(kind==="technical"){
+ const choices=[["FOREXCOM:SPXUSD","US500 CFD"],["FOREXCOM:NSXUSD","US100 CFD"],["OANDA:XAUUSD","Gold spot"],["FX:EURUSD","EUR/USD"],["FX:USDJPY","USD/JPY"],["NASDAQ:NVDA","Nvidia"],["NASDAQ:TSLA","Tesla"],["NASDAQ:QQQ","QQQ"],["NASDAQ:SMH","SMH"],["COINBASE:BTCUSD","Bitcoin"]];
+ const select=document.createElement("select");select.setAttribute("aria-label","Technical rating market");for(const [v,label] of choices){const o=document.createElement("option");o.value=v;o.textContent=label;select.append(o);}controls.append(select);
+ function render(){const symbol=choices.find(x=>x[0]===select.value)?.[0]??choices[0][0];tv("technical-analysis",{interval:"1h",width:"100%",height:"100%",isTransparent:false,symbol,showIntervalTabs:true,displayMode:"single",locale:"en",colorTheme:"dark"},"https://www.tradingview.com/symbols/"+symbol.replace(":","-")+"/technicals/","Technical rating");}
+ select.addEventListener("change",render);render();
+}else msg.textContent="Unknown widget.";
+})();
+</script></body></html>
