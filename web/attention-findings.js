@@ -53,9 +53,9 @@ function parseFinding(x,now){
 export function splitAttention(body,now=Date.now()){
  if(typeof body!=="string"||!body.includes(MARK))return {body,findings:[],validation:"ABSENT"};
  const parts=body.split(MARK),plain=parts[0];
- if(parts.length!==2||!plain.trim()||parts[1].length>22000)return {body:plain,findings:[],validation:"INVALID",...(parts.slice(1).some(p=>p.includes('"hotpicksV2"'))?{hotpicks_validation:"INVALID"}:{})};
+ if(parts.length!==2||!plain.trim()||parts[1].length>22000)return {body:plain,findings:[],validation:"INVALID",...(parts.slice(1).some(p=>(p.includes('"hotpicksV2"')||p.includes('"hotpicksV3"')))?{hotpicks_validation:"INVALID"}:{})};
  const result=parseAttentionBlock(parts[1],now);
- return {body:plain,...result,...(!result.hotpicks_validation&&parts[1].includes('"hotpicksV2"')?{hotpicks_validation:"INVALID"}:{})};
+ return {body:plain,...result,...(!result.hotpicks_validation&&(parts[1].includes('"hotpicksV2"')||parts[1].includes('"hotpicksV3"'))?{hotpicks_validation:"INVALID"}:{})};
 }
 // Optional Ideas Today edition on the existing Investigation attention handoff.
 // The browser validates and displays analyst selection; it never ranks raw tickers.
@@ -187,34 +187,79 @@ function parseHotpicksV2(x,now){
  const stories=hpSection(x.stories,3,i=>hpStory(i,as),i=>[i.id]);
  return {version:2,session:x.session,asOf:x.asOf,validUntil:x.validUntil,status:x.status,inputs,watches,stories};
 }
+// V3 shares source metadata across up to eight detailed watches and twelve
+// compact discovery rows. No change to the outer report size or permissions.
+const hpTypes=["COMMON","ADR","ETF","INDEX","FX","SPOT_COMMODITY","CRYPTO"];
+function hpType(i){return hpTypes.includes(i.instrumentType)&&({COMMON:"STOCK",ADR:"STOCK",ETF:"STOCK",INDEX:"INDEX",FX:"FX",SPOT_COMMODITY:"COMMODITY",CRYPTO:"CRYPTO"})[i.instrumentType]===i.assetClass;}
+function hpCatalog(raw,as){
+ const map=new Map(),duplicates=new Set();
+ if(!Array.isArray(raw)||raw.length>40)return map;
+ for(const e of raw){if(!e||!id(e.id))continue;if(map.has(e.id)||duplicates.has(e.id)){map.delete(e.id);duplicates.add(e.id);continue;}const v=hpEvidence([{...e,claim:"Source reference"}],as)?.[0];if(v)map.set(e.id,v);}
+ return map;
+}
+function hpRefs(raw,catalog){
+ if(!Array.isArray(raw)||!raw.length||raw.length>4||new Set(raw.map(r=>r?.ref)).size!==raw.length)return null;
+ const out=[];for(const r of raw){if(!r||!catalog.has(r.ref)||!text(r.claim,220))return null;out.push({...catalog.get(r.ref),claim:r.claim});}return out;
+}
+function hpCompact(i,as,until,catalog){
+ if(!i||!id(i.id)||!id(i.cluster)||!hpIdentity(i)||!hpType(i)||!hpSetups.includes(i.setup)||!ideaDirections.includes(i.direction)||!text(i.title,100)||!text(i.whyNow,240)||!text(i.confirmation,180))return null;
+ const review=date(i.reviewBy),evidence=hpRefs(i.refs,catalog);if(!Number.isFinite(review)||review<=as||review>until||!evidence)return null;
+ const out={id:i.id,cluster:i.cluster,instrument:i.instrument,assetClass:i.assetClass,instrumentType:i.instrumentType,venue:i.venue,currency:i.currency,identityUrl:i.identityUrl,title:i.title,setup:i.setup,direction:i.direction,whyNow:i.whyNow,confirmation:i.confirmation,reviewBy:i.reviewBy,evidence,readiness:"DISCOVERED",compact:true};
+ return sensitive.test(JSON.stringify(out))?null:out;
+}
+function parseHotpicksV3(x,now){
+ if(!x||x.version!==3)return null;
+ const as=date(x.asOf),until=date(x.validUntil);
+ if(!Number.isFinite(as)||!Number.isFinite(until))return null;
+ const catalog=hpCatalog(x.sources,as);
+ // Validate the same edition metadata with the legacy parser; independently
+ // admit each section so one bad source reference cannot blank other ideas.
+ const e=parseHotpicksV2({...x,version:2,watches:[],stories:[]},now);if(!e)return null;
+ const keys=i=>["id:"+i.id,"asset:"+i.instrument];
+ e.watches=hpSection(x.watches,8,i=>{
+  if(!i||!hpType(i))return null;const evidence=hpRefs(i.refs,catalog);if(!evidence)return null;
+  const w=hpWatch({...i,evidence},as,until,x.session);
+  if(!w)return null;
+  // The first V3 release has no separately qualified ETF liquidity/market contract.
+  if(w.readiness==="CONDITIONAL_SETUP"&&i.instrumentType==="ETF")w.readiness="RESEARCH_WATCH";
+  return {...w,instrumentType:i.instrumentType};
+ },keys);
+ const detailKeys=new Set(e.watches.rows.flatMap(keys));
+ e.leads=hpSection(x.leads,12,i=>{const v=hpCompact(i,as,until,catalog);return v&&!keys(v).some(k=>detailKeys.has(k))?v:null;},keys);
+ e.stories=hpSection(x.stories,3,i=>i?hpStory({...i,evidence:hpRefs(i.refs,catalog)},as):null,i=>[i.id]);
+ const readiness={CONDITIONAL_SETUP:0,RESEARCH_WATCH:1,DISCOVERED:2,INVALIDATED:3,EXPIRED:4};
+ e.watches.rows.sort((a,b)=>readiness[a.readiness]-readiness[b.readiness]||b.points-a.points||a.instrument.localeCompare(b.instrument));
+ e.version=3;
+ return e;
+}
 export function readHotpicksV2(reports,expectedSession,now=Date.now(),readState="READABLE"){
  const list=(reports??[]).filter(r=>r.lane==="INVESTIGATION"&&r.hotpicks_validation&&r.hotpicks_validation!=="ABSENT").sort((a,b)=>(Date.parse(b.loggedAt)||0)-(Date.parse(a.loggedAt)||0)||b.report_day.localeCompare(a.report_day)||a.marker.localeCompare(b.marker));
  if(!list.length)return {state:"NOT_PUBLISHED",watches:null,stories:null};
  const latest=list[0],valid=list.filter(r=>r.hotpicks_validation==="VALID"&&r.status!=="UNAVAILABLE"&&r.hotpicks_v2);
  const resolve=section=>{
-  const candidates=valid.filter(r=>r.hotpicks_v2[section]?.state!=="INVALID");
+  const candidates=valid.filter(r=>r.hotpicks_v2[section]&&r.hotpicks_v2[section].state!=="INVALID");
   if(!candidates.length)return null;
   const chosen=candidates[0],e=chosen.hotpicks_v2;
   const conflict=candidates.some(r=>r!==chosen&&r.hotpicks_v2.asOf===e.asOf&&JSON.stringify(r.hotpicks_v2[section])!==JSON.stringify(e[section]));
   if(conflict)return {state:"CONFLICT",rows:[],marker:chosen.marker};
   const retained=readState!=="READABLE"||chosen!==latest||date(e.validUntil)<=now||candidates.some(r=>date(r.hotpicks_v2.asOf)>date(e.asOf));
   const rows=e[section].rows.map(i=>{
-   if(section!=="watches")return i;
+   if(section==="stories")return i;
    const due=retained||date(i.reviewBy)<=now;
    const tapeDue=i.readiness==="CONDITIONAL_SETUP"&&e.session!==expectedSession;
    return {...i,displayState:due?"REVIEW_DUE":tapeDue?"RESEARCH_WATCH":i.readiness};
   });
   return {state:retained?"REVIEW_DUE":e[section].state==="PARTIAL"||e.status==="PARTIAL"?"PARTIAL":"CURRENT",rows,marker:chosen.marker,asOf:e.asOf,validUntil:e.validUntil,rejected:e[section].rejected,inputs:e.inputs};
  };
- return {state:latest.hotpicks_validation==="VALID"?"PUBLISHED":"LATEST_INVALID",watches:resolve("watches"),stories:resolve("stories")};
+ return {state:latest.hotpicks_validation==="VALID"?"PUBLISHED":"LATEST_INVALID",watches:resolve("watches"),leads:resolve("leads"),stories:resolve("stories")};
 }
 function parseAttentionBlock(raw,now){
  try{if(typeof raw!=="string"||raw.length>22000)throw Error();const p=JSON.parse(raw);if(p?.version!==1||!Array.isArray(p.findings)||p.findings.length>4)throw Error();
  const findings=p.findings.map(x=>parseFinding(x,now));
  if(findings.some(x=>!x)||new Set(findings.map(x=>x.eventKey)).size!==findings.length)throw Error();
  const ideas=p.ideasToday===undefined?null:parseIdeasEdition(p.ideasToday,now);
- const hotpicks=p.hotpicksV2===undefined?null:parseHotpicksV2(p.hotpicksV2,now);
- return {findings,validation:"VALID",ideas_today:ideas,ideas_validation:p.ideasToday===undefined?"ABSENT":ideas?"VALID":"INVALID",hotpicks_v2:hotpicks,hotpicks_validation:p.hotpicksV2===undefined?"ABSENT":hotpicks?"VALID":"INVALID"};
+ const hotpicks=p.hotpicksV3!==undefined?parseHotpicksV3(p.hotpicksV3,now):p.hotpicksV2===undefined?null:parseHotpicksV2(p.hotpicksV2,now);
+ return {findings,validation:"VALID",ideas_today:ideas,ideas_validation:p.ideasToday===undefined?"ABSENT":ideas?"VALID":"INVALID",hotpicks_v2:hotpicks,hotpicks_validation:p.hotpicksV3===undefined&&p.hotpicksV2===undefined?"ABSENT":hotpicks?"VALID":"INVALID"};
  }catch{return {findings:[],validation:"INVALID"};}
 }
 // Existing public context response includes only excerpts of real report
