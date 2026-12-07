@@ -15,10 +15,10 @@ const symbols=new Set<string>(BULK_SYMBOLS);
 const positive=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v)&&v>0;
 const dayFmt=new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"});
 const localDay=(t:number)=>{const p=Object.fromEntries(dayFmt.formatToParts(new Date(t)).map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;};
-export function bulkSessions(now:Date){
+export function bulkSessions(now:Date,depth=6){
  const end=expectedHomeEtfSession(now),days:string[]=[];
  if(!end)return days;
- for(let t=Date.parse(end+"T00:00:00Z");days.length<6;t-=86400000){
+ for(let t=Date.parse(end+"T00:00:00Z");days.length<depth;t-=86400000){
   const d=new Date(t).toISOString().slice(0,10);
   if(usEquitySessionCalendarBasis(d)!=="OFFICIAL_NYSE_2026_2028")return [];
   if(scheduledUsEquityCloseHourET(d)!==null)days.push(d);
@@ -41,7 +41,7 @@ export function parseGroupedDay(raw:unknown,session:string,now:Date):Day{
 }
 function readDays(cache:unknown,now:Date){
  const p=obj(obj(obj(obj(cache).entries)["bulk-market"]).value),days:Record<string,Day>={},attempts:Record<string,string>={};
- for(const s of bulkSessions(now)){
+ for(const s of bulkSessions(now,15)){
   const d=obj(obj(p.days)[s]),c=obj(d.closes),t=Date.parse(d.retrievedAt);
   if(d.session===s&&Number.isFinite(t)&&t<=+now&&localDay(t)>=s){
    const closes=Object.fromEntries(Object.entries(c).filter(([k,v])=>symbols.has(k)&&positive(v))) as Record<string,number>;
@@ -52,7 +52,7 @@ function readDays(cache:unknown,now:Date){
  return {days,attempts};
 }
 export function readBulkMarket(cache:unknown,now:Date){
- const sessions=bulkSessions(now),{days}=readDays(cache,now),session=sessions[0]??null;
+ const sessions=bulkSessions(now),{days}=readDays(cache,now),session=sessions[0]??null,bridgeSessions=bulkSessions(now,15);
  const rows=BULK_SYMBOLS.map(symbol=>{
   const close=session?days[session]?.closes[symbol]??null:null;
   const returns=Object.fromEntries([1,3,5].map(n=>{
@@ -61,10 +61,11 @@ export function readBulkMarket(cache:unknown,now:Date){
    return [n,valid?(close!/days[sessions[n]].closes[symbol]-1)*100:null];
   }));
   const closeHistory=returns[3]===null?[]:sessions.slice(0,4).reverse().map(date=>({date,close:days[date].closes[symbol]}));
-  return {symbol,session,close,closeHistory,returns,status:close===null?"UNAVAILABLE":"COMPLETED_CLOSE",source:SOURCE};
+  const bridgeCloses=bridgeSessions.filter(d=>positive(days[d]?.closes[symbol])).reverse().map(date=>({date,close:days[date].closes[symbol]}));
+  return {symbol,session,close,closeHistory,bridgeCloses,returns,status:close===null?"UNAVAILABLE":"COMPLETED_CLOSE",source:SOURCE};
  });
  const sectors=rows.filter(r=>r.symbol.startsWith("XL"));
- return {source:SOURCE,sourceUrl:"https://massive.com/docs/rest/stocks/aggregates/daily-market-summary",session,sessions,coveredSessions:sessions.filter(s=>days[s]).length,rows,sectorCells:sectors.reduce((n,r)=>n+Object.values(r.returns).filter(Number.isFinite).length,0),limitation:"Unadjusted closes, not total return; splits and distributions can distort moves. Separate from EMA history and intraday quotes."};
+ return {source:SOURCE,sourceUrl:"https://massive.com/docs/rest/stocks/aggregates/daily-market-summary",session,sessions,bridgeSessions,coveredSessions:sessions.filter(s=>days[s]).length,rows,sectorCells:sectors.reduce((n,r)=>n+Object.values(r.returns).filter(Number.isFinite).length,0),limitation:"Unadjusted closes, not total return; splits and distributions can distort moves. Separate from EMA history and intraday quotes."};
 }
 export async function collectBulkMarket(cache:unknown,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()){
  const c=obj(cache),key=env.MASSIVE_API_KEY?.trim();

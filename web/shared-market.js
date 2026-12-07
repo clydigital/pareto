@@ -46,10 +46,14 @@ export function sharedMarket(base,ledger=[],tape=null,now=Date.now()){
  // Technical context is explicitly separate, never promoted to native READY history.
  const matched=t&&pos(row.price)&&Math.abs(t.close/row.price-1)<=.005;
  const own=nativeTechnical(n,expected,row.price);const hasFallback=matched&&Object.keys(t.technicals?.emaBands??{}).length>0;
- return {...row,disagree,technical:own??(hasFallback?t.technicals:null),technicalClose:own?n.price:hasFallback?t.close:null,technicalSource:own?"Pareto native history · source-dated":hasFallback?t.sourceName:null};
+ const br=Array.isArray(base.sharedBridgeRows)?base.sharedBridgeRows.find(b=>b.symbol===symbol&&b.session===expected&&b.technical?.contractVersion==="pareto-close-bridge/1"&&b.technical.asOf===expected&&b.technical.appendedSessions>=1&&b.technical.appendedSessions<=7&&b.technical.overlapSessions===3&&pos(row.price)&&b.price===row.price):null;
+ const projected=br&&!disagree&&!own&&!hasFallback?br.technical:null;
+ return {...row,disagree,technical:own??(hasFallback?t.technicals:projected),technicalClose:own?n.price:hasFallback?t.close:projected?row.price:null,technicalSource:own?"Pareto native history · source-dated":hasFallback?t.sourceName:projected?"Pareto provisional close bridge":null};
  });
- return {session:expected,rows,coverage:{total:rows.length,current:rows.filter(r=>pos(r.price)).length,paths:rows.filter(r=>r.closeHistory.length===4).length,technical:rows.filter(r=>Object.keys(r.technical?.emaBands??{}).length>0).length,nativeTechnical:rows.filter(r=>r.technical?.contractVersion==="pareto-native-technicals/1").length},state:"SOURCE_DATED"};
+ return {session:expected,rows,coverage:{total:rows.length,current:rows.filter(r=>pos(r.price)).length,paths:rows.filter(r=>r.closeHistory.length===4).length,technical:rows.filter(r=>Object.keys(r.technical?.emaBands??{}).length>0).length,nativeTechnical:rows.filter(r=>r.technical?.contractVersion==="pareto-native-technicals/1").length,projectedTechnical:rows.filter(r=>r.technical?.contractVersion==="pareto-close-bridge/1").length},state:"SOURCE_DATED"};
 }
+// Do not call external evidence readers when native coverage already suffices.
+export function needsSharedFallback(m){const c=m?.coverage;return !c||c.total!==SHARED_US_SYMBOLS.length||c.current<c.total||c.paths<c.total||c.technical<c.total;}
 export const POWER_TAPE_URL="https://clydigital.github.io/power-stack/market-prices.json";
 export async function readPowerTape(expected,transport=fetch,now=Date.now()){
  try{const r=await transport(POWER_TAPE_URL,{cache:"no-store",credentials:"omit",redirect:"error",signal:AbortSignal.timeout(9000)});if(!r.ok)return null;const rd=r.body?.getReader();if(!rd)return null;let n=0,s="";const d=new TextDecoder();try{for(;;){const v=await rd.read();if(v.done)break;n+=v.value.length;if(n>1200000)return null;s+=d.decode(v.value,{stream:true});}return sanitizePowerTape(JSON.parse(s+d.decode()),expected,now);}finally{await rd.cancel().catch(()=>{});}}catch{return null}
