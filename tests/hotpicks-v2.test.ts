@@ -64,6 +64,39 @@ test("top three diverse, markets filter correctly; stale watches remain visible 
  const code=app.slice(app.indexOf("function hpWatchRows("),app.indexOf("function hpSelectedChart("));
  const rows=[...read(edition).watches.rows,{...idea,id:"b",instrument:"US:B",displayState:"RESEARCH_WATCH"},{...idea,id:"c",cluster:"fx",instrument:"FX:EURUSD",assetClass:"FX",displayState:"RESEARCH_WATCH"},{...idea,id:"d",cluster:"crypto",displayState:"REVIEW_DUE"}];
  const result=runInNewContext(code+"\nhpWatchRows(section,filter,clock)",{section:{rows,state:"PARTIAL",validUntil},filter:null,clock:now,retainedRefreshAt:null});
- assert.equal(result.top.length,2);assert.equal(result.rest.length,2);
+ assert.equal(result.top.length,1);assert.equal(result.rest.length,3);assert.equal(result.qualified,1);
  assert.match(app,/Pareto Brain · US trade & watch today/);assert.match(app,/Emerging opportunities/);assert.match(app,/Open provider trending widgets/);
+});
+
+test("V3 shared sources admit detailed and compact opportunities independently and preserve V2 history",()=>{
+ const sources=[{id:"tape",...tape},{id:"issuer",...issuer}].map(({claim,...x})=>x);
+ const refs=[{ref:"tape",claim:tape.claim},{ref:"issuer",claim:issuer.claim}];
+ const {evidence:ignored,...base}=idea;
+ const detailed={...base,instrumentType:"COMMON",refs};
+ const lead=(n:number)=>({id:"lead-"+n,cluster:"cluster-"+n,instrument:"US:NEW"+n,assetClass:"STOCK",instrumentType:"COMMON",venue:"US listed equity",currency:"USD",identityUrl:"https://example.com/issuer",title:"New ticker "+n,setup:"EVENT_WATCH",direction:"WAIT",whyNow:"Source qualified lead",confirmation:"Check original catalyst",reviewBy:validUntil,refs:[refs[1]]});
+ const {evidence:storyEvidence,...storyBase}=story;
+ const v3={...edition,version:3,sources,watches:[detailed],leads:Array.from({length:12},(_,i)=>lead(i)),stories:[{...storyBase,refs:[refs[1]]}]};
+ const parse=(e:any)=>readReportIndex([{lane:"INVESTIGATION",marker:"BRI-v3",report_day:"2026-12-07",status:"PARTIAL",title:"Fixture",summary:"Fixture",limitations:"Fixture",body:"Report\n\nPARETO_ATTENTION_V1\n"+JSON.stringify({version:1,findings:[],hotpicksV3:e}),report_logged_at:asOf}],now,true)[0];
+ const r=readHotpicksV2([parse(v3)],session,now);
+ assert.equal(r.watches.rows.length,1);assert.equal(r.leads.rows.length,12);assert.equal(r.stories.rows.length,1);assert.equal(r.leads.rows[0].displayState,"DISCOVERED");
+ const invalid=readHotpicksV2([parse({...v3,leads:[lead(0),{...lead(1),refs:[{ref:"missing",claim:"Invalid"}]},{...lead(2),instrument:detailed.instrument}]} )],session,now);
+ assert.equal(invalid.leads.rows.length,1);assert.equal(invalid.watches.rows.length,1);assert.equal(invalid.stories.rows.length,1);
+ const dup=readHotpicksV2([parse({...v3,sources:[...sources,sources[0]]})],session,now);
+ assert.equal(dup.watches,null);assert.equal(dup.leads.rows.length,12);assert.equal(dup.stories.rows.length,1);
+ const etf=readHotpicksV2([parse({...v3,watches:[{...detailed,instrumentType:"ETF"}]})],session,now);assert.equal(etf.watches.rows[0].displayState,"RESEARCH_WATCH");
+ assert.equal(readHotpicksV2([parse(v3)],session,Date.parse(validUntil)).leads.rows[0].displayState,"REVIEW_DUE");
+ assert.equal(read(edition).watches.rows.length,1);
+});
+test("V3 twenty instruments fit compact packet and oversized packets fail closed",()=>{
+ const {evidence:ignored,...base}=idea;
+ const {claim,...src}=issuer;
+ const refs=[{ref:"source",claim:"Independent issuer fact"}];
+ const watches=Array.from({length:8},(_,n)=>({...base,id:"watch"+n,instrument:"US:W"+n,cluster:"c"+n,instrumentType:"COMMON",refs}));
+ const leads=Array.from({length:12},(_,n)=>({id:"lead"+n,instrument:"US:L"+n,cluster:"l"+n,assetClass:"STOCK",instrumentType:"COMMON",venue:"US equity",currency:"USD",identityUrl:"https://example.com/issuer",title:"Candidate",setup:"EVENT_WATCH",direction:"WAIT",whyNow:"New event",confirmation:"Verify timing",reviewBy:validUntil,refs}));
+ const e={...edition,version:3,sources:[{id:"source",...src}],watches,leads,stories:[]};
+ const packet=JSON.stringify({version:1,findings:[],hotpicksV3:e});
+ assert.ok(packet.length<22000);assert.ok(Buffer.byteLength(packet)<22000);
+ const result=splitAttention("Report\n\nPARETO_ATTENTION_V1\n"+packet,now);
+ assert.equal(result.hotpicks_validation,"VALID");assert.equal(result.hotpicks_v2.watches.rows.length,8);assert.equal(result.hotpicks_v2.leads.rows.length,12);
+ assert.equal(splitAttention("Report\n\nPARETO_ATTENTION_V1\n"+packet+" ".repeat(22000),now).hotpicks_validation,"INVALID");
 });
