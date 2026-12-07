@@ -94,3 +94,10 @@
 .creator-banner img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;z-index:1;color:var(--ink);font-size:12px}.creator-banner-fallback{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:12px;font-size:20px;font-weight:700;letter-spacing:.02em}.creator-banner:focus-visible{outline:3px solid #698c70;outline-offset:3px}
 .creator-grid>.creator-card:last-child:nth-child(odd) .creator-banner{max-width:420px;width:100%}
 @media(max-width:650px){.creator-banner{max-height:180px;margin-bottom:9px}}
+
+/* Compact creator identities and publication-day navigation. */
+.creator-meta{display:flex;align-items:center;gap:9px;min-width:0;line-height:1.45}.creator-meta>span{min-width:0;overflow-wrap:anywhere}
+.creator-head{position:relative;display:inline-flex;width:44px;height:44px;flex:0 0 44px;align-items:center;justify-content:center;overflow:hidden;background:#e5ebde;border:1px solid var(--line);border-radius:50%;color:var(--ink);text-decoration:none;vertical-align:middle;isolation:isolate}
+.creator-meta .creator-head{margin:0}.creator-head img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border:0;z-index:1}.creator-avatar-fallback{font-size:13px;font-weight:750;line-height:1}.creator-head img[hidden],.creator-banner img[hidden]{display:none}
+.creator-day-pager{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px var(--pad);border-bottom:1px solid var(--line)}.creator-day-pager b{font-size:16px}.creator-day-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.creator-day-controls button:disabled{opacity:.45;cursor:default}
+@media(max-width:650px){.creator-day-pager{padding:10px;align-items:flex-start}.creator-head{width:40px;height:40px;flex-basis:40px}}
