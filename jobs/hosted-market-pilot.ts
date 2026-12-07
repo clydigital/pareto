@@ -24,7 +24,7 @@ const obj=(x:unknown):Record<string,any>=>x&&typeof x==="object"&&!Array.isArray
 export function marketInput(cache:unknown){
  const raw=obj(obj(obj(cache).entries)["market-pilot"]).value,p=obj(raw);
  const select=(v:unknown,keys:readonly string[])=>Object.fromEntries(keys.filter(k=>Object.hasOwn(obj(v),k)).map(k=>[k,obj(v)[k]]));
- return {history:select(p.history,HISTORY),compass:select(p.compass,[...COMPASS,"SPX"]),quotes:select(p.quotes,[...QUOTES,"SMH"]),fourHour:select(p.fourHour,FOUR_H_CORE),lastTried:select(p.lastTried,KEYS)};
+ return {history:select(p.history,HISTORY),compass:select(p.compass,[...COMPASS,"SPX","NDX"]),quotes:select(p.quotes,[...QUOTES,"SMH"]),fourHour:select(p.fourHour,FOUR_H_CORE),lastTried:select(p.lastTried,KEYS)};
 }
 type Lane="history"|"compass"|"quote"|"four-hour";
 type Job={lane:Lane;symbol:string;key:string};
@@ -34,7 +34,11 @@ export function planHostedMarket(cache:unknown,now:Date){
  const bulkReady=bulkCovered.size>=25;
  const add=(lane:Lane,symbol:string,due:boolean)=>{const key=lane+"|"+symbol,attempt=Date.parse(String(p.lastTried[key]??""));if(due&&(!Number.isFinite(attempt)||+now-attempt>=30*60000))jobs.push({lane,symbol,key});};
  for(const s of HISTORY){let current=false;try{const h=parseTwelveHistory(s,p.history[s],now);current=h.status==="CURRENT"&&h.asOf===expectedHomeEtfSession(now)&&(h.bars.length>=historyDepth(s)-5||Number(obj(p.history[s]).depthRequested)>=historyDepth(s));}catch{}add("history",s,!current);}
- for(const s of COMPASS){const q=parseCompassQuote(s,p.compass[s],now);add("compass",s,!["RECENT","LAST_SESSION"].includes(q.status));}
+ // During the known weekend gap, retain dated FX/metal observations. Do
+ // not assert that a venue is open at Sunday 22:00 UTC: provider state still
+ // decides freshness, and the existing cooldown applies on failures.
+ const weekendFx=now.getUTCDay()===6||now.getUTCDay()===0&&now.getUTCHours()<22;
+ for(const s of COMPASS){if(s!=="SEMIS"&&weekendFx)continue;const q=parseCompassQuote(s,p.compass[s],now);add("compass",s,!["RECENT","LAST_SESSION"].includes(q.status));}
  for(const s of QUOTES){const raw=obj(p.quotes[s]),q=parseTwelveQuote(s,raw.payload,new Date(String(raw.retrievedAt??"")),now);add("quote",s,!bulkCovered.has(s)&&(!q||!["RECENT","LAST_SESSION"].includes(q.status)));}
  // Macro 4H freshness deliberately uses elapsed-window rules; skip the
  // weekend to avoid spending a slot retrying a known closure. Equity 4H
@@ -54,12 +58,14 @@ export function planHostedMarket(cache:unknown,now:Date){
  const core=new Set(["SPY","QQQ","SMH","RSP","IWM","GLD","HYG","LQD","XLK","XLP","XLY","XLF","UUP"]);
  const protectedJobs=h.filter(j=>core.has(j.symbol)&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000)).sort(order).slice(0,2);
  const rest=h.filter(j=>!protectedJobs.includes(j));
- // When grouped closes already cover the price universe, use one more
- // existing slot for EMA history, alternating other work by last attempt.
- // No new requests, higher quota, or provider cross-splicing.
- const reserve=bulkReady?5:3;
+ // Complete grouped closes reduce the need to prioritize repeat daily
+ // downloads. Reserve up to two due Compass jobs and one 4H job, while
+ // retaining at least three history slots when available. Unused capacity
+ // returns to the existing queue; no increased provider budget.
  const f=four.shift();
- const other=bulkReady?[...q,...(f?[f]:[])].sort(order).slice(0,1):[...q.slice(0,3-(f?1:0)),...(f?[f]:[])];
+ const compass=q.filter(j=>j.lane==="compass").slice(0,2);
+ const other=bulkReady?(compass.length?[...compass,...(f?[f]:[])]:[...q,...(f?[f]:[])].sort(order).slice(0,1)):[...q.slice(0,3-(f?1:0)),...(f?[f]:[])];
+ const reserve=6-other.length;
  const chosen=[...protectedJobs,...rest.splice(0,reserve-protectedJobs.length),...other];
  for(const j of other){const i=q.indexOf(j);if(i>=0)q.splice(i,1);}
  if(f&&!other.includes(f))four.unshift(f);
@@ -115,7 +121,10 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  }else if(lane==="compass"){
  const id=s as CompassId,next=await fetchCompassQuote(id,key,bounded,clock),q=parseCompassQuote(id,next,clock()),old=parseCompassQuote(id,p.compass[id],clock());
  if(q.price===null||old.observedAt&&q.observedAt!<old.observedAt)throw Error("Quote not newer");
+ // A retrieved but stale/closed payload is not a successful refresh.
+ // Retain previous valid data when it is newer; keep original source clocks.
  p.compass[id]=next;if(id==="SEMIS")p.quotes.SMH=next;
+ if(q.status==="STALE"){results.push({id:s,status:"STALE_SOURCE"});continue;}
  }else{
  const sym=s as QuoteSymbol,next=await fetchTwelveQuote(sym,key,bounded,clock),q=parseTwelveQuote(sym,next.payload,new Date(next.retrievedAt),clock()),raw=p.quotes[sym] as any,old=raw?parseTwelveQuote(sym,raw.payload,new Date(raw.retrievedAt),clock()):null;
  if(!q||old&&q.observedAt<old.observedAt)throw Error("Quote not newer");p.quotes[sym]=next;
