@@ -41,17 +41,17 @@ export function overlayOwnerMarket(base,row,now=Date.now()){
 }
 export const REMEMBER_KEY="pareto-owner-refresh-v1";
 const REMEMBER_MS=30*86400000,LOCK_NAME="pareto-owner-session-v1";
-let token=null,expires=0,epoch=0,timer=null,accessState="SIGNED_OUT",sessionId=null,volatileRecord=null,renewal=null;
+let token=null,expires=0,epoch=0,timer=null,accessState="SIGNED_OUT",sessionId=null,volatileRecord=null,renewal=null,storageFailed=false;
 const persistent=()=>typeof navigator!=="undefined"&&!!navigator.locks?.request;
 function locked(fn){return persistent()?navigator.locks.request(LOCK_NAME,fn):fn();}
 export function validRemembered(r,now=Date.now()){
  return !!r&&typeof r.id==="string"&&/^[0-9a-f-]{36}$/.test(r.id)&&typeof r.refreshToken==="string"&&r.refreshToken.length>0&&r.refreshToken.length<=16000&&Number.isFinite(r.until)&&r.until>now&&r.until<=now+REMEMBER_MS+60000;
 }
 function saved(){
- if(!persistent())return validRemembered(volatileRecord)?volatileRecord:null;
+ if(!persistent()||storageFailed)return validRemembered(volatileRecord)?volatileRecord:null;
  try{const r=JSON.parse(localStorage.getItem(REMEMBER_KEY)||"null");return validRemembered(r)?r:null;}catch{return validRemembered(volatileRecord)?volatileRecord:null;}
 }
-function save(r){volatileRecord=r;if(persistent())try{localStorage.setItem(REMEMBER_KEY,JSON.stringify(r));}catch{}}
+function save(r){volatileRecord=r;if(persistent())try{localStorage.setItem(REMEMBER_KEY,JSON.stringify(r));}catch{storageFailed=true;}}
 function forget(){volatileRecord=null;try{localStorage.removeItem(REMEMBER_KEY);}catch{}}
 function sessionResponse(auth){
  if(typeof auth?.access_token!=="string"||!auth.access_token.length||auth.access_token.length>16000||typeof auth.refresh_token!=="string"||!auth.refresh_token.length||auth.refresh_token.length>16000||!Number.isFinite(auth.expires_in)||auth.expires_in<=0)throw Error("Invalid auth");
@@ -69,7 +69,7 @@ async function request(path,t=null,body=null){
 }
 async function ownerRow(t){
  const rows=await request("/rest/v1/pareto_dashboard_snapshot?select=revision,snapshot,committed_at&singleton=eq.true",t);
- if(!Array.isArray(rows)||rows.length!==1||!Number.isSafeInteger(rows[0].revision)||!rows[0].snapshot)throw Error("Account not authorized for market snapshot");
+ if(!Array.isArray(rows)||rows.length!==1||!Number.isSafeInteger(rows[0].revision)||!rows[0].snapshot){const err=Error("Account not authorized for market snapshot");err.status=403;throw err;}
  return rows[0];
 }
 function clear(message="Sign in",state="SIGNED_OUT"){
@@ -125,7 +125,7 @@ export function initOwnerMarket(){
  const b=$("auth-open");if(!b)return;
  b.addEventListener("click",async()=>{
   if(token||sessionId&&accessState!=="CONNECTING"){
-   const old=token,id=sessionId;clear();
+   const old=Date.now()<expires?token:null,id=sessionId;clear();
    await locked(async()=>{
     const record=saved();if(record&&id&&record.id!==id)return;
     forget();
