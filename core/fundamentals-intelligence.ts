@@ -5,7 +5,7 @@ const date=(x:unknown)=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2
 const known=(x:unknown,now:Date)=>Number.isFinite(date(x))&&date(x)<=+now;
 const instrument=(x:unknown):x is string=>typeof x==="string"&&/^(US|MY|TW):[A-Z0-9][A-Z0-9.-]{0,23}$/.test(x);
 const list=(x:unknown,max:number)=>Array.isArray(x)&&x.length<=max?x:[];
-const themes=["AI hardware","AI software / cloud","Non-AI technology","Power / grid","Water / cooling","Energy","Cybersecurity","Other"] as const;
+const themes=["AI hardware","AI software / cloud","Non-AI technology","Power / grid","Water / cooling","Energy","Cybersecurity","Consumer technology","Banking","Consumer staples","Industrials","Healthcare","Payments","Interactive entertainment","Water infrastructure","Other"] as const;
 const metrics={REVENUE:"currency",NET_INCOME:"currency",GROSS_PROFIT:"currency",OPERATING_INCOME:"currency",OCF:"currency",CAPEX:"currency",GROSS_MARGIN:"percent",OPERATING_MARGIN:"percent",FCF:"currency",EBITDA:"currency",DEBT:"currency",LONG_TERM_DEBT:"currency",CASH:"currency",MARKET_CAP:"currency",PE:"multiple",FORWARD_PE:"multiple",EV_EBITDA:"multiple",PEG:"multiple",REVENUE_GROWTH:"percent",REVENUE_MOM:"percent",EPS_GROWTH:"percent",FCF_MARGIN:"percent",ROIC:"percent"} as const;
 type MetricId=keyof typeof metrics;
 export function readFundamentals(input:unknown,now:Date){

@@ -12,7 +12,8 @@ export const FRED_SERIES=[
  ["PCEPI","US_PCE_YOY","percent","pc1",1,24],["PCEPILFE","US_CORE_PCE_YOY","percent","pc1",1,24],
  ["PAYEMS","US_PAYROLLS","thousands","chg",1,24],["UNRATE","US_UNEMPLOYMENT","percent","lin",1,24],["DFEDTARU","FED_UPPER","percent","lin",1,12],
  ["ECBDFR","ECB_DEPOSIT","percent","lin",1,12],["CP0000EZCCM086NEST","EU_HICP_YOY","percent","pc1",1,24],
- ["CPIAUCSL_MOM","US_CPI_MOM","percent","pch",1,24],["CPILFESL_MOM","US_CORE_CPI_MOM","percent","pch",1,24],["PCEPI_MOM","US_PCE_MOM","percent","pch",1,24],["PCEPILFE_MOM","US_CORE_PCE_MOM","percent","pch",1,24],["JTSJOL","US_JOB_OPENINGS","thousands","lin",1,24],["JTSHIL","US_HIRES","thousands","lin",1,24],["JTSTSL","US_SEPARATIONS","thousands","lin",1,24],["DCOILWTICO","WTI_SPOT","usd_barrel","lin",1,12],["DCOILBRENTEU","BRENT_SPOT","usd_barrel","lin",1,12]
+ ["CPIAUCSL_MOM","US_CPI_MOM","percent","pch",1,24],["CPILFESL_MOM","US_CORE_CPI_MOM","percent","pch",1,24],["PCEPI_MOM","US_PCE_MOM","percent","pch",1,24],["PCEPILFE_MOM","US_CORE_PCE_MOM","percent","pch",1,24],["JTSJOL","US_JOB_OPENINGS","thousands","lin",1,24],["JTSHIL","US_HIRES","thousands","lin",1,24],["JTSTSL","US_SEPARATIONS","thousands","lin",1,24],["DCOILWTICO","WTI_SPOT","usd_barrel","lin",1,12],["DCOILBRENTEU","BRENT_SPOT","usd_barrel","lin",1,12],
+ ["INDPRO","US_IPI_YOY","percent","pc1",1,168],["TCU","US_CAPACITY_UTIL","percent","lin",1,168],["RRSFS","US_REAL_RETAIL_YOY","percent","pc1",1,168],["NEWORDER","US_CORE_CAPGOODS_YOY","percent","pc1",1,168],["M2SL","US_M2_YOY","percent","pc1",1,168],["BUSLOANS","US_CI_LOANS_YOY","percent","pc1",1,168],["HOUST","US_HOUSING_STARTS_YOY","percent","pc1",1,168]
 ] as const;
 type FredSpec=typeof FRED_SERIES[number];
 export type Observation={id:string;value:number;date:string;publishedAt:string;source:string;url:string;unit:string;timeBasis:"OBSERVED_BY_NOT_RELEASE_TIME"};
