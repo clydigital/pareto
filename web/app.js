@@ -9,7 +9,7 @@ const fmt=v=>Number.isFinite(v)?v.toLocaleString("en-US",{minimumFractionDigits:
 const pct=v=>Number.isFinite(v)?(v>0?"+":"")+v.toFixed(2)+"%":"—";
 const tone=v=>v>0?"up":v<0?"down":"muted";
 const btn=(label,attr,value,active=false)=>'<button class="button'+(active?" active":"")+'" data-'+attr+'="'+esc(value)+'">'+esc(label)+'</button>';
-const card=(title,body,foot="")=>'<section class="card"><div class="card-head"><h2>'+esc(title)+'</h2></div>'+body+(foot?'<div class="foot">'+esc(foot)+'</div>':"")+'</section>';
+const card=(title,body,foot="",action="")=>'<section class="card"><div class="card-head"><h2>'+esc(title)+'</h2>'+action+'</div>'+body+(foot?'<div class="foot">'+esc(foot)+'</div>':"")+'</section>';
 const table=(heads,rows)=>'<div class="tablewrap"><table><thead><tr>'+heads.map(s=>'<th>'+esc(s)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
 const empty=t=>'<div class="empty">'+esc(t)+'</div>';
 const ticker=r=>'<button class="link" data-instrument="'+esc(r.symbol)+'">'+esc(r.symbol)+'</button><div class="small">'+esc(r.label)+'</div>';
@@ -465,7 +465,7 @@ function selectedCalendar(feed=calendarFeed){
  const p=order.find(([x])=>available(x)&&x.status==="READABLE")??order.find(([x])=>available(x));
  return p?{...p[0],provider:p[1]}:null;
 }
-function calendarPreview(){const p=selectedCalendar("Auto"),events=(p?.events??snapshot.calendar?.events??[]).filter(e=>calendarState(e)==="UPCOMING"&&e.importance==="HIGH").sort((a,b)=>Date.parse(a.scheduledAt)-Date.parse(b.scheduledAt)).slice(0,5);return card("Next catalysts",events.length?calendarRows(events):empty("No upcoming release data supplied."),(p?p.provider+" · "+p.status:"Official schedule")+" · source-specific estimates, not averaged.")+btn("Full calendar","page","calendar");}
+function calendarPreview(){const p=selectedCalendar("Auto"),events=(p?.events??snapshot.calendar?.events??[]).filter(e=>calendarState(e)==="UPCOMING"&&e.importance==="HIGH").sort((a,b)=>Date.parse(a.scheduledAt)-Date.parse(b.scheduledAt)).slice(0,5);return card("Next catalysts",events.length?calendarRows(events):empty("No upcoming release data supplied."),(p?p.provider+" · "+p.status:"Official schedule")+" · source-specific estimates, not averaged.",btn("Full calendar","page","calendar"));}
 function preEventResearchPanel(){
  const items=snapshot.calendarPreparation??[];
  if(!items.length)return "";
@@ -827,7 +827,7 @@ function researchDelivery(){
 function v05Overview(){
  const hasTechnical=snapshot.technicalChanges.items.length>0,hasRadar=snapshot.radar.leads.length>0;
  return deskBrief()+preEventResearchPanel()+v05Compass()+sectorComparison(true)+researchReviewPanel("MARKET",true)+card("Next steps",'<div class="inside"><div class="toolbar">'+pageLink("Stock research","power-stack")+pageLink("Creator stories","creator-intelligence")+pageLink("Market conditions","market-conditions")+pageLink("Thesis monitor","thesis-monitor")+pageLink("EMA scanner","ema-scanner")+pageLink("Full research archive","intelligence")+'</div></div>')+
- '<div class="grid2">'+(hasTechnical?technicalDesk():"")+(hasRadar?divergencePreview():"")+((snapshot.calendar?.events??[]).some(e=>calendarState(e)==="UPCOMING"&&e.importance==="HIGH")?calendarPreview():"")+'</div>'+macroStrip();
+ (hasTechnical&&hasRadar?'<div class="grid2">'+technicalDesk()+divergencePreview()+'</div>':hasTechnical?technicalDesk():hasRadar?divergencePreview():"")+((selectedCalendar("Auto")?.events??snapshot.calendar?.events??[]).some(e=>calendarState(e)==="UPCOMING"&&e.importance==="HIGH")?calendarPreview():"")+macroStrip();
 }
 function changesPage(){return attentionPanel("CHANGES","Research attention · what changed")+technicalDesk()+brokerChangePanel()+thesisHistoryChanges()+officialPanel()+card("Research review dates",table(["Market","Horizon","Status","Assessment date","Review by"],snapshot.biases.flatMap(b=>b.horizons.map(h=>[btn(b.label,"bias",b.id),esc(h.label),esc(h.status),esc(h.assessment?.asOf??"—"),esc(h.assessment?.reviewBy??"—")]))),"A dated assessment is not proof its thesis changed. Version comparison requires retained editions.");}
 function historicalThesisPanel(){
