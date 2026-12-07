@@ -15,18 +15,29 @@ for(const [source,dest] of [["contracts/market-bias.ts","market-bias.js"],["rese
 }
 let html=(await readFile("web/index.html","utf8")).replace('href="/style.css"','href="./style.css"').replace('src="/app.js"','src="./app.js"').replace("Private local reader","Research desk").replace("Local reader</span>","Research desk</span>");
 html=html.replace('<meta charset="utf-8">',"<meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://i.ytimg.com https://yt3.ggpht.com; connect-src 'self' https://qdtlrfgxpsnxajiptrno.supabase.co https://showmytrades.com https://biquote.io; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'\"><meta name=\"referrer\" content=\"no-referrer\">").replace('<script type="module" src="./app.js"></script>','<script type="module" src="./hosted-reader.js"></script><script type="module" src="./app.js"></script>');
-const js=(await readFile(join(dir,"app.js"),"utf8")).replace('fetch("/api/snapshot"','fetch("./api/snapshot.json"').replace("Local source-dated reader · ","Research desk · ");
+const js=(await readFile(join(dir,"app.js"),"utf8")).replace('else{const r=await fetch("/api/snapshot",{cache:"no-store"});if(!r.ok)throw Error();next=await r.json();}','else{throw Error("Hosted research reader failed to initialize");}').replace("Local source-dated reader · ","Research desk · ");
 html=html.replace('Independent terminal<br>Research desk</footer>','Independent terminal<br>Research desk · no account needed<details class="owner-access"><summary>Exchange data access</summary><p>Public research and broker prices remain open. Connect your authorized account to see protected exchange closes and technical history.</p><button id="auth-open" class="button" title="Optional restricted provider access">Sign in</button></details></footer>');
-// Content-version the UI entry and stylesheet so a cached older asset cannot
-// render a fresh HTML document with the previous layout. Keep the hosted reader
-// URL stable: its auth and module graph are outside this presentation fix.
+// Version the full static module graph bottom-up, not only the entry point.
+// Otherwise a cached dependency can lack a newly imported named export and
+// prevent the hosted reader from registering, leaving the blank base model.
 const version=(b:string|Buffer)=>createHash("sha256").update(b).digest("hex").slice(0,16);
+const versions=new Map<string,string>(),visiting=new Set<string>();
+async function versionModule(name:string):Promise<string>{
+ if(versions.has(name))return versions.get(name)!;
+ if(visiting.has(name))throw Error("Circular hosted module dependency: "+name);
+ visiting.add(name);
+ let source=await readFile(join(dir,name),"utf8");
+ const imports=[...source.matchAll(/(?:\bfrom\s*|\bimport\s*)["']\.\/([A-Za-z0-9_-]+\.js)["']/g)];
+ for(const match of imports){
+  const dependency=match[1],v=await versionModule(dependency);
+  source=source.replaceAll('"./'+dependency+'"','"./'+dependency+'?v='+v+'"').replaceAll("'./"+dependency+"'","'./"+dependency+"?v="+v+"'");
+ }
+ await writeFile(join(dir,name),source);
+ const v=version(source);versions.set(name,v);visiting.delete(name);return v;
+}
+const readerVersion=await versionModule("hosted-reader.js");
 const appVersion=version(js),styleVersion=version(await readFile(join(dir,"style.css")));
-const pkce=await readFile(join(dir,"hosted-pkce.js"),"utf8"),shared=await readFile(join(dir,"shared-market.js"),"utf8"),owner=(await readFile(join(dir,"owner-market.js"),"utf8")).replace('"./hosted-pkce.js"','"./hosted-pkce.js?v='+version(pkce)+'"').replace('"./shared-market.js"','"./shared-market.js?v='+version(shared)+'"');
-await writeFile(join(dir,"owner-market.js"),owner);
-const reader=(await readFile(join(dir,"hosted-reader.js"),"utf8")).replace('"./owner-market.js"','"./owner-market.js?v='+version(owner)+'"');
-await writeFile(join(dir,"hosted-reader.js"),reader);
-html=html.replace('src="./hosted-reader.js"','src="./hosted-reader.js?v='+version(reader)+'"');
+html=html.replace('src="./hosted-reader.js"','src="./hosted-reader.js?v='+readerVersion+'"');
 html=html.replace('src="./app.js"','src="./app.js?v='+appVersion+'"').replace('href="./style.css"','href="./style.css?v='+styleVersion+'"');
 await writeFile(join(dir,"index.html"),html);await writeFile(join(dir,"app.js"),js);
 const snapshot=readModel({},new Date());
