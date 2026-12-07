@@ -24,3 +24,18 @@ test("decision panel is first on both overview and Power Stack",()=>{
  assert.match(app,/function v05Overview\(\)[\s\S]*?return dailyOpportunityPanel\(snapshot\)\+deskBrief/);
  assert.match(app,/function psPage\(\)[\s\S]*?dailyOpportunityPanel\(snapshot\)\+powerContinuityPanel/);
 });
+
+test("opportunity shortlist prefers corroborated equity reviews, includes transcript, mover and divergence, and excludes stale or duplicate items",()=>{
+ const equity=(instrument:string)=>({kind:"EQUITY",instrument,stance:"RECOVERY_TEST",confidence:"MEDIUM",horizon:"1–5 sessions",asOf:"2026-12-07T12:00:00Z",reviewBy:"2026-12-08T12:00:00Z",thesis:"Dated issuer evidence",trigger:"Reclaim daily band",marker:"report"});
+ const record=(id:string,symbol:string,status="FULL",publishedAt="2026-12-07T12:00:00Z")=>({id,kind:"CREATOR",publisher:"Test creator",transcriptStatus:status,publishedAt,instruments:[symbol],whyItMatters:"Attributed reasoning"});
+ const input={...base,researchVault:{status:"CONNECTED",reviews:[equity("US:AAA"),equity("US:BBB"),{...equity("US:STALE"),reviewBy:"2026-12-07T10:00:00Z"}]},intelligence:{records:[record("a","AAA"),record("b","CCC"),record("pending","ZZZ","UNAVAILABLE"),record("old","OLD","FULL","2026-12-01T12:00:00Z")]},radar:{leads:[{id:"chips",title:"Chips vs Nasdaq",asOf:"2026-12-04",score:3,summary:"Relative weakness",nextTest:"Compare next session",chart:"SMH/QQQ",sources:[{url:"https://example.com",label:"Source"}]}]}};
+ const tape=[{symbol:"AAA",group:"Equities",session:"2026-12-04",returns:{1:5},kind:"Native",d:10},{symbol:"DDD",group:"Equities",session:"2026-12-04",returns:{1:-8},kind:"Native",d:90},{symbol:"EEE",group:"Equities",session:"2026-12-04",returns:{1:4},kind:"Native",d:5}];
+ const out=runInNewContext(code+"dailyOpportunityModel(fixture,clock)",{fixture:input,clock:now,screenerModel:()=>tape});
+ assert.equal(out.rows[0].key,"AAA");
+ assert.equal(out.rows.length,6);
+ assert.equal(new Set(out.rows.map((x:any)=>x.key)).size,6);
+ assert.ok(out.rows.some((x:any)=>x.category==="Transcript"&&x.key==="CCC"));
+ assert.ok(out.rows.some((x:any)=>x.category==="Divergence"));
+ assert.ok(out.rows.some((x:any)=>x.category==="Key mover"&&x.key==="DDD"));
+ assert.ok(out.rows.every((x:any)=>!["ZZZ","OLD","STALE"].includes(x.key)));
+});
