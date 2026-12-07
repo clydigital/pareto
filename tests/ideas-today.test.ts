@@ -32,9 +32,9 @@ test("partial coverage cannot certify no opportunities; zero ideas allowed for v
 test("conflicting frozen editions withheld and old pages unchanged",()=>{
  const a=read(edition),b=read({...edition,ideas:[{...idea,direction:"BEARISH"}]},"BRI-other");
  assert.equal(readIdeasToday([a,b],session,now).state,"CONFLICT");
- assert.equal(safeDeskHash("#ideas-today"),"#ideas-today");
+ assert.equal(safeDeskHash("#ideas-today"),"#hotpicks");
  const app=readFileSync(new URL("../web/app.js",import.meta.url),"utf8");
- assert.match(app,/"ideas-today":ideasTodayPage/);
+ assert.match(app,/hotpicks:hotpicksPage/);
  assert.doesNotMatch(app.slice(app.indexOf("function v05Overview("),app.indexOf("function changesPage(")),/ideasTodayPage|dailyOpportunityPanel/);
  assert.doesNotMatch(app.slice(app.indexOf("function psPage("),app.indexOf("function psPageContent(")),/ideasTodayPage|dailyOpportunityPanel/);
 });
