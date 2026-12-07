@@ -16,12 +16,17 @@ for(const [source,dest] of [["contracts/market-bias.ts","market-bias.js"],["rese
 let html=(await readFile("web/index.html","utf8")).replace('href="/style.css"','href="./style.css"').replace('src="/app.js"','src="./app.js"').replace("Private local reader","Research desk").replace("Local reader</span>","Research desk</span>");
 html=html.replace('<meta charset="utf-8">',"<meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://i.ytimg.com; connect-src 'self' https://qdtlrfgxpsnxajiptrno.supabase.co https://showmytrades.com https://biquote.io; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'\"><meta name=\"referrer\" content=\"no-referrer\">").replace('<script type="module" src="./app.js"></script>','<script type="module" src="./hosted-reader.js"></script><script type="module" src="./app.js"></script>');
 const js=(await readFile(join(dir,"app.js"),"utf8")).replace('fetch("/api/snapshot"','fetch("./api/snapshot.json"').replace("Local source-dated reader · ","Research desk · ");
-html=html.replace('Independent terminal<br>Research desk</footer>','Independent terminal<br>Research desk · no account needed<details class="owner-access"><summary>Restricted provider access</summary><p>Optional owner-only data; not required for research or refresh.</p><button id="auth-open" class="button" title="Optional restricted provider access">Sign in</button></details></footer>');
+html=html.replace('Independent terminal<br>Research desk</footer>','Independent terminal<br>Research desk · no account needed<details class="owner-access"><summary>Exchange data access</summary><p>Public research and broker prices remain open. Connect your authorized account to see protected exchange closes and technical history.</p><button id="auth-open" class="button" title="Optional restricted provider access">Sign in</button></details></footer>');
 // Content-version the UI entry and stylesheet so a cached older asset cannot
 // render a fresh HTML document with the previous layout. Keep the hosted reader
 // URL stable: its auth and module graph are outside this presentation fix.
 const version=(b:string|Buffer)=>createHash("sha256").update(b).digest("hex").slice(0,16);
 const appVersion=version(js),styleVersion=version(await readFile(join(dir,"style.css")));
+const pkce=await readFile(join(dir,"hosted-pkce.js"),"utf8"),owner=(await readFile(join(dir,"owner-market.js"),"utf8")).replace('"./hosted-pkce.js"','"./hosted-pkce.js?v='+version(pkce)+'"');
+await writeFile(join(dir,"owner-market.js"),owner);
+const reader=(await readFile(join(dir,"hosted-reader.js"),"utf8")).replace('"./owner-market.js"','"./owner-market.js?v='+version(owner)+'"');
+await writeFile(join(dir,"hosted-reader.js"),reader);
+html=html.replace('src="./hosted-reader.js"','src="./hosted-reader.js?v='+version(reader)+'"');
 html=html.replace('src="./app.js"','src="./app.js?v='+appVersion+'"').replace('href="./style.css"','href="./style.css?v='+styleVersion+'"');
 await writeFile(join(dir,"index.html"),html);await writeFile(join(dir,"app.js"),js);
 const snapshot=readModel({},new Date());
