@@ -11,6 +11,19 @@ export function overlayOwnerMarket(base,row,now=Date.now()){
  // Never copy private account state, full snapshot, raw feeds or auth tokens
  // into the public research model or persist it in public caches.
  const market=Object.fromEntries(marketKeys.filter(k=>Object.hasOwn(s,k)).map(k=>[k,s[k]]));
+ // Snapshot freshness is not quote freshness. Re-evaluate recent provider
+ // quotes at every owner read, without changing stored observations or
+ // promoting any proxy/broker quote into the exact direct-price count.
+ if(Array.isArray(market.compassQuotes)){
+  market.compassQuotes=market.compassQuotes.map(q=>{
+   const at=Date.parse(q?.observedAt),valid=Number.isFinite(q?.price)&&q.price>0&&Number.isFinite(at)&&at<=now;
+   if(!valid)return {...q,price:null,changePct:null,status:"UNAVAILABLE",observedAt:null};
+   if(q.status==="RECENT"&&now-at>15*60000)return {...q,status:"STALE",changePct:null};
+   if(q.status==="LAST_SESSION"&&at>Date.parse(s.generatedAt))return {...q,status:"STALE",changePct:null};
+   return q;
+  });
+  market.compassQuoteCoverage={available:market.compassQuotes.filter(q=>["RECENT","LAST_SESSION"].includes(q.status)).length,total:6};
+ }
  return {...base,...market,privateMarket:{revision:row.revision,asOf:s.generatedAt,session:s.expectedSession,stale:now-Date.parse(s.generatedAt)>24*3600000},hostedNotice:base.hostedNotice+" Market snapshot · "+s.generatedAt+" · revision "+row.revision+"."};
 }
 let token=null,expires=0,epoch=0,timer=null;
