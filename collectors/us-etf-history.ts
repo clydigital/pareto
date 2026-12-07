@@ -7,7 +7,7 @@ export const PILOT_ETFS=["SPY","RSP","QQQ","IWM","SMH","SOXX","GLD","UUP","XLB",
 export type PilotEtf=typeof PILOT_ETFS[number];
 // Deliberately bounded additions; NUKZ is an ETF, not an operating company.
 export const EXTRA_HISTORY_SYMBOLS=["TSLA","TTWO","XYL","SMR","GRAB","NUKZ","NVDA","MSFT"] as const;
-export const PRIORITY_HISTORY_SYMBOLS=["MWA","PNR","AMZN","GOOGL","CI","MAA","PANW","FTNT","CRWD"] as const;
+export const PRIORITY_HISTORY_SYMBOLS=["MWA","PNR","AMZN","GOOGL","CI","MAA","PANW","FTNT","CRWD","AWK","WTS","IBM","IBB","O","INVH","PLD","BUG","NET","ORCL","NBIS","META","AAPL","XBI","CVS","CEG","BWXT","VST","CCJ","GEV","MU","AVGO","AMD","CRWV","VGIT","SGOV","XOM"] as const;
 export const HISTORY_SYMBOLS=[...PILOT_ETFS,...EXTRA_HISTORY_SYMBOLS,...PRIORITY_HISTORY_SYMBOLS] as const;
 export type HistorySymbol=typeof HISTORY_SYMBOLS[number];
 export type DailyBar={time:number;close:number;open?:number;high?:number;low?:number;volume?:number};
