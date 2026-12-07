@@ -86,3 +86,5 @@
 @media(max-width:1350px){.condition-visual-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:1000px){.condition-visual-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.condition-visual-grid{grid-template-columns:1fr}.condition-visual-card{padding:10px}}
+
+.creator-head{display:inline-block;margin-right:8px;vertical-align:middle;line-height:0}.creator-head img{width:44px;height:44px;object-fit:cover;border-radius:50%;border:1px solid var(--line,#526477)}.creator-head:focus-visible{outline:2px solid currentColor;outline-offset:3px;border-radius:50%}

@@ -10,7 +10,7 @@ import {readFile,stat} from "node:fs/promises";
 import {readModel} from "./read-model.ts";
 const port=Number(process.env.PARETO_PORT??4173);
 if(!Number.isInteger(port)||port<1024||port>65535)throw Error("Invalid local port");
-const routes:Record<string,[string,string]>={"/":["index.html","text/html; charset=utf-8"],"/style.css":["style.css","text/css; charset=utf-8"],"/app.js":["app.js","text/javascript; charset=utf-8"]};
+const routes:Record<string,[string,string]>={"/":["index.html","text/html; charset=utf-8"],"/style.css":["style.css","text/css; charset=utf-8"],"/app.js":["app.js","text/javascript; charset=utf-8"],"/traders-reality.jpg":["traders-reality.jpg","image/jpeg"]};
 createServer(async(req,res)=>{
  res.setHeader("Cache-Control","no-store");
  res.setHeader("X-Content-Type-Options","nosniff");
