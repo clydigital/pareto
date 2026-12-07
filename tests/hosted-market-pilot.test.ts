@@ -4,9 +4,9 @@ test("unapproved or absent key never calls providers",async()=>{let calls=0;cons
 test("provider block stops run; scope keeps allowlisted symbols only",async()=>{let calls=0;const f=(async()=>{calls++;return new Response("",{status:429});}) as typeof fetch;const x=await collectHostedMarket(cache,{PARETO_MARKET_APPROVED:"yes",TWELVEDATA_API_KEY:"fixture"},f,()=>now);assert.equal(calls,1);assert.equal(x.receipt.attempts,1);assert.equal(x.receipt.results.length,6);assert.deepEqual(marketInput({entries:{"market-pilot":{value:{history:{SPY:{},PRIVATE:{}}}}}}).history,{SPY:{}});});
 
 import {planHostedMarket} from "../jobs/hosted-market-pilot.ts";
-test("fresh attempts are not repeated, initial due jobs are mixed",()=>{const a=planHostedMarket(cache,now);assert.equal(a.length,6);assert.equal(a.filter(x=>x.lane==="history").length,3);const lastTried=Object.fromEntries(a.map(x=>[x.key,now.toISOString()]));const b=planHostedMarket({entries:{"market-pilot":{value:{lastTried}}}},now);assert.ok(b.every(x=>!lastTried[x.key]));});
+test("fresh attempts are not repeated, initial due jobs are mixed",()=>{const a=planHostedMarket(cache,now);assert.equal(a.length,6);assert.equal(a.filter(x=>x.lane==="history").length,4);const lastTried=Object.fromEntries(a.map(x=>[x.key,now.toISOString()]));const b=planHostedMarket({entries:{"market-pilot":{value:{lastTried}}}},now);assert.ok(b.every(x=>!lastTried[x.key]));});
 
-test("new priority histories are allowlisted without expanding six-request reservation",()=>{const a=marketInput({entries:{"market-pilot":{value:{history:{TSLA:{},TTWO:{},NUKZ:{},PRIVATE:{}}}}}});assert.deepEqual(Object.keys(a.history),["TSLA","TTWO","NUKZ"]);const lastTried=Object.fromEntries(["SPY","QQQ","SMH","RSP","IWM","GLD"].map(s=>["history|"+s,now.toISOString()]));const p=planHostedMarket({entries:{"market-pilot":{value:{lastTried}}}},now);assert.equal(p.length,6);assert.deepEqual(p.filter(x=>x.lane==="history").map(x=>x.symbol),["HYG","LQD","XLK"]);});
+test("new priority histories are allowlisted without expanding six-request reservation",()=>{const a=marketInput({entries:{"market-pilot":{value:{history:{TSLA:{},TTWO:{},NUKZ:{},PRIVATE:{}}}}}});assert.deepEqual(Object.keys(a.history),["TSLA","TTWO","NUKZ"]);const lastTried=Object.fromEntries(["SPY","QQQ","SMH","RSP","IWM","GLD"].map(s=>["history|"+s,now.toISOString()]));const p=planHostedMarket({entries:{"market-pilot":{value:{lastTried}}}},now);assert.equal(p.length,6);assert.deepEqual(p.filter(x=>x.lane==="history").map(x=>x.symbol),["HYG","LQD","XLK","XLP"]);});
 
 import {HISTORY,DEEP_HISTORY_BARS,COMPACT_HISTORY_BARS,historyDepth} from "../jobs/hosted-market-pilot.ts";
 import {HISTORY_SYMBOLS} from "../collectors/us-etf-history.ts";
@@ -28,12 +28,12 @@ test("compact missing-history requests preserve existing per-run provider limit"
 
 test("core missing relationship histories get two protected slots but cannot consume all requests",()=>{const p=planHostedMarket({entries:{"market-pilot":{value:{lastTried:{"history|SPY":now.toISOString(),"history|QQQ":now.toISOString(),"history|SMH":now.toISOString(),"history|RSP":now.toISOString(),"history|IWM":now.toISOString(),"history|GLD":now.toISOString()}}}}},now);assert.deepEqual(p.filter(x=>x.lane==="history").slice(0,2).map(x=>x.symbol),["HYG","LQD"]);assert.equal(p.length,6);});
 
-test("one 4H request reserved inside six-request cap; no weekend macro retry",()=>{const weekend=new Date("2026-12-06T08:00:00Z"),p=planHostedMarket(cache,weekend);assert.equal(p.length,6);assert.equal(p.filter(j=>j.lane==="four-hour").length,1);assert.equal(p.find(j=>j.lane==="four-hour")?.symbol,"SPY");const lastTried=Object.fromEntries(["SPY","QQQ","SMH"].map(s=>["four-hour|"+s,weekend.toISOString()]));assert.equal(planHostedMarket({entries:{"market-pilot":{value:{lastTried}}}},weekend).filter(j=>j.lane==="four-hour").length,0);});
+test("routine collection never schedules 4H even when missing or stale",()=>{for(const t of [now,new Date("2026-12-06T08:00:00Z")]){const p=planHostedMarket(cache,t);assert.equal(p.length,6);assert.ok(p.every(j=>!j.key.startsWith("four-hour|")));assert.ok(p.filter(j=>j.lane==="history").length>=4);}});
 
-test("bulk-complete price tape reserves two Compass refreshes and one 4H without increasing the budget",()=>{
+test("bulk-complete price tape reserves two Compass refreshes and four history requests",()=>{
  const days={"2026-12-03":{session:"2026-12-03",retrievedAt:"2026-12-04T00:00:00Z",closes:Object.fromEntries(HISTORY.map(s=>[s,100]))},"2026-12-02":{session:"2026-12-02",retrievedAt:"2026-12-03T00:00:00Z",closes:Object.fromEntries(HISTORY.map(s=>[s,99]))}};
  const p=planHostedMarket({version:1,entries:{"bulk-market":{value:{days,attempts:{}}}}},now);
- assert.equal(p.length,6);assert.equal(p.filter(j=>j.lane==="history").length,3);assert.equal(p.filter(j=>j.lane==="compass").length,2);assert.equal(p.filter(j=>j.lane==="four-hour").length,1);
+ assert.equal(p.length,6);assert.equal(p.filter(j=>j.lane==="history").length,4);assert.equal(p.filter(j=>j.lane==="compass").length,2);assert.equal(p.filter(j=>j.key.startsWith("four-hour|")).length,0);
 });
 
 test("weekend FX gap preserves quota and previously validated index input",()=>{
