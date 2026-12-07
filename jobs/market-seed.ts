@@ -1,3 +1,4 @@
+import {importOfficialMacroSeed} from "./official-macro-seed.ts";
 import {importFourHourSeed} from "./four-hour-seed.ts";
 import {repackPrivateMarketCache} from "./private-cache-repack.ts";
 import {importBulkMarketSeed} from "../collectors/massive-bulk-market.ts";
@@ -8,6 +9,7 @@ const obj=(x:unknown):Record<string,any>=>x&&typeof x==="object"&&!Array.isArray
 const mics=new Set(["ARCX","XNYS","XNAS","XNGS","XNMS","XNCM","XASE","BATS","CBOE","IEXG"]);
 export function importMarketSeed(cache:unknown,raw:unknown,now:Date){
  const c=obj(cache),s=obj(raw);
+ if(s.kind==="OFFICIAL_MACRO_CONNECTOR")return importOfficialMacroSeed(c,s,now);
  if(s.kind==="TWELVE_EQUITY_4H_CONNECTOR")return importFourHourSeed(c,s,now);
  if(s.kind==="MASSIVE_GROUPED_CONNECTOR")return importBulkMarketSeed(c,s,now);
  if(s.kind==="REPACK_EXISTING_PRIVATE_HISTORY"){
