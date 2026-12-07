@@ -572,7 +572,7 @@ function marketAccessLine(s,p){
  const valid=s.priceCoverage?.available??s.rows.filter(r=>Number.isFinite(r.price)&&r.session===s.expectedSession).length,total=s.priceCoverage?.total??s.rows.length;
  if(s.privateMarket)return '<p class="small">Exchange closes · '+esc(valid)+' / '+esc(total)+' · '+esc(s.privateMarket.session)+' · revision '+esc(s.privateMarket.revision)+(s.privateMarket.stale?" · snapshot older than 24h":"")+'</p>';
  if(!s.publicResearch||valid>=total&&total>0)return "";
- const m=s.collectionSummary,available=m?.session===s.expectedSession&&Number.isSafeInteger(m.prices)&&Number.isSafeInteger(m.priceTotal)?' · protected collector '+esc(m.prices)+' / '+esc(m.priceTotal)+' · '+esc(m.session):"";
+ const m=s.collectionSummary,available=m&&m.session===s.expectedSession&&Number.isSafeInteger(m.prices)&&Number.isSafeInteger(m.priceTotal)?' · protected collector '+esc(m.prices)+' / '+esc(m.priceTotal)+' · '+esc(m.session):"";
  const state=s.marketAccess??"SIGNED_OUT",message=state==="READ_FAILED"?"Exchange snapshot read failed. Refresh to retry.":state==="SESSION_MISMATCH"?"Exchange snapshot session does not match the expected session.":state==="CONNECTING"?"Connecting authorized exchange data…":state==="AUTH_FAILED"?"Exchange sign-in unsuccessful. Retry authorized access.":"Exchange closes · owner access required";
  const action=["SIGNED_OUT","AUTH_FAILED"].includes(state)?' '+btn("Connect exchange data","exchangeaccess","yes"):["READ_FAILED","SESSION_MISMATCH"].includes(state)?' '+btn("Retry","exchangeretry","yes"):"";
  return '<div class="small market-access-line">'+esc(message)+available+action+'</div>';
