@@ -24,14 +24,14 @@ test("full 113-symbol performance table is rendered and count is not the 39-row 
 });
 
 test("index breadth uses exact constituent series and never tracked-universe proxies",()=>{
- const check=(symbol:string,value:number,asOf=session)=>({id:"breadth-"+symbol,asOf,sources:[{label:"Licensed test series",url:"https://example.com/breadth"}],metrics:[{label:"Level",value,unit:"%"},{label:"1 session",value:-2,unit:"pp"},{label:"Latest 5",value:4,unit:"pp"}]});
+ const check=(symbol:string,value:number,asOf=session)=>({id:"breadth-"+symbol,asOf,sources:[{label:"Licensed test series",url:"https://example.com/breadth"}],metrics:[{label:"Level",value,unit:"%"},{label:"1 session",value:-2,unit:"pp"},{label:"3 sessions",value:2,unit:"pp"},{label:"Latest 5",value:4,unit:"pp"},{label:"Prior 5",value:1,unit:"pp"}]});
  const input={...fixture,radar:{checks:[check("S5FI",55),check("S5TH",70,"2026-12-03"),check("NDFI",110),check("NDTH",49,"2026-12-07"),check("DIFI",30),check("DIFI",50),check("R2FI",0)]}};
  const m=runInNewContext(code+"marketBreadthModel(fixture)",{fixture:input});
- assert.equal(m.length,4);assert.equal(m[0].series[0].level,55);assert.equal(m[0].series[0].change,-2);assert.equal(m[0].series[1].level,70);assert.equal(m[0].series[1].current,false);assert.equal(m[1].series[0].level,null);assert.equal(m[1].series[1].level,null);assert.equal(m[2].series[0].level,null);assert.equal(m[3].series[0].level,0);
+ assert.equal(m.length,4);assert.equal(m[0].series[0].level,55);assert.equal(m[0].series[0].change,-2);assert.equal(m[0].series[0].change3,2);assert.equal(m[0].series[0].change5,4);assert.equal(m[0].series[1].level,70);assert.equal(m[0].series[1].current,false);assert.equal(m[1].series[0].level,null);assert.equal(m[1].series[1].level,null);assert.equal(m[2].series[0].level,null);assert.equal(m[3].series[0].level,0);
  const blank=runInNewContext(code+"marketBreadthModel(fixture)",{fixture});assert.ok(blank.every((r:any)=>r.series.every((x:any)=>x.level===null)));
- const ctx={fixture:input,esc:(x:unknown)=>String(x??""),card:(t:string,b:string,f:string)=>t+b+f,table:(h:string[],r:string[][])=>h.join(" ")+r.flat().join("")};
+ const ctx={fixture:input,esc:(x:unknown)=>String(x??""),tone:()=>"",card:(t:string,b:string,f:string)=>t+b+f,table:(h:string[],r:string[][])=>h.join(" ")+r.flat().join("")};
  const html=runInNewContext(code+"marketBreadthPanel(fixture)",ctx);
- assert.match(html,/Index breadth watch/);assert.match(html,/Above 50-day SMA/);assert.match(html,/Above 200-day SMA/);assert.match(html,/55.00%/);assert.match(html,/lagged/);assert.match(html,/2 \/ 8 current breadth series/);assert.match(html,/No verified source reading/);assert.match(html,/DITH/);
+ assert.match(html,/Index breadth watch/);assert.match(html,/Above 50-day SMA/);assert.match(html,/Above 200-day SMA/);assert.match(html,/55.00%/);assert.match(html,/lagged/);assert.match(html,/2 \/ 8 current breadth series/);assert.match(html,/No verified source reading/);assert.match(html,/DITH/);assert.match(html,/1D .*−?\-2\.00 pp/);assert.match(html,/3D .*\+2\.00 pp/);assert.match(html,/5D .*\+4\.00 pp/);assert.match(html,/acceleration .*\+3\.00 pp/);assert.match(html,/Expansion accelerating/);assert.match(html,/latest session opposes five-session trend/);
  assert.match(app,/function v05Overview\(\)[\s\S]*?marketBreadthPanel\(snapshot\)/);
 });
 test("full screener sorts all 113 instruments by actual D-line with missing values last",()=>{
