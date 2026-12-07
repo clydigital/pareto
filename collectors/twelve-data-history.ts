@@ -6,7 +6,7 @@ const obj=(x:unknown):Record<string,unknown>=>x&&typeof x==="object"&&!Array.isA
 const num=(x:unknown)=>typeof x==="number"?x:typeof x==="string"&&x.trim()?Number(x):NaN;
 const day=(x:unknown):x is string=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x+"T00:00:00Z").toISOString().slice(0,10)===x;
 export function historyAssetType(symbol:HistorySymbol){
- return symbol==="MAA"?"REIT":(PILOT_ETFS as readonly string[]).includes(symbol)||symbol==="NUKZ"?"ETF":"Common Stock";
+ return ["MAA","O","INVH","PLD"].includes(symbol)?"REIT":(PILOT_ETFS as readonly string[]).includes(symbol)||["NUKZ","IBB","BUG","XBI","VGIT","SGOV"].includes(symbol)?"ETF":"Common Stock";
 }
 const mics=new Set(["ARCX","XNYS","XNAS","XNGS","XNMS","XNCM","XASE","BATS","CBOE","IEXG"]);
 export function parseTwelveHistory(symbol:HistorySymbol,raw:unknown,now:Date):History{

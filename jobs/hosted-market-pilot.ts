@@ -61,7 +61,9 @@ export function planHostedMarket(cache:unknown,now:Date){
  const expansion=new Set<string>(PRIORITY_HISTORY_SYMBOLS);
  const rest=h.filter(j=>!protectedJobs.includes(j)&&!expansion.has(j.symbol));
  // At most one additional priority-history slot per run, preserving core slots and budget.
- const extra=h.find(j=>expansion.has(j.symbol));
+ const expansionDue=h.filter(j=>expansion.has(j.symbol));
+ // Bootstrap absent histories before refreshing existing expansion histories; once seeded, rotate by last attempt.
+ const extra=expansionDue.find(j=>!p.history[j.symbol])??expansionDue[0];
  if(extra&&Object.keys(p.history).filter(s=>!expansion.has(s)).length>=25)rest.unshift(extra);
  // One missing frozen-study equity can use an existing history slot once the
  // broad history cache is populated. No extra requests or priority retry loop.

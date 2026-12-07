@@ -28,7 +28,7 @@ test("one missing interior session or spurious historical holiday blocks readine
  assert.ok(quantReadiness({SPY:bogus},now).rows[0].blockers.includes("GAPPED_OR_UNEXPECTED_SESSION"));
 });
 test("two fixed-universe equity histories use existing queue only",()=>{
- assert.equal(HISTORY.length,42);assert.ok(QUANT_UNIVERSE.every(s=>HISTORY.includes(s)));
+ assert.equal(HISTORY.length,69);assert.ok(QUANT_UNIVERSE.every(s=>HISTORY.includes(s)));
  const histories=Object.fromEntries(HISTORY.filter(s=>!["NVDA","MSFT"].includes(s)).map(s=>[s,{}]));
  const p=planHostedMarket({entries:{"market-pilot":{value:{history:histories}}}},now);
  assert.equal(p.length,6);assert.ok(p.some(x=>x.lane==="history"&&["NVDA","MSFT"].includes(x.symbol)));
