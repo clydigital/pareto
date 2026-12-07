@@ -1032,19 +1032,73 @@ function hpSelectedChart(i){
  const t=marketTapeModel(snapshot),matches=t.rows.filter(r=>r.symbol===symbol&&r.close!==null),raw=(snapshot.bulkMarket?.rows??[]).filter(r=>r.symbol===symbol&&r.session===t.session&&r.status==="COMPLETED_CLOSE");if(matches.length!==1||raw.length!==1||!Array.isArray(raw[0].closeHistory)||raw[0].closeHistory.length!==4)return "";
  return '<details><summary>Completed-session chart · '+esc(t.session)+'</summary>'+closePath(raw[0].closeHistory,matches[0].close,t.session,matches[0].returns?.[3])+'</details>';
 }
+// Hotpicks technical context reads only exact-symbol, entitled completed bars.
+function hpTechnicalModel(s,i,retained=false){
+ if(!s||s.publicResearch&&!s.privateMarket)return {state:"OWNER_ACCESS"};
+ if(!i||i.assetClass!=="STOCK"||!/^US:[A-Z0-9.-]+$/.test(i.instrument))return {state:"NO_EXACT_SERIES"};
+ const symbol=i.instrument.slice(3),rows=(s.rows??[]).filter(r=>r.symbol===symbol),r=rows.length===1?rows[0]:null,session=s.expectedSession;
+ if(!r||!session||r.status!=="INDICATIVE"||r.session!==session||r.scan?.asOf!==session||r.scan?.recentSessionQuality?.status!=="VERIFIED"||r.scan.recentSessionQuality.expectedSession!==session||!Number.isFinite(r.price)||r.price<=0)return {state:"UNAVAILABLE",symbol};
+ const bands=[],momentum=[];
+ const periods={20:1,50:1,100:0.5,200:0.25};
+ for(const frame of ["D","W","M"]){
+  for(const n of [20,50,100,200]){
+   const matches=(r.scan.observations??[]).filter(b=>b.frame===frame&&b.period===n);
+   if(matches.length!==1)continue;const b=matches[0];
+   if(b.asOf!==session||b.warmup!=="READY"||b.multiplier!==periods[n]||![b.lower,b.ema,b.upper].every(v=>Number.isFinite(v)&&v>0)||b.lower>b.ema||b.ema>b.upper)continue;
+   bands.push(b);
+  }
+  const m=(r.momentum??[]).filter(x=>x.frame===frame&&x.status==="INDICATIVE"&&x.asOf===session&&Number.isFinite(x.d)&&x.d>=0&&x.d<=100);
+  if(m.length===1)momentum.push(m[0]);
+ }
+ const signals=[];
+ for(const b of bands)for(const h of b.closeHolds??[]){
+  if(h.crossedOn!==session||!["up","down"].includes(h.direction)||!["upper","lower","ema"].includes(h.boundary)||!Number.isSafeInteger(h.consecutiveCloses)||h.consecutiveCloses<1)continue;
+  signals.push({frame:b.frame,period:b.period,label:h.boundary+" "+(h.direction==="up"?"cross up":"cross down"),state:String(h.status??"OBSERVED"),count:h.consecutiveCloses});
+ }
+ const changes=(s.technicalChanges?.items??[]).filter(e=>e.symbol===symbol&&e.asOf===session).slice(0,4);
+ const levels=bands.flatMap(b=>["lower","ema","upper"].map(k=>({frame:b.frame,period:b.period,key:k,value:b[k]})));
+ const nearest=(side)=>levels.filter(l=>side==="above"?l.value>r.price:l.value<r.price).sort((a,b)=>Math.abs(a.value-r.price)-Math.abs(b.value-r.price)||a.period-b.period)[0]??null;
+ return {state:retained||s.privateMarket?.stale?"DATED":"COMPLETED",symbol,session,close:r.price,bands,momentum,signals:signals.slice(0,8),changes,above:nearest("above"),below:nearest("below"),row:r};
+}
+function hpTechnicalCard(i){
+ const t=hpTechnicalModel(snapshot,i,!!retainedRefreshAt);
+ const title='<div class="hp-tech-title"><b>Technical card · levels &amp; signals</b><span class="small">Completed bars only</span></div>';
+ if(!["COMPLETED","DATED"].includes(t.state)){
+ const msg=t.state==="OWNER_ACCESS"?"Connect authorized market data to see exact technical levels.":t.state==="NO_EXACT_SERIES"?"No exact validated market series; no proxy levels substituted.":"No matched, ready technical history for this instrument.";
+ return '<section class="hp-tech">'+title+'<p class="small">'+esc(msg)+'</p>'+(snapshot&&t.state==="OWNER_ACCESS"&&["SIGNED_OUT","AUTH_FAILED"].includes(snapshot.marketAccess??"SIGNED_OUT")?btn("Connect exchange data","exchangeaccess","yes"):"")+'</section>';
+ }
+ const price=fmt(t.close),level=l=>l?esc(l.frame+" "+l.period+" "+l.key)+" · "+fmt(l.value):"Unavailable";
+ const bandPick=t.bands.find(b=>b.frame==="D"&&b.period===50)??t.bands.find(b=>b.frame==="D");
+ const momentum=t.momentum.find(m=>m.frame==="D");
+ const visuals='<div class="vertical-pair"><div class="vertical-price">'+(bandPick?'<p class="small">D '+bandPick.period+' EMA / '+bandPick.multiplier+' SD</p>'+verticalLevels(visualBandLevels(bandPick,t.close)):empty("Ready daily band unavailable"))+'</div>'+verticalMomentum(momentum,"D")+'</div>';
+ const frames=table(["Frame","EMA","Lower","Basis","Upper","Close position"],t.bands.map(b=>[esc(b.frame),esc(b.period+" / "+b.multiplier+" SD"),fmt(b.lower),fmt(b.ema),fmt(b.upper),esc(t.close>b.upper?"Above band":t.close<b.lower?"Below band":"Inside band")]));
+ const events=t.signals.map(x=>'<div class="small">'+esc(x.frame+" "+x.period+" · "+x.label+" · "+x.state.replaceAll("_"," ")+" · "+x.count+" close(s)")+'</div>').join("");
+ const changes=t.changes.map(x=>'<div class="small">'+esc(x.frame+" · "+x.title)+" · "+esc(x.detail)+'</div>').join("");
+ const crosses=t.momentum.filter(m=>["BULLISH","BEARISH"].includes(m.cross)).map(m=>'<div class="small">'+esc(m.frame+" Stoch RSI "+m.cross.toLowerCase()+" crossover · D "+fmt(m.d))+'</div>').join("");
+ return '<section class="hp-tech">'+title+'<div class="hp-tech-head"><span class="price">'+price+'</span><span class="small">'+esc(t.state==="DATED"?"Dated snapshot · recheck":"Completed reference · not live")+' · '+esc(t.session)+'</span></div>'+visuals+'<div class="hp-conditions"><div><b>Nearest band level above</b><p>'+level(t.above)+'</p></div><div><b>Nearest band level below</b><p>'+level(t.below)+'</p></div></div><div class="hp-tech-signals"><b>Observed scanner signals</b>'+ (events+changes+crosses||'<p class="small">No qualifying event in available observations.</p>')+'</div><details><summary>All D/W/M EMA levels &amp; momentum</summary>'+frames+'<div class="vertical-frames">'+["D","W","M"].map(f=>verticalMomentum(t.momentum.find(m=>m.frame===f),f)).join("")+'</div>'+btn("Full instrument","instrument",t.symbol)+'</details><p class="small">Band boundaries are reference levels, not validated support/resistance or entry targets. Indicator seed/chart parity and live trigger are not certified.</p></section>';
+}
+function hpFundamentalCard(i){
+ const evidence=(i.evidence??[]).filter(e=>["ISSUER","OFFICIAL_MACRO","OTHER_PRIMARY","EVENT"].includes(e.family));
+ const ticker=i.instrument?.startsWith("US:")?i.instrument.slice(3):null;
+ const companies=ticker?(snapshot?.fundamentals?.companies??[]).filter(c=>c.id===i.instrument||c.id===ticker):[];
+ const c=companies.length===1?companies[0]:null;
+ const chosen=c&&i.instrumentType!=="ETF"?["REVENUE_GROWTH","OPERATING_MARGIN","FCF","LONG_TERM_DEBT","PE","FORWARD_PE","PEG"].flatMap(id=>{const rows=c.metrics.filter(m=>m.id===id&&Number.isFinite(m.value)&&typeof m.period==="string"&&typeof m.basis==="string");return rows.length===1?rows:[];}).slice(0,5):[];
+ const source=evidence.slice(0,3).map(e=>'<p class="small">'+esc(e.basis.replaceAll("_"," "))+' · '+esc(e.observedAt.slice(0,10))+' · '+esc(e.claim)+' · '+hotpicksLink(e.url,"Source")+'</p>').join("");
+ return '<section class="hp-fundes"><div class="hp-tech-title"><b>Fundamentals &amp; catalyst</b></div>'+ (source||'<p class="small">No separately checked issuer/macro fact; research inference only.</p>')+(chosen.length?table(["Metric","Value","Basis / period"],chosen.map(m=>[esc(metricLabel(m.id)),metricValue(m,c),esc(m.basis+" · "+m.period)]))+btn("Company evidence","company",c.id):'<p class="small">No matched numerical fundamentals in the connected company record. No inferred valuation.</p>')+'</section>';
+}
 function hpWatchCard(i,n){
  const due=i.displayState==="REVIEW_DUE",conditional=i.displayState==="CONDITIONAL_SETUP",setup=due?"Review due":i.setup.replaceAll("_"," ").toLowerCase();
  const color=due||i.displayState==="DISCOVERED"?"muted":i.direction==="BULLISH"?"up":i.direction==="BEARISH"?"down":"muted";
  const symbol=i.instrument.includes("|")?i.instrument.replaceAll("US:","").replaceAll("|"," / "):i.instrument.split(":").at(-1);
  const state=due?"Dated research · recheck":conditional?"Conditional setup · not triggered":i.displayState==="DISCOVERED"?"Discovery only":"Research watch · not triggered";
- return '<article class="hp-idea"><div class="hp-idea-top"><div><div class="eyebrow">'+esc(i.assetClass??"MARKET")+' · '+esc(i.venue??"")+'</div><h3>'+esc(symbol)+'</h3><p class="small">'+esc(i.title)+'</p></div><div class="hp-direction"><b class="'+color+'">'+esc(setup)+'</b><div class="small">'+esc(state)+'</div></div></div><p class="hp-why">'+esc(i.whyNow)+'</p><div class="hp-conditions"><div><b>Watch for</b><p>'+esc(i.confirmation)+'</p></div><div><b>Invalidation</b><p>'+esc(i.invalidation)+'</p></div></div><div class="toolbar">'+(i.chartUrl?hotpicksLink(i.chartUrl,"Open chart"):"")+(i.identityUrl?hotpicksLink(i.identityUrl,"Instrument"):"")+'<span class="small">'+esc(i.horizon??"Review")+' · '+esc(i.confidence??"LOW")+' confidence</span></div>'+hpSelectedChart(i)+'<details><summary>Countercase, evidence & review clock</summary><p>'+esc(i.countercase)+'</p><p>'+esc(i.limitation)+'</p><p class="small">Review by '+esc(i.reviewBy)+'</p>'+hotpicksSources(i.evidence)+'</details></article>';
+ return '<article class="hp-idea"><div class="hp-idea-top"><div><div class="eyebrow">'+esc(i.assetClass??"MARKET")+' · '+esc(i.venue??"")+'</div><h3>'+esc(symbol)+'</h3><p class="small">'+esc(i.title)+'</p></div><div class="hp-direction"><b class="'+color+'">'+esc(setup)+'</b><div class="small">'+esc(state)+'</div></div></div><p class="small"><b>Trade reasoning</b></p><p class="hp-why">'+esc(i.whyNow)+'</p><div class="hp-conditions"><div><b>Watch for</b><p>'+esc(i.confirmation)+'</p></div><div><b>Invalidation</b><p>'+esc(i.invalidation)+'</p></div></div><div class="toolbar">'+(i.chartUrl?hotpicksLink(i.chartUrl,"Open chart"):"")+(i.identityUrl?hotpicksLink(i.identityUrl,"Instrument"):"")+'<span class="small">'+esc(i.horizon??"Review")+' · '+esc(i.confidence??"LOW")+' confidence</span></div>'+hpTechnicalCard(i)+hpFundamentalCard(i)+hpSelectedChart(i)+'<details><summary>Countercase, evidence & review clock</summary><p>'+esc(i.countercase)+'</p><p>'+esc(i.limitation)+'</p><p class="small">Review by '+esc(i.reviewBy)+'</p>'+hotpicksSources(i.evidence)+'</details></article>';
 }
 function hpCompactRows(rows,section){
  if(!rows.length)return "";
  const body=rows.map(i=>{
  const due=i.displayState==="REVIEW_DUE"||retainedRefreshAt||Date.parse(i.reviewBy)<=Date.now();
  const symbol=i.instrument.split(":").at(-1),color=due||i.readiness==="DISCOVERED"?"muted":i.direction==="BULLISH"?"up":i.direction==="BEARISH"?"down":"muted";
- return '<details class="hp-compact"><summary><span class="hp-ticker"><b>'+esc(symbol)+'</b><small>'+esc(i.instrumentType??i.assetClass)+'</small></span><span class="'+color+'">'+esc(due?"Review due":i.setup.replaceAll("_"," ").toLowerCase())+'</span><span class="hp-compact-reason">'+esc(i.title)+'</span><small>'+esc(due?"Dated":i.displayState==="CONDITIONAL_SETUP"?"Conditional":i.compact?"Discovery":"Watch")+'</small></summary><div class="hp-compact-body"><p>'+esc(i.whyNow)+'</p><p><b>Next test:</b> '+esc(i.confirmation)+'</p>'+(i.invalidation?'<p><b>Invalidation:</b> '+esc(i.invalidation)+'</p>':"")+(i.countercase?'<p><b>Countercase:</b> '+esc(i.countercase)+'</p>':"")+(i.limitation?'<p>'+esc(i.limitation)+'</p>':"")+'<p class="small">'+esc(i.venue)+' · Review by '+esc(i.reviewBy)+' · '+(i.identityUrl?hotpicksLink(i.identityUrl,"Instrument source"):i.evidence?.[0]?.url?hotpicksLink(i.evidence[0].url,"Research source"):"")+'</p>'+hpSelectedChart(i)+hotpicksSources(i.evidence)+'</div></details>';
+ return '<details class="hp-compact"><summary><span class="hp-ticker"><b>'+esc(symbol)+'</b><small>'+esc(i.instrumentType??i.assetClass)+'</small></span><span class="'+color+'">'+esc(due?"Review due":i.setup.replaceAll("_"," ").toLowerCase())+'</span><span class="hp-compact-reason">'+esc(i.title)+'</span><small>'+esc(due?"Dated":i.displayState==="CONDITIONAL_SETUP"?"Conditional":i.compact?"Discovery":"Watch")+'</small></summary><div class="hp-compact-body"><p>'+esc(i.whyNow)+'</p><p><b>Next test:</b> '+esc(i.confirmation)+'</p>'+(i.invalidation?'<p><b>Invalidation:</b> '+esc(i.invalidation)+'</p>':"")+(i.countercase?'<p><b>Countercase:</b> '+esc(i.countercase)+'</p>':"")+(i.limitation?'<p>'+esc(i.limitation)+'</p>':"")+'<p class="small">'+esc(i.venue)+' · Review by '+esc(i.reviewBy)+' · '+(i.identityUrl?hotpicksLink(i.identityUrl,"Instrument source"):i.evidence?.[0]?.url?hotpicksLink(i.evidence[0].url,"Research source"):"")+'</p>'+hpTechnicalCard(i)+hpFundamentalCard(i)+hpSelectedChart(i)+hotpicksSources(i.evidence)+'</div></details>';
  }).join("");
  return body;
 }
