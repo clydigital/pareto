@@ -56,11 +56,59 @@ export function splitAttention(body,now=Date.now()){
  if(parts.length!==2||!plain.trim()||parts[1].length>22000)return {body:plain,findings:[],validation:"INVALID"};
  return {body:plain,...parseAttentionBlock(parts[1],now)};
 }
+// Optional Ideas Today edition on the existing Investigation attention handoff.
+// The browser validates and displays analyst selection; it never ranks raw tickers.
+const ideaLanes=["MACRO","CREATOR","AI16","EVENTS"];
+const ideaFamilies=["ISSUER","OFFICIAL_MACRO","MARKET_TAPE","TRANSCRIPT","EVENT","QUANT","OTHER_PRIMARY"];
+const ideaDirections=["BULLISH","BEARISH","RELATIVE","TWO_WAY","WAIT"];
+function parseIdeasEdition(x,now){
+ if(!x||x.version!==1||!sourceDay(x.session)||!["COMPLETE","PARTIAL","NO_QUALIFIED_IDEAS"].includes(x.status)||!Array.isArray(x.inputs)||x.inputs.length!==4||!["CURRENT","RETAINED","UNAVAILABLE"].includes(x.marketState)||!Array.isArray(x.ideas)||x.ideas.length>6)return null;
+ const as=date(x.asOf),until=date(x.validUntil);
+ if(!Number.isFinite(as)||as>now||Date.parse(x.session)>as||!Number.isFinite(until)||until<=as||until-as>DAY)return null;
+ const inputs=[];
+ for(const lane of ideaLanes){const m=x.inputs.filter(i=>i?.lane===lane);if(m.length!==1)return null;const i=m[0];if(!["VERIFIED","RETAINED","UNAVAILABLE"].includes(i.state)||((i.state==="UNAVAILABLE")?i.marker!==null:!marker(i.marker)))return null;inputs.push({lane,state:i.state,marker:i.marker});}
+ const complete=inputs.every(i=>i.state==="VERIFIED")&&x.marketState==="CURRENT";
+ if(x.status!=="PARTIAL"&&!complete||x.status==="NO_QUALIFIED_IDEAS"&&x.ideas.length||x.status==="COMPLETE"&&!x.ideas.length)return null;
+ const ideas=[],ids=new Set(),assets=new Set(),clusters=new Set();let primary=0,secondary=0;
+ for(const i of x.ideas){
+  if(!i||!id(i.id)||ids.has(i.id)||!id(i.instrument)||assets.has(i.instrument)||!id(i.cluster)||!text(i.title,120)||!["PRIMARY","SECONDARY"].includes(i.tier)||!["STOCK","TRANSCRIPT","MOVER","DIVERGENCE","CATALYST","TECHNICAL"].includes(i.category)||!ideaDirections.includes(i.direction)||!text(i.whyNow,350)||!text(i.confirmation,250)||!text(i.invalidation,250)||!text(i.countercase,250)||!text(i.limitation,200)||!Array.isArray(i.evidence)||i.evidence.length<1||i.evidence.length>4)return null;
+  const expiry=date(i.reviewBy);if(!Number.isFinite(expiry)||expiry<=as||expiry>until)return null;
+  const evidence=[];
+  for(const e of i.evidence){
+   const observed=date(e?.observedAt);
+   if(!e||!id(e.root)||!ideaFamilies.includes(e.family)||!["SOURCE_CHECKED","ATTRIBUTED","RETAINED","RULES_EXECUTED"].includes(e.basis)||!marker(e.marker)||!safeLink(e.url)||!text(e.claim,220)||!Number.isFinite(observed)||observed>as)return null;
+   if(e.family==="MARKET_TAPE"&&(e.session!==x.session||x.marketState!=="CURRENT")&&e.basis!=="RETAINED")return null;
+   if(e.family==="TRANSCRIPT"&&!["ATTRIBUTED","RETAINED"].includes(e.basis))return null;
+   evidence.push({root:e.root,family:e.family,basis:e.basis,marker:e.marker,url:e.url,claim:e.claim,observedAt:e.observedAt,session:e.family==="MARKET_TAPE"?e.session:null});
+  }
+  if(i.tier==="PRIMARY"){
+   if(++primary>3||secondary||clusters.has(i.cluster)||i.direction==="WAIT"||new Set(evidence.filter(e=>e.basis!=="RETAINED").map(e=>e.root)).size<2||new Set(evidence.filter(e=>e.basis!=="RETAINED").map(e=>e.family)).size<2||!evidence.some(e=>["SOURCE_CHECKED","RULES_EXECUTED"].includes(e.basis)&&e.family!=="TRANSCRIPT"))return null;
+   if(["MOVER","DIVERGENCE","TECHNICAL"].includes(i.category)&&!evidence.some(e=>e.family==="MARKET_TAPE"&&["SOURCE_CHECKED","RULES_EXECUTED"].includes(e.basis)&&e.session===x.session))return null;
+   clusters.add(i.cluster);
+  }else if(++secondary>3)return null;
+  ids.add(i.id);assets.add(i.instrument);
+  ideas.push({id:i.id,instrument:i.instrument,cluster:i.cluster,title:i.title,tier:i.tier,category:i.category,direction:i.direction,whyNow:i.whyNow,confirmation:i.confirmation,invalidation:i.invalidation,countercase:i.countercase,limitation:i.limitation,reviewBy:i.reviewBy,evidence});
+ }
+ const out={version:1,session:x.session,status:x.status,asOf:x.asOf,validUntil:x.validUntil,inputs,marketState:x.marketState,ideas};
+ return sensitive.test(JSON.stringify(out))?null:out;
+}
+export function readIdeasToday(reports,expectedSession,now=Date.now(),readState="READABLE"){
+ const list=(reports??[]).filter(r=>r.lane==="INVESTIGATION"&&r.ideas_validation&&r.ideas_validation!=="ABSENT").sort((a,b)=>(Date.parse(b.loggedAt)||0)-(Date.parse(a.loggedAt)||0)||b.report_day.localeCompare(a.report_day)||a.marker.localeCompare(b.marker));
+ const latest=list[0];if(!latest)return {state:"NOT_PUBLISHED",edition:null};
+ if(latest.ideas_validation!=="VALID"||latest.status==="UNAVAILABLE")return {state:"INVALID_OR_UNAVAILABLE",edition:null,marker:latest.marker};
+ const e=latest.ideas_today;
+ if(!e)return {state:"INVALID_OR_UNAVAILABLE",edition:null,marker:latest.marker};
+ const conflict=list.some(r=>r!==latest&&r.ideas_today?.asOf===e.asOf&&JSON.stringify(r.ideas_today)!==JSON.stringify(e));
+ if(conflict)return {state:"CONFLICT",edition:null,marker:latest.marker};
+ const retained=readState!=="READABLE"||e.session!==expectedSession||date(e.validUntil)<=now;
+ return {state:retained?"REVIEW_DUE":e.status,edition:e,marker:latest.marker,active:retained?[]:e.ideas.filter(i=>date(i.reviewBy)>now)};
+}
 function parseAttentionBlock(raw,now){
  try{if(typeof raw!=="string"||raw.length>22000)throw Error();const p=JSON.parse(raw);if(p?.version!==1||!Array.isArray(p.findings)||p.findings.length>4)throw Error();
  const findings=p.findings.map(x=>parseFinding(x,now));
  if(findings.some(x=>!x)||new Set(findings.map(x=>x.eventKey)).size!==findings.length)throw Error();
- return {findings,validation:"VALID"};
+ const ideas=p.ideasToday===undefined?null:parseIdeasEdition(p.ideasToday,now);
+ return {findings,validation:"VALID",ideas_today:ideas,ideas_validation:p.ideasToday===undefined?"ABSENT":ideas?"VALID":"INVALID"};
  }catch{return {findings:[],validation:"INVALID"};}
 }
 // Existing public context response includes only excerpts of real report
