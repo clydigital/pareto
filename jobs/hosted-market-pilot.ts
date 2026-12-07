@@ -1,3 +1,4 @@
+import {historyRequestDepth,reconcileIncrementalHistory,INCREMENTAL_DEPTH} from "../collectors/incremental-history.ts";
 import {fetchFourHour,readFourHour,packFourHour} from "../collectors/four-hour.ts";
 import {fetchTwelveHistory,parseTwelveHistory,packTwelveHistory} from "../collectors/twelve-data-history.ts";
 import {fetchCompassQuote,parseCompassQuote,type CompassId} from "../collectors/compass-quotes.ts";
@@ -98,12 +99,21 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  if(lane==="history"){
  const sym=s as HistorySymbol;
  let prior;try{prior=parseTwelveHistory(sym,p.history[s],clock());}catch{}
- const size=historyDepth(sym);
- const next=await fetchTwelveHistory(sym,key,bounded,size,clock),h=parseTwelveHistory(sym,next,clock());
+ const priorRaw=p.history[s],size=historyRequestDepth(sym,priorRaw,historyDepth(sym),now);
+ const next=await fetchTwelveHistory(sym,key,bounded,size,clock,size===INCREMENTAL_DEPTH?obj(obj(priorRaw).payload).meta?.mic_code:undefined);
+ if(size===INCREMENTAL_DEPTH){
+ const merged=reconcileIncrementalHistory(sym,priorRaw,next,clock());
+ if(merged.status!=="ACQUIRED"){p.history[s]=merged.record;results.push({id:s,status:merged.status});continue;}
+ p.history[s]=merged.record;
+ const candidate={...c,entries:{...c.entries,"market-pilot":cacheEntry(p,clock(),c.entries["market-pilot"])}};
+ if(Buffer.byteLength(JSON.stringify(candidate))>2570000){p.history[s]=priorRaw;results.push({id:s,status:"CACHE_LIMIT_RETAINED"});continue;}
+ results.push({id:s,status:"ACQUIRED",});continue;
+ }
+ const h=parseTwelveHistory(sym,next,clock());
  if(h.status!=="CURRENT")throw Error("History not current");
  // Preserve longer history even if a newer provider response is truncated.
  if(prior&&(prior.asOf>h.asOf||prior.bars.length>h.bars.length)){results.push({id:s,status:"RETAINED_NEWER"});continue;}
- const packed=packTwelveHistory(sym,next,clock()),priorRaw=p.history[s];p.history[s]=packed;
+ const packed=packTwelveHistory(sym,{...next,fullReconciledAt:next.retrievedAt},clock());p.history[s]=packed;
  // Do not lose other successful acquisitions if this symbol exceeds capacity.
  const candidate={...c,entries:{...c.entries,"market-pilot":cacheEntry(p,clock(),c.entries["market-pilot"])} };
  if(Buffer.byteLength(JSON.stringify(candidate))>2570000){if(priorRaw===undefined)delete p.history[s];else p.history[s]=priorRaw;results.push({id:s,status:"CACHE_LIMIT_RETAINED"});continue;}
