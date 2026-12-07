@@ -21,7 +21,7 @@ on:
   push:
     branches: [main]
     # Push checks apply an explicitly staged maintenance seed only; no collection.
-    paths: ['.github/workflows/persistent-official.yml', 'jobs/market-seed.ts', 'jobs/creator-discovery.py', 'jobs/private-cache-repack.ts', 'jobs/persistent-official-oidc.ts', 'jobs/hosted-market-pilot.ts', 'collectors/four-hour.ts', 'collectors/twelve-data-history.ts']
+    paths: ['.github/workflows/persistent-official.yml', 'jobs/market-seed.ts', 'jobs/creator-discovery.py', 'jobs/private-cache-repack.ts', 'jobs/persistent-official-oidc.ts', 'jobs/hosted-market-pilot.ts', 'collectors/four-hour.ts', 'collectors/twelve-data-history.ts', 'collectors/massive-bulk-market.ts', 'collectors/incremental-history.ts', 'research/collection-watchdog.ts']
 permissions:
   contents: read
   id-token: write
