@@ -33,6 +33,7 @@ export const RADAR_PAIRS: readonly Rule[] = [
  {id:"yen-dollar",a:"jpy",b:"dxy",title:"Yen vs US dollar ETF proxies",family:"FX / metals",chart:"FXY/UUP · daily + weekly; USDJPY",test:"Check BOJ and Fed rate expectations and actual USDJPY; not a direct yen-carry positioning measure.",threshold:2},
  {id:"crypto",a:"btc-proxy",b:"ndx",title:"Bitcoin proxy vs Nasdaq",family:"Liquidity",chart:"IBIT/QQQ · daily",test:"Check spot BTC flows and credit; ETF sessions exclude weekend trading.",threshold:4},
 ];
+export const PRICE_RADAR_RULES:readonly Rule[]=[...RADAR_PAIRS,...["xlb","xlc","xle","xlf","xli","xlk","xlp","xlre","xlu","xlv","xly"].filter(a=>a!=="xle"&&a!=="xlre").map(a=>({id:a+"-broad",a,b:"spx-proxy",title:a.toUpperCase()+" vs broad equities",family:"Rotation",chart:a.toUpperCase()+"/SPY · daily",test:"Check constituent participation, earnings revisions and the next matched close.",threshold:3}))];
 const DAY=86400000;
 const finite=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v);
 const fresh=(date:string,now:Date)=>{const n=Date.parse(date+"T00:00:00Z");return Number.isFinite(n)&&+now>=n&&+now-n<=6*DAY;};
@@ -100,7 +101,7 @@ function corr(a:Point[],b:Point[]){
 }
 export type RadarLead = {id:string;family:string;title:string;asOf:string;kind:"RELATIVE"|"BREADTH"|"CORRELATION"|"CREDIT"|"RATES";summary:string;chart:string;nextTest:string;score:number;sources:Source[];metrics:{label:string;value:number;unit:string}[]};
 export type RadarWindow={window:"1D"|"3D"|"5D";left:number;right:number;gap:number;asOf:string};
-export type RadarCheck={id:string;title:string;family:string;chart:string;nextTest:string;leftLabel?:string;rightLabel?:string;windows:RadarWindow[];asOf:string|null;latestSourceDates?:{left:string|null;right:string|null};metrics:RadarLead["metrics"];sources:Source[];historyAvailable:boolean};
+export type RadarCheck={id:string;title:string;family:string;chart:string;nextTest:string;leftLabel?:string;rightLabel?:string;windows:RadarWindow[];asOf:string|null;latestSourceDates?:{left:string|null;right:string|null};metrics:RadarLead["metrics"];sources:Source[];historyAvailable:boolean;windowBasis?:"BULK_COMPLETED_CLOSE"};
 export type RadarRead={generatedAt:string;leads:RadarLead[];checks:RadarCheck[];coverage:{checked:number;eligible:number;missing:string[]};limitations:string[]};
 const signed=(n:number)=> (n>0?"+":"")+round(n).toFixed(2);
 export function buildDivergenceRadar(rows:readonly MarketMonitorRow[],breadth:readonly BreadthSeries[],now=new Date()):RadarRead{
@@ -109,7 +110,7 @@ export function buildDivergenceRadar(rows:readonly MarketMonitorRow[],breadth:re
  const hs=new Map<string,Point[]>();
  const get=(id:string)=>{if(!hs.has(id))hs.set(id,history(by.get(id),now));return hs.get(id)!;};
  // Additional sector discoveries; one per sector, ranked with curated pairs.
- const rules:Rule[]=[...RADAR_PAIRS,...["xlb","xlc","xle","xlf","xli","xlk","xlp","xlre","xlu","xlv","xly"].filter(a=>a!=="xle"&&a!=="xlre").map(a=>({id:a+"-broad",a,b:"spx-proxy",title:a.toUpperCase()+" vs broad equities",family:"Rotation",chart:a.toUpperCase()+"/SPY · daily",test:"Check constituent participation, earnings revisions and the next matched close.",threshold:3}))];
+ const rules=PRICE_RADAR_RULES;
  for(const r of rules){
   const a=get(r.a),b=get(r.b),m=aligned(a,b,11);
   const sourceA=by.get(r.a),sourceB=by.get(r.b);
