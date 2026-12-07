@@ -52,5 +52,8 @@ export async function fetchMalaysiaMacro(kind:keyof typeof configs,transport:typ
  // Prefer the documented static file: retain only ten rows and bound download size.
  try{return parseMalaysiaCsv(kind,await boundedText(new URL(MALAYSIA_CSV[kind]),transport,{accept:"text/csv,application/octet-stream"},kind==="fx"?8000000:2000000),now);}
  catch(e){if(e instanceof OfficialSourceError&&[401,403,429].includes(e.httpStatus??0))throw e;}
- return parseMalaysiaMacro(kind,JSON.parse(await boundedText(u,transport,{accept:"application/json"},100000)),now);
+ const raw=JSON.parse(await boundedText(u,transport,{accept:"application/json"},100000));
+ // Both the legacy list and documented data envelope are accepted; the
+ // exact date, category, units and value checks still run on every row.
+ return parseMalaysiaMacro(kind,Array.isArray(raw)?raw:raw?.data,now);
 }
