@@ -41,9 +41,15 @@ begin
  then raise exception 'REPORT_POINTER_CONFLICT'; end if;
  v_payload:=jsonb_build_object('lane',v_lane,'marker',v_marker,'report_day',v_day,'status',v_status,'title',v_title,'summary',v_summary,'limitations',v_limitations,'review_candidates',coalesce(v_index.review_candidates,'[]'::jsonb));
  if v_payload::text ~* v_bad then raise exception 'UNSAFE_PUBLIC_PROJECTION'; end if;
+ -- Reserve/lock the display key BEFORE the index trigger can upsert it.
+ -- A concurrent direct-display recovery must never be silently overwritten.
+ if exists(select 1 from public.pareto_research_report_index where marker=v_marker and owner_id<>v_owner)
+ then raise exception 'REPORT_OWNER_CONFLICT'; end if;
+ insert into public.pareto_research_display(key,payload,body) values(v_key,v_payload,p_body)
+ on conflict(key) do nothing;
+ v_display_exists:=not found;
  select * into v_display from public.pareto_research_display where key=v_key for update;
- v_display_exists:=found;
- if v_display_exists and (v_display.payload is distinct from v_payload or (v_display.body is not null and v_display.body is distinct from p_body))
+ if not found or v_display.payload is distinct from v_payload or (v_display.body is not null and v_display.body is distinct from p_body)
  then raise exception 'REPORT_DISPLAY_CONFLICT'; end if;
  if not v_existing then
   insert into public.pareto_research_report_index(owner_id,marker,lane,report_day,status,title,report_url,summary,limitations)
@@ -51,9 +57,7 @@ begin
   on conflict(owner_id,marker) do nothing;
   if not found then raise exception 'CONCURRENT_REPORT_WRITE'; end if;
  end if;
- -- Repair only a missing projection; the existing trigger normally creates it.
- insert into public.pareto_research_display(key,payload,body) values(v_key,v_payload,p_body)
- on conflict(key) do nothing;
+ -- Repair only a missing body; preserve all existing content.
  update public.pareto_research_display set body=p_body,updated_at=now()
  where key=v_key and payload=v_payload and body is null;
  -- Exact postcondition; any mismatch rolls the whole transaction back.
