@@ -53,3 +53,30 @@ import {bulkMarketActivation} from "../runtime/credentials.ts";
 test("Massive activation independent of Twelve and explicit opt-in",()=>{const env={MASSIVE_API_KEY:"fixture",PARETO_BULK_MARKET:"yes",PARETO_MARKET_APPROVED:"yes"};assert.equal(marketActivation(env).eligible,false);assert.equal(bulkMarketActivation(env).eligible,true);assert.equal(bulkMarketActivation({...env,PARETO_BULK_MARKET:"no"}).eligible,false);assert.equal(bulkMarketActivation({...env,MASSIVE_API_KEY:""}).status,"NO_CREDENTIAL");assert.ok(!JSON.stringify(bulkMarketActivation(env)).includes("fixture"));});
 
 test("source report drawer can open horizon evidence outside rolling report list",async()=>{const m=readModel({},new Date()),nodes=new Map<string,any>();const document={getElementById(id:string){if(!nodes.has(id))nodes.set(id,{innerHTML:"",textContent:"",value:"",open:false,classList:{remove(){},toggle(){}},addEventListener(){},close(){},showModal(){this.open=true;}});return nodes.get(id);},addEventListener(){},body:{classList:{toggle(){},contains(){return false;}}}};const context={document,window:{addEventListener(){}},location:{hash:""},localStorage:{getItem(){return "[]";}},fetch:async()=>({ok:true,json:async()=>m}),fixture:m};const code=(await readFile("web/app.js","utf8")).replace(/render\(\);refresh\(\);\s*$/,"");const out=runInNewContext(code+`snapshot={...fixture,researchVault:{reports:[],reviewArchive:[{marker:"old-horizon",title:"Older source",lane:"INVESTIGATION",report_day:"2026-12-01",status:"PARTIAL",summary:"Retained evidence",limitations:"Dated",body:"Older review body"}]}};reportDetail("old-horizon");$("detail").innerHTML`,context);assert.match(out,/Older review body/);});
+
+test("Compass quote rendering prefers fresh exact, then fresh labelled broker, never stale change",async()=>{
+ const now=Date.parse("2026-12-07T06:00:00Z"),src=await readFile("web/app.js","utf8");
+ const start=src.indexOf("function compassPrice("),end=src.indexOf("\nfunction biasCards(",start);
+ const q={id:"XAUUSD",symbol:"XAU/USD",price:3790,precision:2,unit:"USD / troy oz",provider:"Twelve Data",status:"RECENT",observedAt:"2026-12-07T05:30:00Z",changePct:1.11};
+ const broker={symbol:"XAUUSD",label:"Gold / USD (OTC)",mid:3754,at:"2026-12-07T05:59:00Z",status:"INDICATIVE",change:-1.2};
+ const context={now,q,broker,snapshot:{compassQuotes:[q],biquoteQuotes:{status:"READABLE",quotes:[broker]}},esc:String,pct:(x:unknown)=>Number.isFinite(x)?String(x)+"%":"—",tone:()=>"muted",current:(r:any)=>r.price,change:()=>0,quoteStatus:()=>"Historical close",quoteTime:()=>"2026-12-04",fmt:String,brokerSymbol:(id:string)=>id==="SPX"?"US500":id==="NDX"?"USTEC":id,brokerValue:String};
+ const out=runInNewContext(src.slice(start,end)+`
+ const gold={id:"XAUUSD",proxy:"GLD"};
+ const freshBroker=compassPrice(gold,null,now);
+ snapshot.compassQuotes=[{...q,observedAt:"2026-12-07T05:59:00Z"}];
+ const direct=compassPrice(gold,null,now);
+ snapshot.compassQuotes=[q];snapshot.biquoteQuotes.status="RETAINED";
+ const retained=compassPrice(gold,null,now);
+ snapshot.compassQuotes=[];snapshot.biquoteQuotes={status:"READABLE",quotes:[{...broker,symbol:"US500",label:"S&P 500 CFD"}]};
+ const cfd=compassPrice({id:"SPX",proxy:"SPY"},{price:730},now);
+ snapshot.biquoteQuotes.quotes[0].at="2026-12-07T05:30:00Z";
+ const proxy=compassPrice({id:"SPX",proxy:"SPY"},{price:730},now);
+ ({freshBroker,direct,retained,cfd,proxy})
+ `,context);
+ assert.match(out.freshBroker,/Gold \/ USD \(OTC\).*Biquote.*INDICATIVE/);
+ assert.doesNotMatch(out.freshBroker,/Twelve Data/);
+ assert.match(out.direct,/Twelve Data.*RECENT/);
+ assert.match(out.retained,/RETAINED/);assert.doesNotMatch(out.retained,/-1\.2%/);
+ assert.match(out.cfd,/S&P 500 CFD.*Biquote/);assert.match(out.cfd,/Separate reference: SPY proxy/);
+ assert.match(out.proxy,/SPY proxy/);assert.doesNotMatch(out.proxy,/S&P 500 CFD/);
+});

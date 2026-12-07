@@ -30,8 +30,15 @@ test("core missing relationship histories get two protected slots but cannot con
 
 test("one 4H request reserved inside six-request cap; no weekend macro retry",()=>{const weekend=new Date("2026-12-06T08:00:00Z"),p=planHostedMarket(cache,weekend);assert.equal(p.length,6);assert.equal(p.filter(j=>j.lane==="four-hour").length,1);assert.equal(p.find(j=>j.lane==="four-hour")?.symbol,"SPY");const lastTried=Object.fromEntries(["SPY","QQQ","SMH"].map(s=>["four-hour|"+s,weekend.toISOString()]));assert.equal(planHostedMarket({entries:{"market-pilot":{value:{lastTried}}}},weekend).filter(j=>j.lane==="four-hour").length,0);});
 
-test("bulk-complete price tape frees a fifth existing slot for EMA histories",()=>{
+test("bulk-complete price tape reserves two Compass refreshes and one 4H without increasing the budget",()=>{
  const days={"2026-12-03":{session:"2026-12-03",retrievedAt:"2026-12-04T00:00:00Z",closes:Object.fromEntries(HISTORY.map(s=>[s,100]))},"2026-12-02":{session:"2026-12-02",retrievedAt:"2026-12-03T00:00:00Z",closes:Object.fromEntries(HISTORY.map(s=>[s,99]))}};
  const p=planHostedMarket({version:1,entries:{"bulk-market":{value:{days,attempts:{}}}}},now);
- assert.equal(p.length,6);assert.equal(p.filter(j=>j.lane==="history").length,5);assert.ok(p.filter(j=>j.lane==="four-hour").length<=1);
+ assert.equal(p.length,6);assert.equal(p.filter(j=>j.lane==="history").length,3);assert.equal(p.filter(j=>j.lane==="compass").length,2);assert.equal(p.filter(j=>j.lane==="four-hour").length,1);
+});
+
+test("weekend FX gap preserves quota and previously validated index input",()=>{
+ const sat=new Date("2026-12-05T12:00:00Z"),sun=new Date("2026-12-06T21:00:00Z");
+ for(const t of [sat,sun])assert.ok(planHostedMarket(cache,t).every(j=>j.lane!=="compass"||j.symbol==="SEMIS"));
+ const compass={SPX:{fixture:"exact index input"},NDX:{fixture:"exact index input"},UNKNOWN:{}};
+ assert.deepEqual(marketInput({entries:{"market-pilot":{value:{compass}}}}).compass,{SPX:compass.SPX,NDX:compass.NDX});
 });

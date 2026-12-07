@@ -285,14 +285,28 @@ function horizonBar(h){
  const bar=Number.isInteger(w)?'<div class="horizon-split" role="img" aria-label="'+w+' percent bullish weight, '+(100-w)+' percent bearish weight"><svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" width="'+w+'" height="8" fill="#39835d"/><rect x="'+w+'" y="0" width="'+(100-w)+'" height="8" fill="#b85850"/></svg></div><div class="horizon-values"><b class="bull-value">'+w+'%</b><b class="bear-value">'+(100-w)+'%</b></div>':'<div class="horizon-missing">— / — · '+(h.status==="EXPIRED"?"Review due":a?"Weights not supplied":"Not assessed")+'</div>';
  return '<div class="horizon-row"><div class="horizon-top"><b>'+esc(h.label)+'</b><span>'+esc(h.range)+'</span></div>'+bar+'<div class="horizon-note">'+(a?esc(a.thesis):esc(h.unavailableReason??"Awaiting dated research"))+'</div></div>';
 }
-function compassPrice(b,r){
- const q=snapshot.compassQuotes.find(q=>q.id===b.id);
- const valid=q&&q.price!==null&&(q.status==="RECENT"||q.status==="LAST_SESSION");
- const direct=valid||q&&q.price!==null&&(!r||current(r)===null);
- if(direct){const p=q.price.toLocaleString("en-US",{minimumFractionDigits:q.precision,maximumFractionDigits:q.precision});return '<div class="compass-price"><span class="price">'+esc(p)+'</span><span class="'+tone(q.changePct)+'">'+pct(q.changePct)+'</span></div><div class="small">'+esc(q.symbol)+' · '+esc(q.unit)+' · '+esc(q.provider)+' · '+esc(q.status.replaceAll("_"," "))+'</div><div class="small">'+esc(q.observedAt)+'</div>';}
- if(r&&current(r)!==null)return '<div class="compass-price"><span class="price">'+fmt(current(r))+'</span><span class="'+tone(change(r))+'">'+pct(change(r))+'</span></div><div class="small">'+esc(b.proxy)+(b.id==="SEMIS"?" ETF":" proxy")+' · '+esc(quoteStatus(r))+' · '+esc(quoteTime(r))+'</div>';
- const broker=snapshot.biquoteQuotes?.quotes?.find(x=>x.symbol===brokerSymbol(b.id));
- if(broker){const read=snapshot.biquoteQuotes.status;return '<div class="compass-price"><span class="price">'+brokerValue(broker.mid,broker.symbol)+'</span><span class="'+tone(broker.change)+'">'+(read==="RETAINED"?"—":pct(broker.change))+'</span></div><div class="small">'+esc(broker.label)+' · Biquote · '+esc(read==="RETAINED"?"RETAINED":broker.status)+'</div><div class="small">'+esc(broker.at)+'</div>';}
+// Prefer an exact recent/last-session observation; otherwise prefer a fresh,
+// explicitly identified broker mid/CFD over stale quotes and proxy closes.
+// Never convert a CFD/ETF into a cash index or splice its price history.
+function compassPrice(b,r,now=Date.now()){
+ const q=snapshot.compassQuotes?.find(q=>q.id===b.id);
+ const qAt=Date.parse(q?.observedAt),qValid=q&&Number.isFinite(q.price)&&q.price>0&&Number.isFinite(qAt)&&qAt<=now;
+ const qFresh=qValid&&(q.status==="LAST_SESSION"||q.status==="RECENT"&&now-qAt<=15*60000);
+ const qState=qFresh?q.status:"STALE";
+ const broker=snapshot.biquoteQuotes?.quotes?.find(x=>x.symbol===brokerSymbol(b.id)),read=snapshot.biquoteQuotes?.status,brokerAt=Date.parse(broker?.at);
+ const brokerValid=broker&&Number.isFinite(broker.mid)&&broker.mid>0&&Number.isFinite(brokerAt)&&brokerAt<=now+120000&&now-brokerAt<=7*86400000&&["READABLE","RETAINED"].includes(read);
+ const brokerFresh=brokerValid&&read==="READABLE"&&broker.status==="INDICATIVE"&&now-brokerAt<=300000;
+ const brokerState=read==="RETAINED"?"RETAINED":brokerFresh?"INDICATIVE":broker?.status==="CLOSED_LAST"?"CLOSED_LAST":"STALE";
+ const proxy=r&&Number.isFinite(current(r))&&current(r)>0;
+ const direct=()=>'<div class="compass-price"><span class="price">'+esc(q.price.toLocaleString("en-US",{minimumFractionDigits:q.precision,maximumFractionDigits:q.precision}))+'</span><span class="'+tone(qFresh?q.changePct:null)+'">'+pct(qFresh?q.changePct:null)+'</span></div><div class="small">'+esc(q.symbol)+' · '+esc(q.unit)+' · '+esc(q.provider)+' · '+esc(qState.replaceAll("_"," "))+'</div><div class="small">'+esc(q.observedAt)+'</div>';
+ const proxyLabel=()=>esc(b.proxy)+(b.id==="SEMIS"?" ETF":" proxy")+' · '+esc(quoteStatus(r))+' · '+esc(quoteTime(r));
+ const proxyDisplay=()=>'<div class="compass-price"><span class="price">'+fmt(current(r))+'</span><span class="'+tone(change(r))+'">'+pct(change(r))+'</span></div><div class="small">'+proxyLabel()+'</div>';
+ const brokerDisplay=()=>'<div class="compass-price"><span class="price">'+brokerValue(broker.mid,broker.symbol)+'</span><span class="'+tone(brokerFresh?broker.change:null)+'">'+pct(brokerFresh?broker.change:null)+'</span></div><div class="small">'+esc(broker.label)+' · Biquote · '+esc(brokerState)+'</div><div class="small">'+esc(broker.at)+'</div>'+(proxy?'<div class="small">Separate reference: '+proxyLabel()+' · '+fmt(current(r))+'</div>':"");
+ if(qFresh)return direct();
+ if(brokerFresh)return brokerDisplay();
+ if(proxy)return proxyDisplay();
+ if(qValid&&(!brokerValid||qAt>=brokerAt))return direct();
+ if(brokerValid)return brokerDisplay();
  return '<div class="compass-price"><span class="price">—</span></div><div class="small">Price unavailable'+(b.proxy?' · '+esc(b.proxy)+' fallback not available':'')+'</div>';
 }
 function biasCards(){return '<section class="bias-section"><div class="bias-heading"><div><div class="eyebrow">Market compass · multiple time horizons</div><h2>Market biases</h2></div><span class="small">'+snapshot.biases.flatMap(b=>b.horizons).filter(h=>h.status==="CURRENT").length+' / 18 horizons assessed</span></div><div class="bias-legend"><span><i class="bull-key"></i> Bullish bias</span><span><i class="bear-key"></i> Bearish bias</span><span>Qualitative weights, not backtested probabilities or statistical percentiles</span></div><div class="bias-grid">'+snapshot.biases.map(b=>{const a=b.status==="CURRENT"?b.assessment:null,r=b.proxy?rowFor(b.proxy):null;return '<article class="bias-card '+biasTone(b)+'"><div class="bias-top"><h3>'+esc(b.label)+'</h3><span class="bias-label">'+esc(biasLabel(b))+'</span></div><div class="small">Headline: short term'+(a?' · '+esc(a.confidence)+' confidence':'')+'</div>'+compassPrice(b,r)+(a?'<p class="bias-thesis">'+esc(a.thesis)+'</p><ol class="bias-reasons">'+a.reasons.filter(e=>e.effect==="SUPPORTS").slice(0,3).map(e=>'<li>'+esc(e.claim)+'</li>').join("")+'</ol>':'<p class="bias-thesis">'+(b.status==="EXPIRED"?"Previous short-term assessment expired.":"Awaiting independent research.")+'</p><div class="small">Drivers to investigate · not findings</div><ul class="bias-reasons">'+b.drivers.map(d=>'<li>'+esc(d)+'</li>').join("")+'</ul>')+'<div class="horizon-block">'+b.horizons.map(horizonBar).join("")+'</div>'+(a?'<p class="bias-trigger"><b>Watch:</b> '+esc(a.reviewTrigger)+'</p><div class="small">'+esc(a.asOf)+'</div>':'')+'<div class="bias-bottom">'+btn("Why / evidence","bias",b.id)+(r?btn("Market detail","instrument",b.proxy):"")+'</div></article>'}).join("")+'</div><p class="small">Each horizon is assessed independently. ETF prices are explicitly labelled proxies; they are not cash index or spot prices.</p></section>';}
