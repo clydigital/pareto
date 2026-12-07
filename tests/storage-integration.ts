@@ -208,3 +208,18 @@ sql("update public.pareto_research_report_index set review_candidates='[{\"kind\
 assert.equal(call(report).status,"ALREADY_DELIVERED");
 assert.equal(sql("select jsonb_array_length(review_candidates) from public.pareto_research_report_index where marker='MP-fixture-atomic';"),"1");
 console.log("Atomic research report delivery: exact replay, legacy recovery, privacy, conflict rollback and permissions passed");
+
+sql(readFileSync(new URL("../storage/research-report-log-time.sql",import.meta.url),"utf8"));
+const matchClock=(marker:string)=>sql("select d.report_logged_at=i.created_at from public.pareto_research_display d join public.pareto_research_report_index i on d.key='report:'||i.marker where i.marker="+lit(marker)+";");
+assert.equal(matchClock(report.marker),"t");
+assert.equal(matchClock(legacy.marker),"t");
+assert.equal(sql("select report_logged_at is null from public.pareto_research_display where key='report:MP-fixture-orphan';"),"t");
+const nextReport={...report,marker:"MP-fixture-log-new"};
+assert.equal(call(nextReport).status,"DELIVERED");assert.equal(matchClock(nextReport.marker),"t");
+const firstClock=sql("select report_logged_at::text from public.pareto_research_display where key='report:MP-fixture-log-new';");
+sql("update public.pareto_research_report_index set review_candidates='[]' where marker='MP-fixture-log-new';");
+assert.equal(sql("select report_logged_at::text from public.pareto_research_display where key='report:MP-fixture-log-new';"),firstClock);
+assert.equal(call(nextReport).status,"ALREADY_DELIVERED");
+assert.equal(sql("set role anon;select report_logged_at is not null and not(payload?'report_url') from public.pareto_research_display where key='report:MP-fixture-log-new';"),"t");
+sql("set role anon;update public.pareto_research_display set report_logged_at=now() where key='report:MP-fixture-log-new';",admin,false);
+console.log("Report log chronology: exact owner index clock, immutable replay, no private pointer and missing clock preserved");
