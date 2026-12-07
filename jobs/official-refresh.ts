@@ -18,12 +18,12 @@ import {loadObject} from "./unified-refresh.ts";
 import {FRED_SERIES,fetchFred,fetchTreasury,parseBlsCalendar,parseBlsScheduleHtml,parseBeaScheduleHtml,calendarMonths,BLS_URL,SEC_ISSUERS,parseSecFilings,CFTC_URL,parseCot,boundedText,officialFailure,cacheEntry,type CacheEntry} from "../collectors/official-sources.ts";
 export function fitsOfficialCache(old:Record<string,unknown>,entries:Record<string,CacheEntry>,id:string,candidate:CacheEntry){
  const current=Buffer.byteLength(JSON.stringify({...old,entries})),next=Buffer.byteLength(JSON.stringify({...old,entries:{...entries,[id]:candidate}}));
- return next<=1850000||next<=current;
+ return next<=2650000||next<=current;
 }
 export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()){
  const lock=join(dir,".official-lock"),handle=await open(lock,"wx",0o600),tmp=join(dir,".official-"+randomUUID());
  try{
- const old=compactOfficialObservations(await loadObject(dir,"official-cache.json",2_000_000)).payload,entries=(old.version===1&&old.entries&&typeof old.entries==="object"&&!Array.isArray(old.entries)?old.entries:{}) as Record<string,CacheEntry>,results: {id:string;status:string;reason?:string}[]=[];
+ const old=compactOfficialObservations(await loadObject(dir,"official-cache.json",3_000_000)).payload,entries=(old.version===1&&old.entries&&typeof old.entries==="object"&&!Array.isArray(old.entries)?old.entries:{}) as Record<string,CacheEntry>,results: {id:string;status:string;reason?:string}[]=[];
  const retryIds=new Set(['my-fx','my-cpi','my-labour','eia-weekly','de2y','twse-revenue-2330',...Object.keys(BLS_DIRECT).map(s=>'bls-direct-'+s),...recoveryJobs]),retryKey='official-source-attempts',rawRetry=entries[retryKey]?.value;
  const retry:Record<string,string>=rawRetry&&typeof rawRetry==='object'&&!Array.isArray(rawRetry)?Object.fromEntries(Object.entries(rawRetry).filter(([id,v])=>retryIds.has(id)&&typeof v==='string'&&Number.isFinite(Date.parse(v)))) as Record<string,string>:{};
  const run=async(id:string,ttl:number,fn:()=>Promise<unknown>)=>{
@@ -103,14 +103,14 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  // Bounded additional public-data research, after existing collectors.
  // Keep space for the market lane and avoid discarding a good primary cache.
  for(const id of recoveryJobs){
-  if(Buffer.byteLength(JSON.stringify(entries))>1_650_000){results.push({id,status:"CACHE_BUDGET_DEFERRED"});continue;}
+  if(Buffer.byteLength(JSON.stringify(entries))>2_400_000){results.push({id,status:"CACHE_BUDGET_DEFERRED"});continue;}
   await run(id,id.startsWith("cftc")?24:12,async()=>fetchRecovery(id,transport,clock()));
  }
  const recoveryReceipt=recoveryJobs.map(id=>({id,attempt:results.find(r=>r.id===id)?.status??"NOT_RUN",...recoveryHealth(entries[id]?.value,id,clock())}));
  entries["public-recovery-health"]=cacheEntry(recoveryReceipt,clock(),entries["public-recovery-health"]);
  entries[retryKey]=cacheEntry(retry,clock(),entries[retryKey]);
  const record={...old,version:1,entries,receipt:{asOf:clock().toISOString(),results}};
- const body=JSON.stringify(record);if(Buffer.byteLength(body)>2000000)throw Error("Official cache exceeds bound");await writeFile(tmp,body,{mode:0o600,flag:"wx"});await rename(tmp,join(dir,"official-cache.json"));return record.receipt;
+ const body=JSON.stringify(record);if(Buffer.byteLength(body)>2800000)throw Error("Official cache exceeds bound");await writeFile(tmp,body,{mode:0o600,flag:"wx"});await rename(tmp,join(dir,"official-cache.json"));return record.receipt;
  }finally{await unlink(tmp).catch(()=>{});await handle.close();await unlink(lock);}
 }
 if(process.argv[1]?.replaceAll("\\","/").endsWith("/jobs/official-refresh.ts")||process.argv[1]==="jobs/official-refresh.ts"){
