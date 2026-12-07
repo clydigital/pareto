@@ -23,10 +23,18 @@ export function sanitizeLedger(raw,expected,sessions){
  // Exact source and source date. No owner id, balances, quantities or account metadata.
  return valid.map(x=>({ticker:x.ticker,currency:"USD",observed_on:x.observed_on,price:Number(x.price),source_name:x.source_name,source_url:url(x.source_url),timestamp_basis:"source_observation"}));
 }
+export function nativeTechnical(r,expected,price){
+ if(!r||r.session!==expected||!pos(r.price)||!pos(price)||Math.abs(r.price/price-1)>.005||r.scan?.asOf!==expected||r.scan?.recentSessionQuality?.status!=="VERIFIED"||r.scan.recentSessionQuality.expectedSession!==expected||r.scan.recentSessionQuality.missingSessions?.length||r.scan.recentSessionQuality.unexpectedSessions?.length)return null;
+ const obs=r.scan.observations;if(!Array.isArray(obs))return null;
+ const bands={};for(const frame of ["D","W","M"]){bands[frame]={};for(const n of [20,50,100,200]){const b=obs.find(x=>x.frame===frame&&x.period===n&&x.asOf===expected);if(b&&pos(b.lower)&&pos(b.ema)&&pos(b.upper)&&b.lower<=b.ema&&b.ema<=b.upper&&b.multiplier===(n<=50?1:n===100?.5:.25)&&["READY","SHORT_WARMUP"].includes(b.warmup))bands[frame][n]={basis:b.ema,lower:b.lower,upper:b.upper,warmup:b.warmup,samples:b.sampleCount};}}
+ if(!Object.keys(bands.D).length)return null;
+ const d=r.momentum?.find(x=>x.frame==="D"&&x.asOf===expected&&x.status==="INDICATIVE");
+ return {contractVersion:"pareto-native-technicals/1",asOf:expected,emaBands:bands.D,frames:bands,stochRsiD:Number.isFinite(d?.d)&&d.d>=0&&d.d<=100?d.d:null};
+}
 export function sharedMarket(base,ledger=[],tape=null,now=Date.now()){
  const expected=base.expectedSession,bulk=base.bulkMarket,sessions=Array.isArray(bulk?.sessions)?bulk.sessions.filter(day).slice(0,6):[];
  if(!day(expected)||sessions[0]!==expected)return {session:expected??null,rows:[],coverage:{total:SHARED_US_SYMBOLS.length,current:0,paths:0,technical:0},state:"SESSION_CALENDAR_UNAVAILABLE"};
- const ps=sanitizePowerTape(tape,expected,now),l=sanitizeLedger(ledger,expected,sessions),source=bulk?.source,grouped=Array.isArray(bulk?.rows)?bulk.rows:[],native=Array.isArray(base.rows)?base.rows:[];
+ const ps=sanitizePowerTape(tape,expected,now),l=sanitizeLedger(ledger,expected,sessions),source=bulk?.source,grouped=Array.isArray(bulk?.rows)?bulk.rows:[],native=[...(Array.isArray(base.rows)?base.rows:[]),...(Array.isArray(base.sharedHistoryRows)?base.sharedHistoryRows:[])];
  const rows=SHARED_US_SYMBOLS.map(symbol=>{
  const n=native.find(r=>r.symbol===symbol&&r.session===expected&&pos(r.price)),g=grouped.find(r=>r.symbol===symbol&&r.session===expected&&r.status==="COMPLETED_CLOSE"&&r.source===source&&source==="Massive grouped daily · unadjusted price"&&pos(r.close)),t=ps?.rows.find(r=>r.ticker===symbol),q=l.find(r=>r.ticker===symbol&&r.observed_on===expected);
  const compare=[n?.price,g?.close,t?.close,q?.price].filter(pos),disagree=compare.length>1&&Math.max(...compare)/Math.min(...compare)-1>.005;
@@ -37,9 +45,10 @@ export function sharedMarket(base,ledger=[],tape=null,now=Date.now()){
  let row=n&&np.length?make(n.price,np,n.returns?.[3],"PARETO_HISTORY",n.sourceUrl,n.sourceUrl):g&&gp.length?make(g.close,gp,g.returns?.[3],"PARETO_GROUPED",source,bulk.sourceUrl):t&&tp.length?make(t.close,tp,t.change3dPct,"POWER_STACK_TAPE",t.sourceName,t.sourceUrl):n?make(n.price,[],n.returns?.[3],"PARETO_HISTORY",n.sourceUrl,n.sourceUrl):g?make(g.close,[],g.returns?.[3],"PARETO_GROUPED",source,bulk.sourceUrl):q?make(q.price,lp,null,"OWNER_LEDGER",q.source_name,q.source_url):t?make(t.close,[],t.change3dPct,"POWER_STACK_TAPE",t.sourceName,t.sourceUrl):{symbol,price:null,session:null,closeHistory:[],returns:{1:null,3:null},route:"UNAVAILABLE",sourceName:null,sourceUrl:null,currency:"USD"};
  // Technical context is explicitly separate, never promoted to native READY history.
  const matched=t&&pos(row.price)&&Math.abs(t.close/row.price-1)<=.005;
- return {...row,disagree,technical:matched?t.technicals:null,technicalClose:matched?t.close:null,technicalSource:matched?t.sourceName:null};
+ const own=nativeTechnical(n,expected,row.price);const hasFallback=matched&&Object.keys(t.technicals?.emaBands??{}).length>0;
+ return {...row,disagree,technical:own??(hasFallback?t.technicals:null),technicalClose:own?n.price:hasFallback?t.close:null,technicalSource:own?"Pareto native history · source-dated":hasFallback?t.sourceName:null};
  });
- return {session:expected,rows,coverage:{total:rows.length,current:rows.filter(r=>pos(r.price)).length,paths:rows.filter(r=>r.closeHistory.length===4).length,technical:rows.filter(r=>Object.keys(r.technical?.emaBands??{}).length>0).length},state:"SOURCE_DATED"};
+ return {session:expected,rows,coverage:{total:rows.length,current:rows.filter(r=>pos(r.price)).length,paths:rows.filter(r=>r.closeHistory.length===4).length,technical:rows.filter(r=>Object.keys(r.technical?.emaBands??{}).length>0).length,nativeTechnical:rows.filter(r=>r.technical?.contractVersion==="pareto-native-technicals/1").length},state:"SOURCE_DATED"};
 }
 export const POWER_TAPE_URL="https://clydigital.github.io/power-stack/market-prices.json";
 export async function readPowerTape(expected,transport=fetch,now=Date.now()){

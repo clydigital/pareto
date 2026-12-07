@@ -4,7 +4,7 @@
 import {PROJECT,PUBLIC_KEY} from "./hosted-config.js";
 import {SHARED_US_SYMBOLS,sharedMarket,readPowerTape} from "./shared-market.js";
 import {CALLBACK,STORAGE_KEY,createFlow,consumeCallback,isDeskEntry,safeDeskHash} from "./hosted-pkce.js";
-const marketKeys=["rows","bulkMarket","fourHour","coverage","priceCoverage","quoteCoverage","compassQuotes","compassQuoteCoverage","technicalChanges","quantReadiness","radar","bulkReceipt","marketReceipt","sharedMarket"];
+const marketKeys=["rows","bulkMarket","fourHour","coverage","priceCoverage","quoteCoverage","compassQuotes","compassQuoteCoverage","technicalChanges","quantReadiness","radar","bulkReceipt","marketReceipt","sharedMarket","sharedHistoryRows"];
 const date=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x));
 export function overlayOwnerMarket(base,row,now=Date.now()){
  const s=row?.snapshot;
