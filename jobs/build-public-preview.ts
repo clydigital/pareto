@@ -6,7 +6,7 @@ import {readModel} from "../web/read-model.ts";
 // No data paths, provider calls or process.env credentials. Build only a blank
 // read model to demonstrate page structure on a public static host.
 const dir="dist-preview";await mkdir(join(dir,"api"),{recursive:true});
-for(const name of ["style.css","app.js","traders-reality.jpg","hosted-config.js","hosted-reader.js","owner-market.js","hosted-pkce.js","calendar-bootstrap.js","calendar-values.js","provider-calendar.js","biquote-public.js","shared-creator-feed.js","research-report-index.js","attention-findings.js","portfolio-archive.js","power-stack-review.js","shared-market.js"])await copyFile(join("web",name),join(dir,name));
+for(const name of ["style.css","hotpicks-widget.html","app.js","traders-reality.jpg","hosted-config.js","hosted-reader.js","owner-market.js","hosted-pkce.js","calendar-bootstrap.js","calendar-values.js","provider-calendar.js","biquote-public.js","shared-creator-feed.js","research-report-index.js","attention-findings.js","portfolio-archive.js","power-stack-review.js","shared-market.js"])await copyFile(join("web",name),join(dir,name));
 const {readFile}=await import("node:fs/promises");
 // Reuse the actual validation contracts in the browser; build contains code only.
 for(const [source,dest] of [["contracts/market-bias.ts","market-bias.js"],["research/edition-contract.ts","edition-contract.js"],["web/hosted-edition.ts","hosted-edition.js"],["research/thesis-change.ts","thesis-change.js"]]){
