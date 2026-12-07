@@ -31,7 +31,7 @@ export function reconcileIncrementalHistory(symbol:HistorySymbol,priorRaw:unknow
  }
  const baseline=prior.fullReconciledAt??prior.retrievedAt;
  if(!Number.isFinite(clock(baseline))||clock(baseline)>+now||+now-clock(baseline)>=WEEK)return fail();
- const values=[...a.bars,...fresh].map(x=>({datetime:day(x.time),open:x.open,high:x.high,low:x.low,close:x.close,volume:x.volume}));
+ const values=[...a.bars,...fresh].slice(-a.bars.length).map(x=>({datetime:day(x.time),open:x.open,high:x.high,low:x.low,close:x.close,volume:x.volume}));
  const record=packTwelveHistory(symbol,{...next,provenance:prior.provenance==="CONNECTOR_CSV_PLUS_EXACT_REFERENCE"||prior.provenance==="CONNECTOR_THEN_VERIFIED_SAME_PROVIDER_INCREMENTAL"?"CONNECTOR_THEN_VERIFIED_SAME_PROVIDER_INCREMENTAL":"VERIFIED_SAME_PROVIDER_INCREMENTAL",fullReconciledAt:baseline,depthRequested:prior.depthRequested,payload:{status:"ok",meta:mb,values}},now);
  if(parseTwelveHistory(symbol,record,now).status!=="CURRENT")return fail();
  return {status:"ACQUIRED" as const,record};
