@@ -339,7 +339,7 @@ function marketBreadthPanel(s){
   const state=s.marketAccess??"SIGNED_OUT";
   const message=state==="CONNECTING"?"Connecting to the authorized breadth snapshot…":state==="READ_FAILED"?"The protected snapshot could not be read. Retry within Pareto.":state==="SESSION_MISMATCH"?"The protected snapshot has a different completed session. Retry within Pareto.":state==="AUTH_FAILED"?"Sign-in was unsuccessful. Reconnect authorized exchange data.":"Sign in to view the automatically collected index breadth, including 1D, 3D and 5D changes.";
   const action=["SIGNED_OUT","AUTH_FAILED"].includes(state)?btn("Connect exchange data","exchangeaccess","yes"):["READ_FAILED","SESSION_MISMATCH"].includes(state)?btn("Retry snapshot","exchangeretry","yes"):"";
-  return card("Index breadth watch",'<div class="inside"><p><b>Protected breadth snapshot</b></p><p>'+esc(message)+'</p>'+action+'<p class="small">S&P 500 · Nasdaq 100 · Dow Jones · Russell 2000-style · 50D / 200D SMA</p></div>',"Access is separate from ingestion coverage. Use the in-app Refresh button after signing in; a browser reload ends the current in-memory session.");
+  return card("Index breadth watch",'<div class="inside"><p><b>Protected breadth snapshot</b></p><p>'+esc(message)+'</p>'+action+'<p class="small">S&P 500 · Nasdaq 100 · Dow Jones · Russell 2000-style · 50D / 200D SMA</p></div>',"Access is separate from ingestion coverage. Sign in once to remember this browser for 30 days of inactivity; use Refresh to retry a snapshot.");
  }
  const rows=marketBreadthModel(s),cell=x=>{
   const value=x.level,known=value!==null,cls=known?(value>=80?"up":value<=20?"down":""):"muted";
