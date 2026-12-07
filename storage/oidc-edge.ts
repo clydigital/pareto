@@ -9,7 +9,7 @@ Deno.serve(async req=>{
  if(req.method!=="POST")return reply(405,{status:"DENIED"});
  const token=req.headers.get("authorization")?.match(/^Bearer ([A-Za-z0-9_.-]+)$/)?.[1];
  if(!token||!await verifyOidc(token,jwks))return reply(401,{status:"DENIED"});
- const body=JSON.parse(await bounded(new Response(req.body),4200000));
+ const body=JSON.parse(await bounded(new Response(req.body),5300000));
  const op=body?.op;
  if(!["check","acquire","commit","commit_dashboard","creator_refresh","acquire_lanes","thesis_refresh","research_context","acquire_seed"].includes(op))return reply(400,{status:"INVALID"});
  if((op==="commit"||op==="commit_dashboard")&&(!/^[0-9a-f-]{36}$/.test(body.lease??"")||!Number.isSafeInteger(body.revision)||body.revision<0||!body.payload||typeof body.payload!=="object"||Array.isArray(body.payload)))return reply(400,{status:"INVALID"});
@@ -20,6 +20,6 @@ Deno.serve(async req=>{
  const params=op==="acquire_lanes"?{p_market:body.market}:op==="commit"||op==="commit_dashboard"?{p_lease:body.lease,p_revision:body.revision,p_payload:body.payload,...(op==="commit_dashboard"?{p_snapshot:body.snapshot}:{})}:{};
  const r=await fetch(PROJECT+"/rest/v1/rpc/pareto_cache_"+op,{method:"POST",headers:{apikey:key,Authorization:"Bearer "+key,"content-type":"application/json",accept:"application/json"},body:JSON.stringify(params),redirect:"error",signal:AbortSignal.timeout(12000)});
  if(!r.ok){await r.body?.cancel().catch(()=>{});return reply(409,{status:"UNAVAILABLE"});}
- return reply(200,JSON.parse(await bounded(r,2300000)));
+ return reply(200,JSON.parse(await bounded(r,3800000)));
  }catch{return reply(503,{status:"UNAVAILABLE"});}
 });
