@@ -1,11 +1,13 @@
 import {QUOTE_SYMBOLS} from "./twelve-data-quote.ts";
+import {SHARED_US_SYMBOLS} from "../web/shared-market.js";
 import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
 import {scheduledUsEquityCloseHourET,usEquitySessionCalendarBasis} from "../core/bluebelly-us-equity-trading-calendar.ts";
 import {boundedText,cacheEntry} from "./official-sources.ts";
 
 const SOURCE="Massive grouped daily · unadjusted price";
 const obj=(v:unknown):Record<string,any>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,any>:{};
-const symbols=new Set<string>(QUOTE_SYMBOLS);
+export const BULK_SYMBOLS=[...new Set<string>([...QUOTE_SYMBOLS,...SHARED_US_SYMBOLS])];
+const symbols=new Set<string>(BULK_SYMBOLS);
 const positive=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v)&&v>0;
 const dayFmt=new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"});
 const localDay=(t:number)=>{const p=Object.fromEntries(dayFmt.formatToParts(new Date(t)).map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;};
@@ -47,7 +49,7 @@ function readDays(cache:unknown,now:Date){
 }
 export function readBulkMarket(cache:unknown,now:Date){
  const sessions=bulkSessions(now),{days}=readDays(cache,now),session=sessions[0]??null;
- const rows=QUOTE_SYMBOLS.map(symbol=>{
+ const rows=BULK_SYMBOLS.map(symbol=>{
   const close=session?days[session]?.closes[symbol]??null:null;
   const returns=Object.fromEntries([1,3,5].map(n=>{
    // Require every intermediate session; no calendar-day or cross-source substitution.
