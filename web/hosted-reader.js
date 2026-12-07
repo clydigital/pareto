@@ -7,7 +7,7 @@ import {readProviderCalendar} from "./provider-calendar.js";
 import {mergeCalendarBootstrap} from "./calendar-bootstrap.js";
 import {mergeCreatorFeed,mergeRecoveredCreatorFeed,mergeScheduledCreatorReviews} from "./shared-creator-feed.js";
 import {readPowerStackReview,powerResearchCoverage} from "./power-stack-review.js";
-import {readReportIndex,reviewQueue,createReadCache} from "./research-report-index.js";
+import {readReportIndex,reviewQueueState,compareReportLog,createReadCache} from "./research-report-index.js";
 import {hostedEdition} from "./hosted-edition.js";
 import {PROJECT,PUBLIC_KEY} from "./hosted-config.js";
 const headers={apikey:PUBLIC_KEY};
@@ -49,12 +49,12 @@ export function assembleResearch(base,context,reportRows,creators,dossiers,now=n
    if(batch.state==="RETAINED"||batch.state==="UNAVAILABLE")failedLanes.push(batch.lane);
    if(!Array.isArray(batch.rows)){if(!failedLanes.includes(batch.lane))failedLanes.push(batch.lane);continue;}
    for(const row of batch.rows)try{
-    const r=readReportIndex([{...row.payload,body:row.body}],+now,true)[0];
+    const r=readReportIndex([{...row.payload,body:row.body,report_logged_at:row.report_logged_at}],+now,true)[0];
     if(seen.has(r.marker))throw Error("Duplicate marker");
     seen.add(r.marker);reports.push(r);
    }catch{rejected++;}
   }
-  reports.sort((a,b)=>b.report_day.localeCompare(a.report_day)||b.marker.localeCompare(a.marker));
+  reports.sort(compareReportLog);
   status=failedLanes.length===batches.length&&!reports.length?"UNAVAILABLE":rejected||failedLanes.length?"PARTIAL":"CONNECTED";
  }
  if(Array.isArray(s.macro?.metrics)){
@@ -63,7 +63,7 @@ export function assembleResearch(base,context,reportRows,creators,dossiers,now=n
  }
  const reviewArchive=[];
  for(const row of Array.isArray(reviewSources)?reviewSources.slice(0,36):[])try{
-  const r=readReportIndex([{...row.payload,body:row.body}],+now,true)[0];
+  const r=readReportIndex([{...row.payload,body:row.body,report_logged_at:row.report_logged_at}],+now,true)[0];
   if(r.lane==="INVESTIGATION"&&r.body&&r.review_validation==="VALID"&&!reports.some(x=>x.marker===r.marker)&&!reviewArchive.some(x=>x.marker===r.marker))reviewArchive.push(r);
  }catch{rejected++;}
  const equityArchive=[];
@@ -76,20 +76,20 @@ export function assembleResearch(base,context,reportRows,creators,dossiers,now=n
  const enriched=mergeScheduledCreatorReviews(mergeRecoveredCreatorFeed(withCreators,recovered,dossiers,+now),creatorCards,+now);
  const ps=items.get("power-stack");
  const powerStackReview=readPowerStackReview(ps?[ps]:[],+now);
- const reviews=reviewQueue([...reports,...reviewArchive,...equityArchive],s,+now);
+ const reviewState=reviewQueueState([...reports,...reviewArchive,...equityArchive],s,+now),reviews=reviewState.reviews;
  const powerStackCoverage=powerResearchCoverage(powerStackReview,reviews,+now);
  const attentionArchive=readAttentionArchive(items.get("attention"),+now);
  const attention=attentionDesk([...reports,...attentionArchive,...reviewArchive,...equityArchive],+now,s.expectedSession);
  const journey=storyJourneys(thesis?.versions,[...reports,...attentionArchive,...reviewArchive],+now);
  const thesisChanges={ledger:compareThesisLedger(thesis?.versions,now),reviews:compareReviewReports([...reports,...reviewArchive].filter(r=>r.body&&r.review_validation==="VALID"),now)};
- return {...enriched,...(edition??{}),calendar:attachCalendarValues(mergeCalendarBootstrap(enriched.calendar,+now),enriched.macro,[],[],+now,Number.isFinite(Date.parse(enriched.generatedAt))?Date.parse(enriched.generatedAt):+now),thesisMemory:thesis,powerStackReview,powerStackCoverage,attentionDesk:attention,storyJourneys:journey,calendarPreparation:calendarPreparation(journey,mergeCalendarBootstrap(enriched.calendar,+now)?.events??[],+now),thesisChanges,delivery,researchVault:{status:status==="UNAVAILABLE"&&(reviewArchive.length||equityArchive.length)?"PARTIAL":status,reports,reviewArchive,equityArchive,rejected,failedLanes,reviews},hostedNotice:"Research desk · no sign-in required. Source dates and evidence status retained. Restricted provider feeds and account data are not included."};
+ return {...enriched,...(edition??{}),calendar:attachCalendarValues(mergeCalendarBootstrap(enriched.calendar,+now),enriched.macro,[],[],+now,Number.isFinite(Date.parse(enriched.generatedAt))?Date.parse(enriched.generatedAt):+now),thesisMemory:thesis,powerStackReview,powerStackCoverage,attentionDesk:attention,storyJourneys:journey,calendarPreparation:calendarPreparation(journey,mergeCalendarBootstrap(enriched.calendar,+now)?.events??[],+now),thesisChanges,delivery,researchVault:{status:status==="UNAVAILABLE"&&(reviewArchive.length||equityArchive.length)?"PARTIAL":status,reports,reviewArchive,equityArchive,rejected,failedLanes,reviews,reviewConflicts:reviewState.conflicts,invalidReviewReports:reviewState.invalidReports},hostedNotice:"Research desk · no sign-in required. Source dates and evidence status retained. Restricted provider feeds and account data are not included."};
 }
 window.paretoReadSnapshot=async()=>{
  const array=Array.isArray, lanes=["MACRO","INVESTIGATION","EVENTS","AI16","CREATOR"];
  const jobs=[
  ["base",async()=>{const r=await fetch("./api/snapshot.json",{cache:"no-store",signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error("Base schema unavailable");return r.json();},v=>v&&Array.isArray(v.rows)&&Array.isArray(v.biases)&&v.macro&&v.calendar],
  ["context",()=>read("/rest/v1/pareto_desk_context?select=key,payload"),array],
- ...lanes.map(lane=>["report:"+lane,()=>display("select=key,payload,body&key=like.report:*&payload->>lane=eq."+lane+"&order=payload->>report_day.desc,payload->>marker.desc&limit=5"),array]),
+ ...lanes.map(lane=>["report:"+lane,()=>display("select=key,payload,body,report_logged_at&key=like.report:*&payload->>lane=eq."+lane+"&order=payload->>report_day.desc,report_logged_at.desc.nullslast,key.asc&limit=5"),array]),
  ["compass-reviews",()=>read("/rest/v1/pareto_compass_review_sources?select=key,payload,body&limit=36"),array],
  ["equity-reviews",()=>read("/rest/v1/pareto_equity_review_sources?select=key,payload&order=updated_at.desc,key.asc&limit=120"),array],
  ["creators",()=>read("/rest/v1/pareto_public_creator_feed?select=refreshed_at,records&singleton=eq.true"),array],
@@ -108,9 +108,9 @@ window.paretoReadSnapshot=async()=>{
 // of the five-report briefing. Read-only; no private document URL is returned.
 window.paretoReadReport=async marker=>{
  if(typeof marker!=="string"||!/^(CMI|AI16|BRI|ME|MP)-[A-Za-z0-9_-]{1,90}$/.test(marker))return null;
- const rows=await display("select=key,payload,body&key=eq.report:"+encodeURIComponent(marker)+"&limit=1");
+ const rows=await display("select=key,payload,body,report_logged_at&key=eq.report:"+encodeURIComponent(marker)+"&limit=1");
  if(!Array.isArray(rows)||rows.length!==1||rows[0].key!=="report:"+marker)return null;
- const r=readReportIndex([{...rows[0].payload,body:rows[0].body}],Date.now(),true)[0];
+ const r=readReportIndex([{...rows[0].payload,body:rows[0].body,report_logged_at:rows[0].report_logged_at}],Date.now(),true)[0];
  return ["CREATOR","AI16","INVESTIGATION","EVENTS","MACRO"].includes(r.lane)&&r.marker===marker&&r.body?r:null;
 };
 

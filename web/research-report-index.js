@@ -11,10 +11,13 @@ export function readReportIndex(input,now=Date.now(),display=false){
  return input.map(r=>{
   if(!r||!lanes.has(r.lane)||!statuses.has(r.status)||typeof r.marker!=="string"||!marker.test(r.marker)||seen.has(r.marker)||
     typeof r.report_day!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(r.report_day)||!Number.isFinite(Date.parse(r.report_day))||
-    !bounded(r.title,200)||!bounded(r.summary,1200)||!bounded(r.limitations,1200)||(!display&&(typeof r.report_url!=="string"||!doc.test(r.report_url))))
+    new Date(Date.parse(r.report_day)).toISOString().slice(0,10)!==r.report_day||r.report_day>new Date(now+8*3600000).toISOString().slice(0,10)||!bounded(r.title,200)||!bounded(r.summary,1200)||!bounded(r.limitations,1200)||(!display&&(typeof r.report_url!=="string"||!doc.test(r.report_url))))
      throw Error("Invalid report pointer");
   seen.add(r.marker);
   const report={lane:r.lane,status:r.status,marker:r.marker,report_day:r.report_day,title:r.title,summary:r.summary,limitations:r.limitations,report_url:display?null:r.report_url,...(display&&bounded(r.body,100000)?{body:r.body}:{})};
+  const logged=display?r.report_logged_at:r.created_at,t=Date.parse(logged);
+  // Logged time is the archive-index creation clock, never event or analysis time.
+  if(typeof logged==="string"&&Number.isFinite(t)&&t<=now)report.loggedAt=new Date(t).toISOString();
   if(display&&report.body){const a=splitAttention(report.body,now);report.body=a.body;report.attention_findings=a.findings;report.attention_validation=a.validation;}
   if(r.review_candidates===undefined)return report;
   const raw=r.review_candidates;
@@ -26,6 +29,9 @@ export function readReportIndex(input,now=Date.now(),display=false){
  });
 }
 
+export function compareReportLog(a,b){
+ return b.report_day.localeCompare(a.report_day)||(Date.parse(b.loggedAt)||0)-(Date.parse(a.loggedAt)||0)||a.marker.localeCompare(b.marker);
+}
 const marketProxies={SPX:"SPY",NDX:"QQQ",SEMIS:"SMH",XAUUSD:"GLD",USDJPY:null,EURUSD:null};
 const marketNames={SPX:"S&P 500",NDX:"Nasdaq 100",SEMIS:"Semiconductors",XAUUSD:"Gold",USDJPY:"USD/JPY",EURUSD:"EUR/USD"};
 const horizons=new Set(["1–5 sessions","2–6 weeks","3–6 months"]);
@@ -52,20 +58,23 @@ function technicalRead(c,s,now){
  if(!ready)return {state:"UNAVAILABLE",label:proxy+" 50D/200D EMA history not ready"};
  return {state:"INDICATIVE",label:proxy+" 50D/200D EMA context available · "+row.session+"; review trigger not evaluated"};
 }
-export function reviewQueue(reports,snapshot,now=Date.now()){
+export function reviewQueueState(reports,snapshot,now=Date.now()){
  const all=reports.filter(r=>r.status!=="UNAVAILABLE"&&r.review_validation==="VALID").flatMap(r=>(r.review_candidates??[]).map(c=>({...c,marker:r.marker,report_url:r.report_url,report_day:r.report_day,report_status:r.status})));
  const groups=new Map();
  for(const c of all){const k=c.kind+"|"+c.instrument+"|"+c.horizon;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(c);}
- return [...groups.values()].flatMap(items=>{
+ const conflicts=[];
+ const reviews=[...groups.values()].flatMap(items=>{
   // A review copied verbatim into another report is not a contradictory judgment.
   // Compare exact parsed judgment fields, excluding only publication metadata.
   const signature=x=>{const {marker,report_url,report_day,report_status,...judgment}=x;return JSON.stringify(judgment);};
   items.sort((a,b)=>Date.parse(b.asOf)-Date.parse(a.asOf)||b.report_day.localeCompare(a.report_day)||a.marker.localeCompare(b.marker));
   const c=items[0],conflict=items.some(x=>x!==c&&Date.parse(x.asOf)===Date.parse(c.asOf)&&signature(x)!==signature(c));
-  if(conflict)return [];
+  if(conflict){conflicts.push({kind:c.kind,instrument:c.instrument,horizon:c.horizon,asOf:c.asOf,markers:[...new Set(items.filter(x=>Date.parse(x.asOf)===Date.parse(c.asOf)).map(x=>x.marker))].sort()});return [];}
   return [{...c,label:c.kind==="MARKET"?marketNames[c.instrument]:c.instrument.slice(3),status:Date.parse(c.reviewBy)<=now?"REVIEW_DUE":"DRAFT",technical:technicalRead(c,snapshot,now)}];
  }).sort((a,b)=>Date.parse(b.asOf)-Date.parse(a.asOf));
+ return {reviews,conflicts,invalidReports:reports.filter(r=>r.review_validation==="INVALID").map(r=>r.marker)};
 }
+export function reviewQueue(reports,snapshot,now=Date.now()){return reviewQueueState(reports,snapshot,now).reviews;}
 
 // Bounded per-reader, in-memory transport fallback. A successful empty response
 // clears previous data; a failed read retains only the last accepted response.
