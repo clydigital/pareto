@@ -30,7 +30,7 @@ test("BNM direct CSV uses exact 1700 middle rate and preserves attribution",asyn
 
 import {parseBundesbankCsv,fetchInternational} from "../collectors/international-macro.ts";
 import {fetchBlsDirect} from "../collectors/bls-direct.ts";
-import {parseEiaStocks,fetchEiaStocks} from "../collectors/eia-stocks-api.ts";
+import {parseEiaStocks,fetchEiaStocks,parseEiaWeeklySummary,fetchEiaWeeklySummary,EIA_STOCKS,EIA_FLOWS,EIA_WEEKLY_SUMMARY_API} from "../collectors/eia-stocks-api.ts";
 const deCsv="DATAFLOW,KEY,TIME_PERIOD,OBS_VALUE\nBBK:BBSSY(1.0),D.REN.EUR.A610.000000WT0202.A,2026-12-04,2.15";
 test("Bundesbank official alternate format preserves exact identity; access denials stop",async()=>{
  assert.equal(parseBundesbankCsv(deCsv,now)[0].value,2.15);
@@ -56,4 +56,25 @@ test("EIA stock fallback exact weekly identity, units, derived stock changes, an
 test("Malaysia catalogue documented envelope works after static-source failure",async()=>{
  const transport=(async(u:URL)=>u.hostname==="api.data.gov.my"?new Response(JSON.stringify({data:[{date:"2026-12-04",rate_type:"middle",usd:4.19,sgd:3.22}]})):new Response("unrecognized CSV")) as typeof fetch;
  const rows=await fetchMalaysiaMacro("fx",transport,now);assert.equal(rows.find(r=>r.id==="MY_USDMYR_BNM")?.value,4.19);
+});
+
+test("weekly supply fallback adds exact physical flows with one existing request; keeps stock panel",async()=>{
+ const period="2026-11-27";
+ const stocks=Object.keys(EIA_STOCKS).map(series=>({series,period,units:"MBBL",value:100000}));
+ const flows=Object.keys(EIA_FLOWS).map(series=>({series,period,units:"MBBL/D",value:14000}));
+ const payload={response:{data:[...stocks,...flows]}};
+ const out=parseEiaWeeklySummary(payload,now);
+ assert.equal(out.length,9);
+ assert.equal(out.find(r=>r.id==="EIA_CRUDE_STOCKS")?.value,100);
+ assert.equal(out.find(r=>r.id==="EIA_CRUDE_PRODUCTION")?.value,14000);
+ assert.equal(out.find(r=>r.id==="EIA_PRODUCT_SUPPLIED")?.unit,"thousand_bpd");
+ assert.ok(!out.some(r=>r.id==="EIA_PRODUCT_SUPPLIED_4W"));
+ assert.throws(()=>parseEiaWeeklySummary({response:{data:[...stocks.slice(1),...flows]}},now));
+ assert.throws(()=>parseEiaWeeklySummary({response:{data:[...stocks,{...flows[0],units:"MBBL"}]}},now));
+ assert.throws(()=>parseEiaWeeklySummary({response:{data:[...stocks,flows[0],flows[0]]}},now));
+ assert.throws(()=>parseEiaWeeklySummary({response:{data:[...stocks,{...flows[0],series:"OTHER"}]}},now));
+ let calls=0;
+ const transport=(async(u:URL)=>{calls++;assert.equal(u.origin+u.pathname,EIA_WEEKLY_SUMMARY_API);assert.equal(u.searchParams.get("frequency"),"weekly");assert.equal(u.searchParams.getAll("facets[series][]").length,9);return new Response(JSON.stringify(payload));}) as typeof fetch;
+ assert.equal((await fetchEiaWeeklySummary(transport,now,"fixture")).length,9);
+ assert.equal(calls,1);
 });

@@ -3,7 +3,7 @@ import {recoveryJobs,fetchRecovery,recoveryHealth} from "../collectors/public-so
 import {fetchTwseRevenue} from "../collectors/twse-revenue.ts";
 import {SEC_FACT_ISSUERS,fetchSecCompanyFacts} from "../collectors/sec-companyfacts.ts";
 import {BLS_DIRECT,fetchBlsDirect} from "../collectors/bls-direct.ts";
-import {fetchEiaStocks} from "../collectors/eia-stocks-api.ts";
+import {fetchEiaWeeklySummary} from "../collectors/eia-stocks-api.ts";
 import {fetchWeeklyPetroleum} from "../collectors/eia-weekly.ts";
 import {fetchMyCycle} from "../collectors/malaysia-cycle.ts";
 import {fetchMalaysiaMacro} from "../collectors/malaysia-macro.ts";
@@ -62,9 +62,9 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  await run("eia-weekly",24,()=>fetchWeeklyPetroleum(transport,clock(),env.EIA_USER_AGENT??env.SEC_USER_AGENT));
  const weekly=unpackObservationValue(entries["eia-weekly"]?.value),latestStock=Array.isArray(weekly)?weekly.filter((r:any)=>r.id==="EIA_CRUDE_STOCKS").map((r:any)=>r.date).sort().at(-1):null;
  const weeklyReceipt=results.find(r=>r.id==="eia-weekly");
- // Separate fallback entry; never replace the complete balance sheet with stocks.
+ // Single existing fallback call for stocks and verified weekly flows; never replace the primary balance sheet.
  if(!latestStock||+clock()-Date.parse(latestStock)>10*86400000||["UNAVAILABLE","RETAINED_UNAVAILABLE"].includes(weeklyReceipt?.status??"")){
-  if(env.EIA_API_KEY?.trim())await run("eia-stocks-api",24,()=>fetchEiaStocks(transport,clock(),env.EIA_API_KEY!));
+  if(env.EIA_API_KEY?.trim())await run("eia-stocks-api",24,()=>fetchEiaWeeklySummary(transport,clock(),env.EIA_API_KEY!));
   else results.push({id:"eia-stocks-api",status:"NO_CREDENTIAL"});
  }
  await run("treasury",6,()=>fetchTreasury(transport,clock()));
