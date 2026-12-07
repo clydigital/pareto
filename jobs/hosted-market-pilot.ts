@@ -129,6 +129,6 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  }
  
  const next={...c,entries:{...c.entries,"market-pilot":cacheEntry(p,clock(),c.entries["market-pilot"])}};
- if(Buffer.byteLength(JSON.stringify(next))>2600000)return {cache,receipt:{status:"SIZE_LIMIT_RETAINED",attempts,results}};
+ if(Buffer.byteLength(JSON.stringify(next))>2600000)return {cache,receipt:{status:"SIZE_LIMIT_RETAINED",attempts,results:results.map(r=>r.status==="ACQUIRED"?{...r,status:"CACHE_LIMIT_RETAINED"}:r)}};
  return {cache:next,receipt:{status:!plan.length?"NOT_DUE":results.some(r=>r.status==="ACQUIRED")?"ACQUIRED":"NO_NEW_DATA",attempts,results}};
 }

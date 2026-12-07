@@ -652,7 +652,9 @@ function automationPanel(){
  const w=snapshot.collectionWatchdog;
  const watchdog=w?card("Scheduled acquisition watchdog",table(["Measure","Last verified time","Status"],[
  ["Unattended commit",esc(w.lastScheduledCommitAt??"—"),esc(w.status)],
- ["Latest slot due after 90-minute grace",esc(w.expectedSlot??"—"),esc(w.status==="SCHEDULE_COMMIT_VERIFIED"?"Receipt present":"Not verified")],
+ ["Latest slot due after 90-minute grace",esc(w.expectedSlot??"—"),esc(w.status==="SCHEDULE_COMMIT_VERIFIED"?"Slot receipt present":"Not verified")],
+ ["Last attributed slot",esc(w.lastScheduledSlot??"—"),esc(w.lastRunId?"Run "+w.lastRunId:"No exact run identity")],
+ ["Last worker start",esc(w.lastRunStartedAt??"—"),"Actual start, not commit time"],
  ["Unattended market acquisition",esc(w.lastAcquiredMarketAt??"—"),esc(w.marketOutcome+" · grouped "+w.bulkOutcome)],
  ["Usable official refresh",esc(w.lastUsableOfficialAt??"—"),"Separate source freshness checks required"]
  ]),"Manual backfills never satisfy a scheduled slot. A successful commit is not proof of complete or fresh sources."):card("Scheduled acquisition watchdog",empty("No owner-authorized scheduled-only receipt loaded. Sign in to check; a recent manual import does not prove unattended collection."));

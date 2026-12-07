@@ -22,7 +22,7 @@ export function fitsOfficialCache(old:Record<string,unknown>,entries:Record<stri
  const current=Buffer.byteLength(JSON.stringify({...old,entries})),next=Buffer.byteLength(JSON.stringify({...old,entries:{...entries,[id]:candidate}}));
  return next<=2650000||next<=current;
 }
-export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()){
+export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date(),deadline=Infinity){
  const lock=join(dir,".official-lock"),handle=await open(lock,"wx",0o600),tmp=join(dir,".official-"+randomUUID());
  try{
  const old=compactOfficialObservations(await loadObject(dir,"official-cache.json",3_000_000)).payload,entries=(old.version===1&&old.entries&&typeof old.entries==="object"&&!Array.isArray(old.entries)?old.entries:{}) as Record<string,CacheEntry>,results: {id:string;status:string;reason?:string}[]=[];
@@ -31,6 +31,7 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  const run=async(id:string,ttl:number,fn:()=>Promise<unknown>)=>{
  const now=clock(),prior=entries[id],age=+now-Date.parse(prior?.checkedAt??"");
  if(prior&&age>=0&&age<ttl*3600000){results.push({id,status:"CACHED"});return;}
+ if(+now>=deadline){results.push({id,status:"DEFERRED_TIME_BUDGET",reason:"RESERVE_PUBLICATION_TIME"});return;}
  if(retryIds.has(id)){const elapsed=+now-Date.parse(retry[id]??"");if(elapsed>=0&&elapsed<ttl*3600000){results.push({id,status:prior?"RETAINED_UNAVAILABLE":"UNAVAILABLE",reason:"RETRY_COOLDOWN"});return;}retry[id]=now.toISOString();}
  try{
  const value=await fn();if(Array.isArray(value)&&!value.length)throw Error("No observations");

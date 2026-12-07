@@ -10,11 +10,23 @@ import {collectBulkMarket} from "../collectors/massive-bulk-market.ts";
 import {officialDashboard} from "../research/official-dashboard.ts";
 import {readEarningsArchive} from "../core/earnings-archive.ts";
 import {readPowerTape,sharedMarket,sanitizeLedger,needsSharedFallback} from "../web/shared-market.js";
-import {mkdtemp,writeFile,readFile,rm} from "node:fs/promises";
+import {mkdtemp,writeFile,readFile,rm,appendFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {officialRefresh} from "./official-refresh.ts";
 import {AUDIENCE} from "../storage/oidc-auth.ts";
+const workerStarted=Date.now();
+const runStart=process.env.PARETO_RUN_STARTED_AT??"";
+const runAttempt=Number(process.env.GITHUB_RUN_ATTEMPT??"0");
+const runId=process.env.GITHUB_RUN_ID??"";
+let phase="START";
+async function stage(name:string,status:string,details=""){
+ phase=name;
+ // Only caller-supplied bounded enum/counts, no provider bodies, URLs, tokens or account data.
+ const line=name+" | "+status+(details?" | "+details:"");
+ console.log("PARETO_STAGE "+line);
+ if(process.env.GITHUB_STEP_SUMMARY)try{await appendFile(process.env.GITHUB_STEP_SUMMARY,"- "+line+"\n");}catch{}
+}
 const ENDPOINT="https://qdtlrfgxpsnxajiptrno.supabase.co/functions/v1/pareto-official-cache";
 async function call(op:string,args:Record<string,unknown>={}){
  const request=process.env.ACTIONS_ID_TOKEN_REQUEST_URL,secret=process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
@@ -49,7 +61,11 @@ async function publish(l:any,payload:any,now:Date){
  }catch{}
  Object.assign(snapshot,{researchPreparation:preparation});
  console.log(JSON.stringify({lane:"research_preparation",status:preparation.status,sources:preparation.sources??null,priorTheses:preparation.priorTheses??null}));
+ await stage("PUBLICATION","ATTEMPTED");
  const r=await call("commit_dashboard",{lease:l.lease,revision:l.revision,payload,snapshot});if(r.status!=="COMMITTED"||r.revision!==l.revision+1)throw Error("Commit rejected");
+ await stage("PUBLICATION","COMMITTED","revision "+r.revision+" · native prices "+native.coverage.current+"/"+native.coverage.total+" · native technical "+(native.coverage.nativeTechnical??0)+"/"+native.coverage.total+" · preparation "+preparation.status);
+ const verify=await call("check");if(verify.status!=="CONNECTED"||!Number.isSafeInteger(verify.revision)||verify.revision<r.revision)throw Error("Commit readback failed");
+ await stage("CACHE_READBACK","VERIFIED","revision "+verify.revision);
 
  return r;
 }
@@ -67,32 +83,44 @@ const activation=marketActivation(),bulkActivation=bulkMarketActivation();
 console.log(JSON.stringify({lane:"market_activation",...activation,bulk:bulkActivation}));
 const dir=await mkdtemp(join(tmpdir(),"pareto-oidc-"));
 try{
+ await stage("INVOCATION",mode==="check"?"MAINTENANCE_ONLY":"COLLECT");
  if(mode==="check"){await seedIfPending();const r=await call("check");if(r.status!=="CONNECTED"||!Number.isSafeInteger(r.revision))throw Error("Check rejected");console.log(JSON.stringify({status:r.status,revision:r.revision,committedAt:r.committedAt}));}
  else if(mode==="collect"&&process.env.PARETO_OFFICIAL_APPROVED==="yes"){
- try{const creator=await call("creator_refresh");console.log(JSON.stringify({lane:"shared_creator_feed",status:creator.status,records:creator.records??null,reviewed:creator.reviewed??null}));}catch{console.log(JSON.stringify({lane:"shared_creator_feed",status:"UNAVAILABLE"}));}
- try{const thesis=await call("thesis_refresh");console.log(JSON.stringify({lane:"shared_thesis_memory",status:thesis.status,versions:thesis.versions??null,stories:thesis.stories??null}));}catch{console.log(JSON.stringify({lane:"shared_thesis_memory",status:"UNAVAILABLE"}));}
- await seedIfPending();
- const l=await call("acquire_lanes",{market:activation.eligible||bulkActivation.eligible});if(l.status==="DEFERRED")console.log(JSON.stringify({status:"DEFERRED",reason:l.reason??"NOT_DUE"}));
+ let l=await call("acquire_lanes",{market:activation.eligible||bulkActivation.eligible});
+ // One bounded retry for an active maintenance lease; no provider calls before admission.
+ if(l.status==="DEFERRED"&&l.reason==="LEASE"){await stage("LEASE","RETRY_ONCE");await new Promise(r=>setTimeout(r,30000));l=await call("acquire_lanes",{market:activation.eligible||bulkActivation.eligible});}
+ if(l.status==="DEFERRED"){const reason=l.reason==="LEASE"?"LEASE":l.reason==="NOT_DUE_OR_BUDGET"?"NOT_DUE_OR_BUDGET":"UNKNOWN";await stage("LEASE","DEFERRED",reason);console.log("::warning::Collection deferred ("+reason+"); no acquisition claimed.");}
  else{
  if(!/^[0-9a-f-]{36}$/.test(l.lease??"")||!Number.isSafeInteger(l.revision)||!l.payload||typeof l.payload!=="object"||Array.isArray(l.payload))throw Error("Invalid lease");
  if(typeof l.officialDue!=="boolean"||typeof l.marketDue!=="boolean"||!l.officialDue&&!l.marketDue)throw Error("Invalid due lanes");
+ await stage("LEASE","ACQUIRED","market "+l.marketDue+" · official "+l.officialDue);
  let official=repackPrivateMarketCache(l.payload,new Date()).payload,receipt:{asOf:string;results:{id:string;status:string}[]}={asOf:new Date().toISOString(),results:[]};
- if(l.officialDue){
- await writeFile(join(dir,"official-cache.json"),JSON.stringify(official),{mode:0o600});
- try{receipt=await officialRefresh(dir,process.env,fetch);official=JSON.parse(await readFile(join(dir,"official-cache.json"),"utf8"));}
- catch{receipt={asOf:new Date().toISOString(),results:[{id:"official_lane",status:"FAILED"}]};}
- }
- if(official.version!==1)throw Error("Official cache not initialized");
  let market:{cache:any;receipt:{status:string;attempts:number|null;results:{id:string;status:string}[]}}={cache:official,receipt:{status:activation.requested&&!activation.eligible?activation.status:"NOT_RUN",attempts:0,results:[]}};
- if(l.marketDue&&activation.eligible){try{market=await collectHostedMarket(official,process.env,fetch);}catch{market={cache:official,receipt:{status:"FAILED",attempts:null,results:[]}};}}
- let bulkStatus=bulkActivation.status;
+ // Collect the broad completed-close lane before individual history and macro requests.
+ let bulkStatus=l.marketDue?bulkActivation.status:"NOT_DUE";
  if(l.marketDue&&bulkActivation.eligible){try{const b=await collectBulkMarket(market.cache,process.env,fetch);market.cache=b.cache;bulkStatus=b.status;}catch{bulkStatus="FAILED";}}
- if(l.officialDue){try{const x=await collectHostedX(market.cache,process.env,fetch);market.cache=x.cache;console.log(JSON.stringify({lane:"x_wire",status:x.status,requests:x.requests,...("successful" in x?{successful:x.successful,failed:x.failed,deferred:x.deferred,truncated:x.truncated,acquired:x.acquired}:{})}));}catch{console.log(JSON.stringify({lane:"x_wire",status:"UNAVAILABLE"}));}}
+ await stage("GROUPED_CLOSES",bulkStatus);
+ if(l.marketDue&&activation.eligible){try{market=await collectHostedMarket(market.cache,process.env,fetch);}catch{market={cache:market.cache,receipt:{status:"FAILED",attempts:null,results:[]}};}}
+ await stage("INDIVIDUAL_MARKET",market.receipt.status,"attempts "+(market.receipt.attempts??"unknown"));
+ if(l.officialDue){
+  const retained=market.cache;
+  try{await writeFile(join(dir,"official-cache.json"),JSON.stringify(retained),{mode:0o600});
+  receipt=await officialRefresh(dir,process.env,fetch,()=>new Date(),Math.min(workerStarted+390000,Date.now()+210000));
+  const refreshed=JSON.parse(await readFile(join(dir,"official-cache.json"),"utf8"));if(refreshed.version!==1)throw Error("Invalid refreshed cache");market.cache=refreshed;}
+  catch{market.cache=retained;receipt={asOf:new Date().toISOString(),results:[{id:"official_lane",status:"FAILED"}]};}
+ }
+ await stage("OFFICIAL_MACRO",l.officialDue?"ATTEMPTED":"NOT_DUE","receipts "+receipt.results.length+" · unavailable/deferred "+receipt.results.filter(r=>!["CACHED","UPDATED","UNCHANGED"].includes(r.status)).length);
+ if(l.officialDue&&Date.now()-workerStarted<390000){try{const x=await collectHostedX(market.cache,process.env,fetch);market.cache=x.cache;console.log(JSON.stringify({lane:"x_wire",status:x.status,requests:x.requests,...("successful" in x?{successful:x.successful,failed:x.failed,deferred:x.deferred,truncated:x.truncated,acquired:x.acquired}:{})}));}catch{console.log(JSON.stringify({lane:"x_wire",status:"UNAVAILABLE"}));}}else if(l.officialDue)await stage("X_WIRE","DEFERRED_TIME_BUDGET");
  const now=new Date(),health=collectionHealth(receipt,market.receipt,now);
- const payload={...market.cache,scheduledCollection:recordScheduledCollection(l.payload.scheduledCollection,process.env.GITHUB_EVENT_NAME??"",now,l.officialDue,l.marketDue,receipt,market.receipt,bulkStatus),bulkReceipt:l.marketDue?{status:bulkStatus,asOf:now.toISOString()}:l.payload.bulkReceipt??null,collectionHealth:health,officialReceipt:l.officialDue?receipt:l.payload.officialReceipt??l.payload.receipt??null,marketReceipt:l.marketDue?{...market.receipt,asOf:now.toISOString()}:l.payload.marketReceipt??null,automation:{asOf:now.toISOString(),marketScheduled:activation.scheduledOptIn,marketCredential:activation.credential,bulkConfigured:bulkActivation.configured,bulkRequested:bulkActivation.requested,bulkRequestCap24h:4,marketRequestCap24h:24,officialCooldownHours:6,marketMinimumMinutes:30,scheduledChecksPerDay:3,scheduleTimesMYT:["09:47","16:47","23:47"],scheduleDays:"DAILY_INCLUDING_WEEKENDS",scope:"DAILY_WEEKLY_RESEARCH"}};
+ const payload={...market.cache,scheduledCollection:recordScheduledCollection(l.payload.scheduledCollection,process.env.GITHUB_EVENT_NAME??"",now,l.officialDue,l.marketDue,receipt,market.receipt,bulkStatus,{startedAt:runStart,attempt:runAttempt,runId}),bulkReceipt:l.marketDue?{status:bulkStatus,asOf:now.toISOString()}:l.payload.bulkReceipt??null,collectionHealth:health,officialReceipt:l.officialDue?receipt:l.payload.officialReceipt??l.payload.receipt??null,marketReceipt:l.marketDue?{...market.receipt,asOf:now.toISOString()}:l.payload.marketReceipt??null,automation:{asOf:now.toISOString(),marketScheduled:activation.scheduledOptIn,marketCredential:activation.credential,bulkConfigured:bulkActivation.configured,bulkRequested:bulkActivation.requested,bulkRequestCap24h:4,marketRequestCap24h:24,officialCooldownHours:6,marketMinimumMinutes:30,scheduledChecksPerDay:3,scheduleTimesMYT:["09:47","16:47","23:47"],scheduleDays:"DAILY_INCLUDING_WEEKENDS",scope:"DAILY_WEEKLY_RESEARCH"}};
  const r=await publish(l,payload,now);
  console.log(JSON.stringify({status:r.status,revision:r.revision,coverage:health.status,receipt,market:market.receipt,bulkStatus}));
  }
+ // Optional shared enrichment and staged maintenance cannot gate primary acquisition.
+ if(Date.now()-workerStarted<420000){ try{const creator=await call("creator_refresh");console.log(JSON.stringify({lane:"shared_creator_feed",status:creator.status,records:creator.records??null,reviewed:creator.reviewed??null}));}catch{console.log(JSON.stringify({lane:"shared_creator_feed",status:"UNAVAILABLE"}));}
+ try{const thesis=await call("thesis_refresh");console.log(JSON.stringify({lane:"shared_thesis_memory",status:thesis.status,versions:thesis.versions??null,stories:thesis.stories??null}));}catch{console.log(JSON.stringify({lane:"shared_thesis_memory",status:"UNAVAILABLE"}));}
+ }else await stage("SHARED_ENRICHMENT","DEFERRED_TIME_BUDGET");
+ if(Date.now()-workerStarted<420000&&l.reason!=="LEASE"){try{await seedIfPending();}catch{await stage("PENDING_SEED","FAILED");console.log("::warning::Pending seed could not be applied; primary collection result retained.");}}
  }else throw Error("Explicit collection approval required");
-}catch{console.error("Private cache operation failed; no raw credentials or content logged.");process.exitCode=1;}
+}catch{console.error("::error::Private cache operation failed at "+phase+"; no raw credentials or content logged.");await stage(phase,"FAILED");process.exitCode=1;}
 finally{await rm(dir,{recursive:true,force:true});}

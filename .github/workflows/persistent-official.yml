@@ -26,7 +26,9 @@ permissions:
   contents: read
   id-token: write
 concurrency:
-  group: pareto-private-official
+  # GitHub replaces an already-pending run in the same group. A push check must
+  # not evict a scheduled collection. The database lease still fences all writes.
+  group: pareto-private-official-${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'collect')) && 'collect' || 'check' }}
   cancel-in-progress: false
 jobs:
   official:
@@ -34,6 +36,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
+      - name: Record actual job start
+        run: echo "PARETO_RUN_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -41,21 +45,10 @@ jobs:
         with:
           node-version: '22'
       - run: npm test
+        if: github.event_name != 'schedule'
       - name: Validate keyless creator discovery
+        if: github.event_name != 'schedule'
         run: python3 jobs/creator-discovery.py --test
-      - name: Collect public creator upload metadata
-        continue-on-error: true
-        # The existing three daily slots and deployment check only. No transcript spend.
-        run: python3 jobs/creator-discovery.py
-        env:
-          YOUTUBE_DATA_API_KEY: ${{ secrets.YOUTUBE_DATA_API_KEY }}
-      - name: Retain bounded public discovery receipt
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: creator-discovery
-          path: creator-discovery.json
-          retention-days: 7
       - name: Private cache operation
         run: node --experimental-strip-types jobs/persistent-official-oidc.ts
         env:
@@ -73,3 +66,19 @@ jobs:
           EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
           EIA_USER_AGENT: ${{ secrets.EIA_USER_AGENT }}
           BLS_API_KEY: ${{ secrets.BLS_API_KEY }}
+      - name: Collect public creator upload metadata
+        continue-on-error: true
+        if: always() && !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'collect' && inputs.approve))
+        timeout-minutes: 2
+        # Discovery only; never blocks the core private collector.
+        run: python3 jobs/creator-discovery.py
+        env:
+          YOUTUBE_DATA_API_KEY: ${{ secrets.YOUTUBE_DATA_API_KEY }}
+      - name: Retain bounded public discovery receipt
+        if: always() && !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'collect' && inputs.approve))
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: creator-discovery
+          path: creator-discovery.json
+          retention-days: 7
