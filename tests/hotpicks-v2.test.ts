@@ -100,3 +100,23 @@ test("V3 twenty instruments fit compact packet and oversized packets fail closed
  assert.equal(result.hotpicks_validation,"VALID");assert.equal(result.hotpicks_v2.watches.rows.length,8);assert.equal(result.hotpicks_v2.leads.rows.length,12);
  assert.equal(splitAttention("Report\n\nPARETO_ATTENTION_V1\n"+packet+" ".repeat(22000),now).hotpicks_validation,"INVALID");
 });
+
+test("Hotpicks exact technical card respects owner boundary, session and native warmup",()=>{
+ const app=readFileSync(new URL("../web/app.js",import.meta.url),"utf8");
+ const code=app.slice(app.indexOf("function hpTechnicalModel("),app.indexOf("function hpTechnicalCard("));
+ const b={frame:"D",period:20,multiplier:1,asOf:session,warmup:"READY",lower:95,ema:100,upper:105,closeHolds:[{crossedOn:session,direction:"up",boundary:"lower",status:"BREAK_ONLY",consecutiveCloses:1}]};
+ const r={symbol:"UNSEEN",session,status:"INDICATIVE",price:102,scan:{asOf:session,recentSessionQuality:{status:"VERIFIED",expectedSession:session},observations:[b,{...b,period:50,warmup:"SHORT_WARMUP"},{...b,period:100,multiplier:1}]},momentum:[{frame:"D",status:"INDICATIVE",asOf:session,d:85},{frame:"W",status:"INDICATIVE",asOf:"2026-11-27",d:1}]};
+ const s={publicResearch:true,privateMarket:{},expectedSession:session,rows:[r]};
+ const read=(snapshot:any,i:any=idea,retained=false)=>runInNewContext(code+"\nhpTechnicalModel(snapshot,i,retained)",{snapshot,i,retained});
+ const v=read(s);assert.equal(v.state,"COMPLETED");assert.equal(v.bands.length,1);assert.equal(v.above.value,105);assert.equal(v.below.value,100);assert.equal(v.signals.length,1);assert.equal(v.momentum.length,1);
+ assert.equal(read({...s,privateMarket:null}).state,"OWNER_ACCESS");
+ assert.equal(read({...s,expectedSession:"2026-12-07"}).state,"UNAVAILABLE");
+ assert.equal(read({...s,rows:[r,r]}).state,"UNAVAILABLE");
+ assert.equal(read(s,{...idea,instrument:"COMMODITY:XAUUSD",assetClass:"COMMODITY"}).state,"NO_EXACT_SERIES");
+ assert.equal(read(s,idea,true).state,"DATED");
+ const shared={symbol:"UNSEEN",session,disagree:false,technicalClose:102,technical:{contractVersion:"pareto-native-technicals/1",asOf:session,frames:{D:{20:{basis:100,lower:95,upper:105,warmup:"READY"}}},stochRsiD:85}};
+ const t=read({...s,rows:[],sharedMarket:{rows:[shared]}});assert.equal(t.shared,true);assert.equal(t.bands.length,1);assert.equal(t.signals.length,0);
+ assert.equal(read({...s,rows:[],sharedMarket:{rows:[{...shared,disagree:true}]}}).state,"UNAVAILABLE");
+ assert.equal(read({...s,rows:[],sharedMarket:{rows:[{...shared,technical:{...shared.technical,contractVersion:"pareto-close-bridge/1"}}]}}).state,"UNAVAILABLE");
+ assert.match(app,/hpTechnicalCard\(i\)\+hpFundamentalCard\(i\)/);assert.match(app,/Trade reasoning/);
+});
