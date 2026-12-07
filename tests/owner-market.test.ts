@@ -32,7 +32,7 @@ test("owner Compass ages recent direct quotes at read time without mutating snap
 });
 
 test("watchdog ages a real scheduled receipt independently of manual revision and session rollover",()=>{
- const receipt={lastScheduledCommitAt:"2026-12-07T02:00:00Z",lastAcquiredMarketAt:"2026-12-07T02:00:00Z",marketOutcome:"ACQUIRED",bulkOutcome:"NOT_DUE",private:"do-not-copy"};
+ const receipt={lastScheduledSlot:"2026-12-07T01:47:00Z",lastScheduledCommitAt:"2026-12-07T02:00:00Z",lastAcquiredMarketAt:"2026-12-07T02:00:00Z",marketOutcome:"ACQUIRED",bulkOutcome:"NOT_DUE",private:"do-not-copy"};
  assert.equal(refreshCollectionWatchdog(receipt,Date.parse("2026-12-07T10:16:00Z"))?.status,"SCHEDULE_COMMIT_VERIFIED");
  assert.equal(refreshCollectionWatchdog(receipt,Date.parse("2026-12-07T10:18:00Z"))?.status,"MISSED_OR_DELAYED");
  const stale={...owner,snapshot:{...owner.snapshot,collectionWatchdog:receipt}};
