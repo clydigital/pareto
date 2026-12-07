@@ -1,6 +1,7 @@
 import {unpackObservationValue} from "../collectors/official-observation-packing.ts";
 import {SEC_FACT_ISSUERS} from "../collectors/sec-companyfacts.ts";
 import {BLS_DIRECT} from "../collectors/bls-direct.ts";
+import {MY_CYCLE_SPECS} from "../collectors/malaysia-cycle.ts";
 import {petroleumSpecs} from "../collectors/eia-weekly.ts";
 import {FRED_SERIES,cotSummary,parseCot,type Observation} from "../collectors/official-sources.ts";
 const obj=(x:unknown):Record<string,any>=>x&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,any>:{};
@@ -24,6 +25,7 @@ export function mergeOfficial(macro:unknown,calendar:unknown,intel:unknown,cache
  for(const [key,id] of [["treasury-real","US10Y_REAL"],["jgb2y","JP02Y"],["de2y","DE02Y"],["boj-policy","BOJ_POLICY"],["jp-cpi","JP_CPI_YOY"]]){const v=get(key);if(Array.isArray(v))observations.push(...v.filter(x=>obj(x).id===id&&obj(x).unit==="percent"));}
  for(const [key,ids] of [["my-fx",["MY_USDMYR_BNM","MY_SGDMYR_BNM"]],["my-cpi",["MY_CPI_MOM","MY_CPI_YOY"]],["my-labour",["MY_UNEMPLOYMENT","MY_LABOUR_PARTICIPATION","MY_EMPLOYED"]],["eia-weekly",petroleumSpecs.map(s=>s[0])]] as const){const v=get(key);if(Array.isArray(v))observations.push(...v.filter(x=>ids.includes(obj(x).id)));}
  // BLS fills gaps only: preserve existing FRED source identity when the same metric/period exists.
+ for(const kind of ["mei","ipi"]){const rows=get("my-cycle-"+kind);if(Array.isArray(rows))observations.push(...rows.filter(r=>MY_CYCLE_SPECS.some(s=>s[0]===obj(r).id&&s[2]===obj(r).unit)&&obj(r).url==="https://open.dosm.gov.my/data-catalogue/"+(kind==="mei"?"economic_indicators":"ipi")));}
  const known=new Set(observations.map(r=>obj(r).id+"|"+obj(r).date));
  // WPSR original stock changes have precedence for the same period.
  const apiStocks=get("eia-stocks-api");
