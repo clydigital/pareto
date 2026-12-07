@@ -7,7 +7,12 @@ export const SEC_FACT_ISSUERS={
  META:["0001326801","Meta Platforms","AI software / cloud"],ORCL:["0001341439","Oracle","AI software / cloud"],
  CRWV:["0001769628","CoreWeave","AI software / cloud"],AMD:["0000002488","Advanced Micro Devices","AI hardware"],
  MU:["0000723125","Micron Technology","AI hardware"],AVGO:["0001730168","Broadcom","AI hardware"],
- TSLA:["0001318605","Tesla","Non-AI technology"]
+ TSLA:["0001318605","Tesla","Non-AI technology"],
+ AAPL:["0000320193","Apple","Consumer technology"],JPM:["0000019617","JPMorgan Chase","Banking"],
+ WMT:["0000104169","Walmart","Consumer staples"],COST:["0000909832","Costco","Consumer staples"],
+ XOM:["0000034088","Exxon Mobil","Energy"],CAT:["0000018230","Caterpillar","Industrials"],
+ LLY:["0000059478","Eli Lilly","Healthcare"],V:["0001403161","Visa","Payments"],
+ TTWO:["0000946581","Take-Two Interactive","Interactive entertainment"],XYL:["0001524472","Xylem","Water infrastructure"]
 } as const;
 type Symbol=keyof typeof SEC_FACT_ISSUERS;
 const day=(x:unknown):x is string=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x+"T00:00:00Z").toISOString().slice(0,10)===x;
