@@ -5,6 +5,7 @@ import {SEC_FACT_ISSUERS,fetchSecCompanyFacts} from "../collectors/sec-companyfa
 import {BLS_DIRECT,fetchBlsDirect} from "../collectors/bls-direct.ts";
 import {fetchEiaStocks} from "../collectors/eia-stocks-api.ts";
 import {fetchWeeklyPetroleum} from "../collectors/eia-weekly.ts";
+import {fetchMyCycle} from "../collectors/malaysia-cycle.ts";
 import {fetchMalaysiaMacro} from "../collectors/malaysia-macro.ts";
 import {vintageJobs} from "../web/calendar-values.js";
 import {mergeCalendarBootstrap} from "../web/calendar-bootstrap.js";
@@ -26,7 +27,7 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  const lock=join(dir,".official-lock"),handle=await open(lock,"wx",0o600),tmp=join(dir,".official-"+randomUUID());
  try{
  const old=compactOfficialObservations(await loadObject(dir,"official-cache.json",3_000_000)).payload,entries=(old.version===1&&old.entries&&typeof old.entries==="object"&&!Array.isArray(old.entries)?old.entries:{}) as Record<string,CacheEntry>,results: {id:string;status:string;reason?:string}[]=[];
- const retryIds=new Set(['jp-cpi','my-fx','my-cpi','my-labour','eia-weekly','eia-stocks-api','de2y','twse-revenue-2330',...Object.keys(BLS_DIRECT).map(s=>'bls-direct-'+s),...recoveryJobs]),retryKey='official-source-attempts',rawRetry=entries[retryKey]?.value;
+ const retryIds=new Set(['jp-cpi','my-cycle-mei','my-cycle-ipi','INDPRO','TCU','RRSFS','NEWORDER','M2SL','BUSLOANS','HOUST','my-fx','my-cpi','my-labour','eia-weekly','eia-stocks-api','de2y','twse-revenue-2330',...Object.keys(BLS_DIRECT).map(s=>'bls-direct-'+s),...recoveryJobs]),retryKey='official-source-attempts',rawRetry=entries[retryKey]?.value;
  const retry:Record<string,string>=rawRetry&&typeof rawRetry==='object'&&!Array.isArray(rawRetry)?Object.fromEntries(Object.entries(rawRetry).filter(([id,v])=>retryIds.has(id)&&typeof v==='string'&&Number.isFinite(Date.parse(v)))) as Record<string,string>:{};
  const run=async(id:string,ttl:number,fn:()=>Promise<unknown>)=>{
  const now=clock(),prior=entries[id],age=+now-Date.parse(prior?.checkedAt??"");
@@ -55,6 +56,8 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  await run("my-fx",12,()=>fetchMalaysiaMacro("fx",transport,clock()));
  await run("my-cpi",24,()=>fetchMalaysiaMacro("cpi",transport,clock()));
  await run("my-labour",24,()=>fetchMalaysiaMacro("labour",transport,clock()));
+ // Monthly data; one attempt per source per week, within existing time/cache budget.
+ for(const kind of ["mei","ipi"] as const)await run("my-cycle-"+kind,168,()=>fetchMyCycle(kind,transport,clock()));
  // Once per day, never poll around the release. EIA reserves the right to block anonymous automated clients.
  await run("eia-weekly",24,()=>fetchWeeklyPetroleum(transport,clock(),env.EIA_USER_AGENT??env.SEC_USER_AGENT));
  const weekly=unpackObservationValue(entries["eia-weekly"]?.value),latestStock=Array.isArray(weekly)?weekly.filter((r:any)=>r.id==="EIA_CRUDE_STOCKS").map((r:any)=>r.date).sort().at(-1):null;
