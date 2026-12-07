@@ -333,6 +333,14 @@ function breadthRegime(r){
  return level+" · "+flow+" · 50D minus 200D: "+(gap>0?"+":"")+gap.toFixed(2)+" pp";
 }
 function marketBreadthPanel(s){
+ // An anonymous research snapshot intentionally excludes owner-only market
+ // evidence. Distinguish access state from source coverage before rendering.
+ if(s.publicResearch&&!s.privateMarket){
+  const state=s.marketAccess??"SIGNED_OUT";
+  const message=state==="CONNECTING"?"Connecting to the authorized breadth snapshot…":state==="READ_FAILED"?"The protected snapshot could not be read. Retry within Pareto.":state==="SESSION_MISMATCH"?"The protected snapshot has a different completed session. Retry within Pareto.":state==="AUTH_FAILED"?"Sign-in was unsuccessful. Reconnect authorized exchange data.":"Sign in to view the automatically collected index breadth, including 1D, 3D and 5D changes.";
+  const action=["SIGNED_OUT","AUTH_FAILED"].includes(state)?btn("Connect exchange data","exchangeaccess","yes"):["READ_FAILED","SESSION_MISMATCH"].includes(state)?btn("Retry snapshot","exchangeretry","yes"):"";
+  return card("Index breadth watch",'<div class="inside"><p><b>Protected breadth snapshot</b></p><p>'+esc(message)+'</p>'+action+'<p class="small">S&P 500 · Nasdaq 100 · Dow Jones · Russell 2000-style · 50D / 200D SMA</p></div>',"Access is separate from ingestion coverage. Use the in-app Refresh button after signing in; a browser reload ends the current in-memory session.");
+ }
  const rows=marketBreadthModel(s),cell=x=>{
   const value=x.level,known=value!==null,cls=known?(value>=80?"up":value<=20?"down":""):"muted";
   const computed=x.sources.some(q=>q.label?.includes("calculated SMA breadth"));const link='<a href="https://www.tradingview.com/symbols/INDEX-'+esc(x.symbol)+'/" target="_blank" rel="noopener noreferrer">'+esc(x.symbol)+'</a>'+(computed?' <span class="small">· computed equivalent</span>':"");
