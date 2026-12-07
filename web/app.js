@@ -282,6 +282,33 @@ function marketTapeModel(s){
  }):[];
  return {session,source:ready?b.source:null,rows,total:rows.length,current:rows.filter(r=>r.close!==null).length};
 }
+// Home breadth uses qualified completed-session data; never substitutes indicative quotes.
+function marketBreadthModel(s){
+ const tape=marketTapeModel(s),rows=tape.rows;
+ const windows=[1,3,5].map(n=>{
+  const values=rows.map(r=>r.returns[n]).filter(Number.isFinite);
+  return {n,up:values.filter(v=>v>0).length,down:values.filter(v=>v<0).length,flat:values.filter(v=>v===0).length,valid:values.length,total:tape.total};
+ });
+ const lookup=new Map(rows.map(r=>[r.symbol,r]));
+ const relative=[["RSP","SPY","Equal-weight vs cap-weight"],["IWM","SPY","Small caps vs large caps"],["SMH","QQQ","Semiconductors vs Nasdaq"]].map(([a,b,label])=>({a,b,label,values:[1,3,5].map(n=>{const x=lookup.get(a)?.returns[n],y=lookup.get(b)?.returns[n];return Number.isFinite(x)&&Number.isFinite(y)?x-y:null;})}));
+ const native=rows.length?(s.rows??[]).filter(r=>lookup.has(r.symbol)&&r.status==="INDICATIVE"&&r.session===tape.session&&Number.isFinite(r.price)&&r.price>0&&r.scan?.asOf===tape.session&&r.scan.recentSessionQuality?.status==="VERIFIED"&&r.scan.recentSessionQuality.expectedSession===tape.session):[];
+ const moving=[50,200].map(n=>{
+  const values=native.flatMap(r=>{const a=r.scan.observations?.filter(o=>o.frame==="D"&&o.period===n&&o.asOf===tape.session&&o.anchorDay===tape.session&&o.warmup==="READY"&&Number.isFinite(o.ema)&&o.ema>0)??[];return a.length===1?[r.price-a[0].ema]:[];});
+  return {n,above:values.filter(v=>v>0).length,below:values.filter(v=>v<0).length,at:values.filter(v=>v===0).length,valid:values.length,total:(s.rows??[]).length};
+ });
+ return {session:tape.session,source:tape.source,total:tape.total,windows,relative,moving};
+}
+function marketBreadthPanel(s){
+ const m=marketBreadthModel(s),action=btn("Markets","page","markets");
+ if(!m.total)return card("Market breadth watch",empty("Matched completed-session breadth unavailable. "+(s.publicResearch&&!s.privateMarket?"Connect authorized exchange data to view the tracked universe.":"No current qualified market tape.")),"Missing observations are not flat returns.",action);
+ const bar=(up,flat,down,total,label)=>{if(!total)return '<span class="small">Unavailable</span>';const u=100*up/total,f=100*flat/total,d=100*down/total;return '<svg width="100%" height="11" viewBox="0 0 100 11" preserveAspectRatio="none" role="img" aria-label="'+esc(label)+'"><rect x="0" width="'+u+'" height="11" fill="#39835d"/><rect x="'+u+'" width="'+f+'" height="11" fill="#a7ada0"/><rect x="'+(u+f)+'" width="'+d+'" height="11" fill="#b85850"/></svg>';};
+ const counts=(a,f,b,n)=>'<b class="up">'+a+'</b> / <span class="muted">'+f+'</span> / <b class="down">'+b+'</b> <span class="small">· '+n+' matched</span>';
+ const share=(a,n)=>n?(100*a/n).toFixed(1)+"%":"—";
+ const p=m.windows.map(w=>'<div class="horizon-row"><div class="horizon-top"><b>'+w.n+'D · '+share(w.up,w.valid)+' advancing</b><span>'+counts(w.up,w.flat,w.down,w.valid)+'</span></div>'+bar(w.up,w.flat,w.down,w.valid,w.n+"D: "+w.up+" advancing, "+w.flat+" flat, "+w.down+" declining")+'<div class="small">Net advances '+(w.valid?(w.up-w.down>0?"+":"")+(w.up-w.down):"—")+' · '+w.valid+'/'+w.total+' covered</div></div>').join("");
+ const ema=m.moving.map(w=>'<div class="horizon-row"><div class="horizon-top"><b>'+w.n+'D EMA · '+share(w.above,w.valid)+' above</b><span>'+counts(w.above,w.at,w.below,w.valid)+'</span></div>'+bar(w.above,w.at,w.below,w.valid,w.n+"D EMA: "+w.above+" above, "+w.at+" at, "+w.below+" below")+'<div class="small">'+w.valid+'/'+w.total+' core rows with verified native history</div></div>').join("");
+ const rel=table(["Relative leadership","1D","3D","5D"],m.relative.map(r=>[esc(r.label)+'<div class="small">'+esc(r.a+" − "+r.b)+'</div>',...r.values.map(v=>'<span class="'+tone(v)+'">'+(Number.isFinite(v)?(v>0?"+":"")+v.toFixed(2)+" pp":"—")+'</span>')]));
+ return card("Market breadth watch",'<div class="inside"><p class="small">'+esc(m.session)+' · '+esc(m.source)+' · '+m.total+' tracked instruments</p><div class="grid2"><div><h3>Participation · up / flat / down</h3>'+p+'</div><div><h3>Trend breadth · above / at / below</h3>'+ema+'</div></div><h3>Leadership confirmation</h3>'+rel+'</div>',"Tracked mixed instrument universe, not exchange-wide or S&P 500 constituent breadth. Multi-day counts are period returns, not a cumulative A/D line. EMA breadth uses only verified native core histories; relative returns are participation proxies.",action);
+}
 function marketPerformancePanel(m){
  if(!m.rows.length)return card("Completed-session market tape",'<div class="inside"><p><b>'+esc(snapshot.publicResearch&&!snapshot.privateMarket?"Sign in to load protected exchange closes":"No matched completed-session tape loaded")+'</b></p><p class="small">The market ranking uses one source and one completed session. Indicative prices remain separately identified below.</p>'+ (snapshot.publicResearch&&!snapshot.privateMarket?btn("Connect exchange data","exchangeaccess","yes"):btn("Retry market snapshot","exchangeretry","yes"))+'</div>');
  const valid=m.rows.filter(r=>Number.isFinite(r.returns[marketWindow])),filter=m.rows.filter(r=>(group==="All"||r.group===group)&&(!search||(r.symbol+" "+r.label).toLowerCase().includes(search.toLowerCase())));
@@ -872,7 +899,7 @@ function researchDelivery(){
 
 function v05Overview(){
  const hasTechnical=snapshot.technicalChanges.items.length>0,hasRadar=snapshot.radar.leads.length>0;
- return deskBrief()+preEventResearchPanel()+v05Compass()+sectorComparison(true)+researchReviewPanel("MARKET",true)+card("Next steps",'<div class="inside"><div class="toolbar">'+pageLink("Stock research","power-stack")+pageLink("Creator stories","creator-intelligence")+pageLink("Market conditions","market-conditions")+pageLink("Thesis monitor","thesis-monitor")+pageLink("EMA scanner","ema-scanner")+pageLink("Full research archive","intelligence")+'</div></div>')+
+ return deskBrief()+preEventResearchPanel()+marketBreadthPanel(snapshot)+v05Compass()+sectorComparison(true)+researchReviewPanel("MARKET",true)+card("Next steps",'<div class="inside"><div class="toolbar">'+pageLink("Stock research","power-stack")+pageLink("Creator stories","creator-intelligence")+pageLink("Market conditions","market-conditions")+pageLink("Thesis monitor","thesis-monitor")+pageLink("EMA scanner","ema-scanner")+pageLink("Full research archive","intelligence")+'</div></div>')+
  (hasTechnical&&hasRadar?'<div class="grid2">'+technicalDesk()+divergencePreview()+'</div>':hasTechnical?technicalDesk():hasRadar?divergencePreview():"")+((selectedCalendar("Auto")?.events??snapshot.calendar?.events??[]).some(e=>calendarState(e)==="UPCOMING"&&e.importance==="HIGH")?calendarPreview():"")+macroStrip();
 }
 function changesPage(){return attentionPanel("CHANGES","Research attention · what changed")+technicalDesk()+brokerChangePanel()+thesisHistoryChanges()+officialPanel()+card("Research review dates",table(["Market","Horizon","Status","Assessment date","Review by"],snapshot.biases.flatMap(b=>b.horizons.map(h=>[btn(b.label,"bias",b.id),esc(h.label),esc(h.status),esc(h.assessment?.asOf??"—"),esc(h.assessment?.reviewBy??"—")]))),"A dated assessment is not proof its thesis changed. Version comparison requires retained editions.");}
