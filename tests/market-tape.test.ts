@@ -44,3 +44,11 @@ test("full screener sorts all 113 instruments by actual D-line with missing valu
  const html=runInNewContext(code+sc+"screenerPage()",ctx);
  assert.match(html,/Screener · 113 \/ 113 instruments/);assert.match(html,/3 \/ 113 current daily Stoch RSI readings/);assert.match(html,/aria-sort="ascending"/);for(let i=0;i<113;i++)assert.ok(html.includes('data-instrument="T'+i+'"'));
 });
+
+test("signed-out breadth shows connection action rather than zero source coverage",()=>{
+ const ctx={fixture:{...fixture,privateMarket:null,marketAccess:"SIGNED_OUT"},esc:(x:unknown)=>String(x??""),btn:(l:string,a:string,v:string)=>'<button data-'+a+'="'+v+'">'+l+'</button>',card:(t:string,b:string,f:string)=>t+b+f};
+ const html=runInNewContext(code+"marketBreadthPanel(fixture)",ctx);
+ assert.match(html,/Protected breadth snapshot/);assert.match(html,/data-exchangeaccess="yes"/);assert.doesNotMatch(html,/0 \/ 8 current breadth series/);
+ const failed=runInNewContext(code+"marketBreadthPanel(fixture)",{...ctx,fixture:{...ctx.fixture,marketAccess:"READ_FAILED"}});
+ assert.match(failed,/data-exchangeretry="yes"/);assert.doesNotMatch(failed,/No verified source reading/);
+});
