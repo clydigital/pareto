@@ -165,3 +165,46 @@ assert.equal(sql("set role service_role;select jsonb_array_length(posts) from pu
 sql("set role anon;select * from public.pareto_x_archive;",admin,false);
 assert.equal(sql("set role authenticated;set request.jwt.claim.sub='22222222-2222-4222-8222-222222222222';select count(*) from public.pareto_x_archive;"),"0");
 assert.equal(sql("set role authenticated;set request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';select count(*) from public.pareto_x_archive;"),"1");
+
+
+/* Atomic report delivery: use the actual report and projection migrations.
+ * Model the existing production service-role table grants in this local fixture;
+ * the delivery migration itself grants only execution of the new function. */
+sql(readFileSync(new URL("../storage/research-report-index.sql",import.meta.url),"utf8"));
+sql(readFileSync(new URL("../storage/research-review-candidates.sql",import.meta.url),"utf8"));
+sql(readFileSync(new URL("../storage/unified-research-display.sql",import.meta.url),"utf8"));
+sql("grant select,insert,update on public.pareto_research_report_index to service_role;");
+sql(readFileSync(new URL("../storage/atomic-research-report-delivery.sql",import.meta.url),"utf8"));
+const report={marker:"MP-fixture-atomic",lane:"MACRO",report_day:"2026-12-04",status:"PARTIAL",title:"Fixture delivery",report_url:"https://docs.google.com/document/d/fixture_123456/edit",summary:"Verified fixture summary",limitations:"Fixture limitations"};
+const reportBody="Dated research fixture, not a real market claim.";
+const lit=(s:string)=>"'"+s.replaceAll("'","''")+"'";
+const deliver=(r:any,b=reportBody)=>"select public.pareto_deliver_research_report("+lit(JSON.stringify(r))+"::jsonb,"+lit(b)+");";
+const call=(r:any,b=reportBody)=>JSON.parse(sql("set role service_role;"+deliver(r,b)));
+assert.equal(call(report).status,"DELIVERED");
+assert.equal(call(report).status,"ALREADY_DELIVERED");
+assert.equal(sql("select count(*) from public.pareto_research_report_index where marker='MP-fixture-atomic';"),"1");
+assert.equal(sql("select body from public.pareto_research_display where key='report:MP-fixture-atomic';"),reportBody);
+assert.equal(sql("set role anon;select payload ? 'report_url' from public.pareto_research_display where key='report:MP-fixture-atomic';"),"f");
+sql("set role anon;"+deliver(report),admin,false);
+sql("set role authenticated;"+deliver(report),admin,false);
+sql("set role service_role;"+deliver({...report,title:"Conflicting title"}),admin,false);
+sql("set role service_role;"+deliver(report,"Conflicting body"),admin,false);
+sql("set role service_role;"+deliver({...report,marker:"MP-fixture-private"},"Private account data: example@example.com"),admin,false);
+assert.equal(sql("select count(*) from public.pareto_research_report_index where marker='MP-fixture-private';"),"0");
+sql("set role service_role;"+deliver({...report,marker:"MP-fixture-projection",summary:"Private locator https://docs.google.com/document/d/fixture_123456/edit"}),admin,false);
+assert.equal(sql("select count(*) from public.pareto_research_report_index where marker='MP-fixture-projection';"),"0");
+const legacy={...report,marker:"MP-fixture-legacy"};
+sql("insert into public.pareto_research_report_index(owner_id,marker,lane,report_day,status,title,report_url,summary,limitations) select owner_id,"+[legacy.marker,legacy.lane,legacy.report_day,legacy.status,legacy.title,legacy.report_url,legacy.summary,legacy.limitations].map(lit).join(",")+" from public.pareto_dashboard_snapshot where singleton;");
+assert.equal(call(legacy).status,"RECOVERED");
+assert.equal(call(legacy).status,"ALREADY_DELIVERED");
+const missing={...report,marker:"MP-fixture-missing-display"};
+sql("insert into public.pareto_research_report_index(owner_id,marker,lane,report_day,status,title,report_url,summary,limitations) select owner_id,"+[missing.marker,missing.lane,missing.report_day,missing.status,missing.title,missing.report_url,missing.summary,missing.limitations].map(lit).join(",")+" from public.pareto_dashboard_snapshot where singleton;delete from public.pareto_research_display where key='report:MP-fixture-missing-display';");
+assert.equal(call(missing).status,"RECOVERED");
+sql("insert into public.pareto_research_display(key,payload,body) values('report:MP-fixture-orphan','{}','Unrelated existing report');");
+sql("set role service_role;"+deliver({...report,marker:"MP-fixture-orphan"}),admin,false);
+assert.equal(sql("select count(*) from public.pareto_research_report_index where marker='MP-fixture-orphan';"),"0");
+assert.equal(sql("select body from public.pareto_research_display where key='report:MP-fixture-orphan';"),"Unrelated existing report");
+sql("update public.pareto_research_report_index set review_candidates='[{\"kind\":\"MARKET\"}]' where marker='MP-fixture-atomic';");
+assert.equal(call(report).status,"ALREADY_DELIVERED");
+assert.equal(sql("select jsonb_array_length(review_candidates) from public.pareto_research_report_index where marker='MP-fixture-atomic';"),"1");
+console.log("Atomic research report delivery: exact replay, legacy recovery, privacy, conflict rollback and permissions passed");
