@@ -66,3 +66,23 @@
 .vertical-asset,.ps-card,.bias-card{min-width:0}.vertical-asset details,.ps-card details{margin-top:8px}.vertical-asset summary,.ps-card summary{cursor:pointer;font-size:13px;font-weight:650}
 .ps-card .ps-values{display:block}
 @media(max-width:420px){.vertical-pair{grid-template-columns:minmax(0,1fr) 68px;gap:4px}.vertical-context{padding:5px}.vertical-momentum .small{font-size:9px}}
+
+/* Matched-unit vertical context cards. Sign indicates measurement direction, not desirability. */
+.condition-visual-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:start}
+.condition-visual-card{min-width:0;border:1px solid var(--line);border-radius:8px;background:#f8f9f5;padding:12px;display:grid;gap:5px}
+.condition-visual-head{display:flex;align-items:flex-start;justify-content:space-between;gap:6px;flex-wrap:wrap;min-width:0}
+.condition-visual-head .button{padding:0;border:0;background:none;text-align:left;font-size:14px;font-weight:700;white-space:normal}
+.condition-visual-head b{font-size:14px;overflow-wrap:anywhere}.condition-visual-head>.small{font-size:10px;overflow-wrap:anywhere}
+.condition-number{font-size:23px;font-weight:750;letter-spacing:-.025em;font-variant-numeric:tabular-nums;line-height:1.2;color:#263b31}
+.condition-gap{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.signed-visual{background:#f0f3ed;border-radius:6px;padding:4px;min-width:0}
+.signed-visual svg{display:block;width:100%;max-height:124px}
+.signed-visual text{text-anchor:middle;font-family:inherit;fill:#33463b}
+.sv-label{font-size:11px;font-weight:600}.sv-value{font-size:11px;font-weight:750}.sv-zero{stroke:#7d8a80;stroke-width:1}
+.sv-track{stroke:#dce2d9;stroke-width:18;stroke-linecap:round}.sv-positive{fill:#49856b}.sv-negative{fill:#b16e62}.sv-zero{fill:#859186}.sv-missing{fill:#8b958a!important;font-size:12px}
+.signed-visual>.small{text-align:center;font-size:10px;overflow-wrap:anywhere}
+.condition-visual-card details{border-top:1px solid var(--line);padding-top:6px;margin-top:2px}.condition-visual-card summary,.sv-more summary{cursor:pointer;font-weight:650;font-size:12px}
+.sv-source{display:block;overflow-wrap:anywhere}.sv-more{margin-top:12px}.sv-more>.condition-visual-grid{margin-top:9px}
+@media(max-width:1350px){.condition-visual-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1000px){.condition-visual-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.condition-visual-grid{grid-template-columns:1fr}.condition-visual-card{padding:10px}}
