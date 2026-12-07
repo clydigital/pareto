@@ -4,7 +4,7 @@ const at=new Date("2026-12-07T02:00:00Z");
 const official={results:[{id:"rates",status:"CACHED"}]},market={status:"ACQUIRED"};
 test("manual writes never certify scheduled acquisition",()=>{
  const a=recordScheduledCollection({},"schedule",at,true,true,official,market,"NOT_DUE");
- const later=new Date("2026-12-07T10:00:00Z");
+ const later=new Date("2026-12-07T10:18:00Z");
  assert.deepEqual(recordScheduledCollection(a,"push",later,true,true,official,market,"ACQUIRED"),a);
  assert.equal(collectionWatchdog(a,later).status,"MISSED_OR_DELAYED");
  assert.equal(collectionWatchdog(a,new Date("2026-12-07T08:55:00Z")).status,"SCHEDULE_COMMIT_VERIFIED");
