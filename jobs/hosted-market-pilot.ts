@@ -34,7 +34,7 @@ export function planHostedMarket(cache:unknown,now:Date){
  const bulk=readBulkMarket(cache,now),bulkCovered=new Set(bulk.rows.filter(r=>r.close!==null&&r.returns[1]!==null).map(r=>r.symbol));
  const bulkReady=bulkCovered.size>=25;
  const add=(lane:Lane,symbol:string,due:boolean)=>{const key=lane+"|"+symbol,attempt=Date.parse(String(p.lastTried[key]??""));if(due&&(!Number.isFinite(attempt)||+now-attempt>=30*60000))jobs.push({lane,symbol,key});};
- for(const s of HISTORY){let current=false;try{const h=parseTwelveHistory(s,p.history[s],now);current=h.status==="CURRENT"&&h.asOf===expectedHomeEtfSession(now)&&(h.bars.length>=historyDepth(s)-5||Number(obj(p.history[s]).depthRequested)>=historyDepth(s));}catch{}add("history",s,!current);}
+ for(const s of HISTORY){let current=false;try{const h=parseTwelveHistory(s,p.history[s],now);const raw=obj(p.history[s]),recentAttempt=Date.parse(String(raw.retrievedAt??""));current=h.status==="CURRENT"&&h.asOf===expectedHomeEtfSession(now)&&(h.bars.length>=historyDepth(s)-5||Number(raw.depthRequested)>=historyDepth(s)||Number.isFinite(recentAttempt)&&+now-recentAttempt<7*86400000);}catch{}add("history",s,!current);}
  // During the known weekend gap, retain dated FX/metal observations. Do
  // not assert that a venue is open at Sunday 22:00 UTC: provider state still
  // decides freshness, and the existing cooldown applies on failures.
@@ -60,11 +60,12 @@ export function planHostedMarket(cache:unknown,now:Date){
  const protectedJobs=h.filter(j=>core.has(j.symbol)&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000)).sort(order).slice(0,2);
  const expansion=new Set<string>(PRIORITY_HISTORY_SYMBOLS);
  const rest=h.filter(j=>!protectedJobs.includes(j)&&!expansion.has(j.symbol));
- // At most one additional priority-history slot per run, preserving core slots and budget.
+ // Preserve a priority slot, then allow one more due expansion history only from unused history capacity.
  const expansionDue=h.filter(j=>expansion.has(j.symbol));
  // Bootstrap absent histories before refreshing existing expansion histories; once seeded, rotate by last attempt.
  const extra=expansionDue.find(j=>!p.history[j.symbol])??expansionDue[0];
- if(extra&&Object.keys(p.history).filter(s=>!expansion.has(s)).length>=25)rest.unshift(extra);
+ const coreEstablished=Object.keys(p.history).filter(s=>!expansion.has(s)).length>=25;
+ if(extra&&coreEstablished)rest.unshift(extra);
  // One missing frozen-study equity can use an existing history slot once the
  // broad history cache is populated. No extra requests or priority retry loop.
  if(Object.keys(p.history).length>=25){const i=rest.findIndex(j=>["NVDA","MSFT"].includes(j.symbol)&&!p.history[j.symbol]&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000));if(i>0&&(!extra||rest[0]!==extra||last(rest[i])<=last(extra)))rest.unshift(...rest.splice(i,1));}
@@ -76,6 +77,8 @@ export function planHostedMarket(cache:unknown,now:Date){
  const compass=q.filter(j=>j.lane==="compass").slice(0,2);
  const other=bulkReady?(compass.length?[...compass,...(f?[f]:[])]:(f?[f]:q.slice(0,1))):[...q.slice(0,3-(f?1:0)),...(f?[f]:[])];
  const reserve=6-other.length;
+ // Second expansion slot only if at least four history slots exist, leaving room for two core histories.
+ if(coreEstablished&&extra&&reserve>=4){const extra2=expansionDue.find(j=>j!==extra&&!p.history[j.symbol])??expansionDue.find(j=>j!==extra);if(extra2)rest.splice(Math.min(2,rest.length),0,extra2);}
  const chosen=[...protectedJobs,...rest.splice(0,reserve-protectedJobs.length),...other];
  for(const j of other){const i=q.indexOf(j);if(i>=0)q.splice(i,1);}
  if(f&&!other.includes(f))four.unshift(f);
