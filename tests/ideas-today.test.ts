@@ -38,3 +38,18 @@ test("conflicting frozen editions withheld and old pages unchanged",()=>{
  assert.doesNotMatch(app.slice(app.indexOf("function v05Overview("),app.indexOf("function changesPage(")),/ideasTodayPage|dailyOpportunityPanel/);
  assert.doesNotMatch(app.slice(app.indexOf("function psPage("),app.indexOf("function psPageContent(")),/ideasTodayPage|dailyOpportunityPanel/);
 });
+
+test("priority attention may be WAIT without fresh tape, but technical setups still require matched evidence",()=>{
+ const original={...evidence[1],root:"macro:release",family:"OFFICIAL_MACRO",marker:"MP-test",claim:"Independent macro release"};
+ const x={...edition,status:"PARTIAL",marketState:"RETAINED",ideas:[{...idea,direction:"WAIT",evidence:[evidence[1],original]}]};
+ assert.equal(read(x).ideas_validation,"VALID");
+ assert.equal(read({...x,ideas:[{...x.ideas[0],category:"TECHNICAL"}]}).ideas_validation,"INVALID");
+});
+test("Hotpicks external widgets are opaque-origin isolated and provider data not scraped",()=>{
+ const app=readFileSync(new URL("../web/app.js",import.meta.url),"utf8"),widget=readFileSync(new URL("../web/hotpicks-widget.html",import.meta.url),"utf8");
+ assert.match(app,/sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"/);
+ assert.doesNotMatch(app,/sandbox="[^"]*allow-same-origin/);
+ assert.match(widget,/window\.top===window\.self\|\|window\.origin!=="null"/);
+ assert.match(app,/No fresh indicative broker movers/);
+ assert.match(app,/hotpicks:hotpicksPage/);
+});
