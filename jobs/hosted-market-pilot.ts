@@ -62,10 +62,10 @@ export function planHostedMarket(cache:unknown,now:Date){
  const rest=h.filter(j=>!protectedJobs.includes(j)&&!expansion.has(j.symbol));
  // At most one additional priority-history slot per run, preserving core slots and budget.
  const extra=h.find(j=>expansion.has(j.symbol));
- if(extra&&Object.keys(p.history).filter(s=>!expansion.has(s)).length>=25)rest.splice(Math.min(1,rest.length),0,extra);
+ if(extra&&Object.keys(p.history).filter(s=>!expansion.has(s)).length>=25)rest.unshift(extra);
  // One missing frozen-study equity can use an existing history slot once the
  // broad history cache is populated. No extra requests or priority retry loop.
- if(Object.keys(p.history).length>=25){const i=rest.findIndex(j=>["NVDA","MSFT"].includes(j.symbol)&&!p.history[j.symbol]&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000));if(i>0)rest.unshift(...rest.splice(i,1));}
+ if(Object.keys(p.history).length>=25){const i=rest.findIndex(j=>["NVDA","MSFT"].includes(j.symbol)&&!p.history[j.symbol]&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000));if(i>0&&(!extra||rest[0]!==extra||last(rest[i])<=last(extra)))rest.unshift(...rest.splice(i,1));}
  // Complete grouped closes reduce the need to prioritize repeat daily
  // downloads. Reserve up to two due Compass jobs and one 4H job, while
  // retaining at least three history slots when available. Unused capacity
