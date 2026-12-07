@@ -82,8 +82,8 @@ function parseIdeasEdition(x,now){
    evidence.push({root:e.root,family:e.family,basis:e.basis,marker:e.marker,url:e.url,claim:e.claim,observedAt:e.observedAt,session:e.family==="MARKET_TAPE"?e.session:null});
   }
   if(i.tier==="PRIMARY"){
-   if(++primary>3||secondary||clusters.has(i.cluster)||i.direction==="WAIT"||new Set(evidence.filter(e=>e.basis!=="RETAINED").map(e=>e.root)).size<2||new Set(evidence.filter(e=>e.basis!=="RETAINED").map(e=>e.family)).size<2||!evidence.some(e=>["SOURCE_CHECKED","RULES_EXECUTED"].includes(e.basis)&&e.family!=="TRANSCRIPT"))return null;
-   if(x.marketState!=="CURRENT"||!evidence.some(e=>e.family==="MARKET_TAPE"&&["SOURCE_CHECKED","RULES_EXECUTED"].includes(e.basis)&&e.session===x.session))return null;
+   if(++primary>3||secondary||clusters.has(i.cluster)||new Set(evidence.filter(e=>e.basis!=="RETAINED").map(e=>e.root)).size<2||new Set(evidence.filter(e=>e.basis!=="RETAINED").map(e=>e.family)).size<2||!evidence.some(e=>["SOURCE_CHECKED","RULES_EXECUTED"].includes(e.basis)&&e.family!=="TRANSCRIPT"))return null;
+   if(["MOVER","DIVERGENCE","TECHNICAL"].includes(i.category)&&(x.marketState!=="CURRENT"||!evidence.some(e=>e.family==="MARKET_TAPE"&&["SOURCE_CHECKED","RULES_EXECUTED"].includes(e.basis)&&e.session===x.session)))return null;
    clusters.add(i.cluster);
   }else if(++secondary>3)return null;
   ids.add(i.id);assets.add(i.instrument);
