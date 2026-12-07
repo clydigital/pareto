@@ -15,3 +15,19 @@ test("Bundesbank structure-specific yield requires exact 2Y series",()=>{
  const generic='<g:Series><g:SeriesKey>'+Object.entries({FREQ:"D",TYPE:"REN",CURRENCY:"EUR",SEGMENT:"A610",SECURITY:"000000WT0202",BASIS:"A"}).map(([id,v])=>'<g:Value id="'+id+'" value="'+v+'"/>').join("")+'</g:SeriesKey><g:Obs><g:ObsDimension value="2026-12-03"/><g:ObsValue value="3.05"/></g:Obs></g:Series>';
  assert.equal(parseBundesbankSdmx(generic,now)[0].value,3.05);
 });
+
+import {parseJapanCpi,fetchJapanCpi,JAPAN_CPI_URL} from "../collectors/japan-cpi.ts";
+import {mergeOfficial} from "../core/official-evidence.ts";
+const nationalCpiFixture='<h1>2025年基準　消費者物価指数　全国　2026年（令和8年）10月分（2026年11月20日公表）</h1><p>≪ポイント≫</p><p>（1）総合指数は2025年を100として103.1<br>前年同月比は2.3％の上昇</p><p>（2）生鮮食品を除く総合指数は103.2<br>前年同月比は2.4％の上昇</p>';
+test("national CPI uses explicit all-items YoY and dated release, not index/core/Tokyo",()=>{
+ const rows=parseJapanCpi(nationalCpiFixture,now);assert.equal(rows.length,1);assert.equal(rows[0].id,"JP_CPI_YOY");assert.equal(rows[0].value,2.3);assert.equal(rows[0].date,"2026-10-01");
+ assert.equal(rows[0].timeBasis,"OBSERVED_BY_NOT_RELEASE_TIME");
+ assert.equal(parseJapanCpi(nationalCpiFixture.replace("2.3％の上昇","0.4％の下落"),now)[0].value,-0.4);
+ for(const h of [nationalCpiFixture.replace("全国","東京都区部"),nationalCpiFixture.replace("2025年基準","2020年基準"),nationalCpiFixture.replace("11月20日","12月20日"),nationalCpiFixture.replace("11月20日","11月31日"),nationalCpiFixture+nationalCpiFixture,nationalCpiFixture.replace("（1）総合指数","（1）生鮮食品を除く総合指数")])assert.throws(()=>parseJapanCpi(h,now));
+});
+test("Japan CPI uses one keyless request and existing macro observation projection",async()=>{
+ let calls=0;const transport=(async(u:URL)=>{calls++;assert.equal(u.href,JAPAN_CPI_URL);return new Response(nationalCpiFixture);}) as typeof fetch;
+ const value=await fetchJapanCpi(transport,now);assert.equal(calls,1);
+ const merged=mergeOfficial({}, {}, {},{version:1,entries:{"jp-cpi":{checkedAt:now.toISOString(),value}}},now);
+ assert.ok(merged.macro.observations.some(r=>r.id==="JP_CPI_YOY"&&r.value===2.3));
+});

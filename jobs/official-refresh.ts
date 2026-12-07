@@ -1,4 +1,4 @@
-import {compactOfficialObservations,packObservationEntry} from "../collectors/official-observation-packing.ts";
+import {compactOfficialObservations,packObservationEntry,unpackObservationValue} from "../collectors/official-observation-packing.ts";
 import {recoveryJobs,fetchRecovery,recoveryHealth} from "../collectors/public-source-recovery.ts";
 import {fetchTwseRevenue} from "../collectors/twse-revenue.ts";
 import {SEC_FACT_ISSUERS,fetchSecCompanyFacts} from "../collectors/sec-companyfacts.ts";
@@ -9,6 +9,7 @@ import {vintageJobs} from "../web/calendar-values.js";
 import {mergeCalendarBootstrap} from "../web/calendar-bootstrap.js";
 import {fetchCalendarVintage} from "../collectors/calendar-vintages.ts";
 import {mergeOfficial} from "../core/official-evidence.ts";
+import {fetchJapanCpi} from "../collectors/japan-cpi.ts";
 import {fetchTreasuryReal,parseJgb,JGB_URL,fetchInternational} from "../collectors/international-macro.ts";
 import {join} from "node:path";
 import {open,writeFile,rename,unlink} from "node:fs/promises";
@@ -24,7 +25,7 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  const lock=join(dir,".official-lock"),handle=await open(lock,"wx",0o600),tmp=join(dir,".official-"+randomUUID());
  try{
  const old=compactOfficialObservations(await loadObject(dir,"official-cache.json",3_000_000)).payload,entries=(old.version===1&&old.entries&&typeof old.entries==="object"&&!Array.isArray(old.entries)?old.entries:{}) as Record<string,CacheEntry>,results: {id:string;status:string;reason?:string}[]=[];
- const retryIds=new Set(['my-fx','my-cpi','my-labour','eia-weekly','de2y','twse-revenue-2330',...Object.keys(BLS_DIRECT).map(s=>'bls-direct-'+s),...recoveryJobs]),retryKey='official-source-attempts',rawRetry=entries[retryKey]?.value;
+ const retryIds=new Set(['jp-cpi','my-fx','my-cpi','my-labour','eia-weekly','de2y','twse-revenue-2330',...Object.keys(BLS_DIRECT).map(s=>'bls-direct-'+s),...recoveryJobs]),retryKey='official-source-attempts',rawRetry=entries[retryKey]?.value;
  const retry:Record<string,string>=rawRetry&&typeof rawRetry==='object'&&!Array.isArray(rawRetry)?Object.fromEntries(Object.entries(rawRetry).filter(([id,v])=>retryIds.has(id)&&typeof v==='string'&&Number.isFinite(Date.parse(v)))) as Record<string,string>:{};
  const run=async(id:string,ttl:number,fn:()=>Promise<unknown>)=>{
  const now=clock(),prior=entries[id],age=+now-Date.parse(prior?.checkedAt??"");
@@ -32,6 +33,9 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  if(retryIds.has(id)){const elapsed=+now-Date.parse(retry[id]??"");if(elapsed>=0&&elapsed<ttl*3600000){results.push({id,status:prior?"RETAINED_UNAVAILABLE":"UNAVAILABLE",reason:"RETRY_COOLDOWN"});return;}retry[id]=now.toISOString();}
  try{
  const value=await fn();if(Array.isArray(value)&&!value.length)throw Error("No observations");
+ // A stale mirror of the rolling national release must not erase a newer CPI month.
+ if(id==="jp-cpi"&&prior){const previous=unpackObservationValue(prior.value);
+ if(Array.isArray(previous)&&Array.isArray(value)&&previous.some((x:any)=>x.id==="JP_CPI_YOY"&&typeof x.date==="string"&&value.every((v:any)=>v.date<x.date))){results.push({id,status:"RETAINED_UNAVAILABLE",reason:"OLDER_REFERENCE_PERIOD"});return;}}
  const candidate=packObservationEntry(cacheEntry(value,clock(),prior));
  // Reserve space for receipts and subsequent preparation. Keep an existing
  // observation if replacement cannot fit, rather than abort the whole refresh.
@@ -56,6 +60,7 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  await run("jgb2y",6,async()=>parseJgb(await boundedText(new URL(JGB_URL),transport),clock()));
  await run("de2y",6,()=>fetchInternational("DE",transport,clock()));
  await run("boj-policy",12,()=>fetchInternational("JP",transport,clock()));
+ await run("jp-cpi",24,()=>fetchJapanCpi(transport,clock()));
  await run("bls",12,async()=>parseBlsCalendar(await boundedText(new URL(BLS_URL),transport,{accept:"text/calendar"}),clock()));
  // Independent HTML schedules avoid making the iCalendar endpoint a single point of failure.
  const months=calendarMonths(clock());
