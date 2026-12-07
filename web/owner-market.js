@@ -2,8 +2,9 @@
 // owner session automatically adds market observations without a mode switch.
 // Existing Supabase RLS/Google PKCE remain the authorization boundary.
 import {PROJECT,PUBLIC_KEY} from "./hosted-config.js";
+import {SHARED_US_SYMBOLS,sharedMarket,readPowerTape} from "./shared-market.js";
 import {CALLBACK,STORAGE_KEY,createFlow,consumeCallback,isDeskEntry,safeDeskHash} from "./hosted-pkce.js";
-const marketKeys=["rows","bulkMarket","fourHour","coverage","priceCoverage","quoteCoverage","compassQuotes","compassQuoteCoverage","technicalChanges","quantReadiness","radar","bulkReceipt","marketReceipt"];
+const marketKeys=["rows","bulkMarket","fourHour","coverage","priceCoverage","quoteCoverage","compassQuotes","compassQuoteCoverage","technicalChanges","quantReadiness","radar","bulkReceipt","marketReceipt","sharedMarket"];
 const date=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x));
 export function overlayOwnerMarket(base,row,now=Date.now()){
  const s=row?.snapshot;
@@ -48,7 +49,8 @@ function clear(message="Sign in"){
 export async function readOptionalOwnerMarket(base){
  const t=token,e=epoch;if(!t||Date.now()>=expires)return {...base,marketAccess:accessState};
  try{const row=await ownerRow(t);if(e!==epoch||t!==token||Date.now()>=expires)return base;
- const next=overlayOwnerMarket(base,row);accessState=next.privateMarket?"CONNECTED":"SESSION_MISMATCH";
+ let next=overlayOwnerMarket(base,row);accessState=next.privateMarket?"CONNECTED":"SESSION_MISMATCH";
+ if(next.privateMarket){const s=row.snapshot,session=next.expectedSession;const sessions=next.bulkMarket?.sessions??[];const ledgerPromise=request("/rest/v1/power_stack_quote_observations?select=ticker,observed_on,price,currency,source_name,source_url,timestamp_basis&ticker=in.("+SHARED_US_SYMBOLS.join(",")+")&currency=eq.USD&observed_on=in.("+sessions.join(",")+")&timestamp_basis=eq.source_observation&limit=400",t).catch(()=>s.sharedLedger??[]);const tapePromise=s.sharedPowerTape?.rows?.some(x=>x.sessionDate===session)?Promise.resolve(s.sharedPowerTape):readPowerTape(session);const [ledger,tape]=await Promise.all([ledgerPromise,tapePromise]);if(e!==epoch||t!==token||Date.now()>=expires)return base;next={...next,sharedMarket:sharedMarket(next,ledger,tape??s.sharedPowerTape)};}
  status("Sign out",next.privateMarket?"Owner-only snapshot "+next.privateMarket.asOf:"Owner snapshot session mismatch; awaiting refreshed data");
  return {...next,marketAccess:accessState};
  }catch{if(e===epoch){accessState="READ_FAILED";status("Sign out","Owner read unavailable; refresh to retry.");}return {...base,marketAccess:e===epoch?accessState:"SIGNED_OUT"};}

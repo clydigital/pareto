@@ -8,6 +8,7 @@ import {collectHostedMarket} from "./hosted-market-pilot.ts";
 import {collectBulkMarket} from "../collectors/massive-bulk-market.ts";
 import {officialDashboard} from "../research/official-dashboard.ts";
 import {readEarningsArchive} from "../core/earnings-archive.ts";
+import {readPowerTape,sharedMarket,sanitizeLedger} from "../web/shared-market.js";
 import {mkdtemp,writeFile,readFile,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -28,6 +29,13 @@ async function publish(l:any,payload:any,now:Date){
  let preparation:any={status:"UNAVAILABLE"};
  try{
  const context=await call("research_context");
+ const sessions=snapshot.bulkMarket.sessions,expected=snapshot.expectedSession;
+ const retained=payload.sharedPowerTape;
+ const due=retained?.session!==expected||!retained?.tape||Date.parse(retained.attemptAt)<=+now-6*3600000;
+ let tape=retained?.session===expected?retained.tape:null;
+ if(expected&&due&&(!retained?.attemptAt||Date.parse(retained.attemptAt)<=+now-6*3600000||retained.session!==expected)){const next=await readPowerTape(expected,fetch,+now);tape=next??tape;const candidate={session:expected,attemptAt:now.toISOString(),tape};if(Buffer.byteLength(JSON.stringify({...payload,sharedPowerTape:candidate}))<=2570000)payload.sharedPowerTape=candidate;}
+ const ledger=sanitizeLedger(context.sharedMarket??[],expected,sessions);
+ Object.assign(snapshot,{sharedMarket:sharedMarket(snapshot,ledger,tape,+now),sharedPowerTape:tape,sharedLedger:ledger});
  const archive=readEarningsArchive(context.earnings,now);
  if(archive.rows.length&&Buffer.byteLength(JSON.stringify({...payload,earningsArchive:archive.rows}))<=2600000){payload.earningsArchive=archive.rows;Object.assign(snapshot,{earningsArchive:archive});}
  const prepared=prepareHostedPacket(snapshot,context,now);
