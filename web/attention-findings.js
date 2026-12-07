@@ -13,6 +13,28 @@ const kinds=["RECOVERY_TEST","BREAKDOWN_TEST","RELATIVE_STRENGTH","ROTATION_TEST
 const uniq=(x,max,allowed)=>Array.isArray(x)&&x.length>0&&x.length<=max&&x.every(allowed)&&new Set(x).size===x.length;
 function safeLink(x){if(!text(x,500))return false;try{const u=new URL(x);return u.protocol==="https:"&&!u.username&&!u.password&&!/^(docs\.google\.com|([^.]+\.)?notion\.(so|com))$/i.test(u.hostname)&&!Array.from(u.searchParams.keys()).some(k=>/token|api.?key|password|secret|signature|credential|auth/i.test(k));}catch{return false;}}
 const sensitive=/([\w.%+-]+@[\w.-]+\.[a-z]{2,}|docs\.google\.com|notion\.(so|com)|password|secret[_ -]?key|api[_ -]?key|\b(my|our) (portfolio|account|holding|position))/i;
+// Optional outcome payload on an existing source-checked calendar finding.
+// Producer must run compareReaction on lawfully usable matched observations;
+// this projection validates the receipt, not market data or causal claims.
+const reactionWindows=["5M","30M","4H","CLOSE","NEXT_SESSION"];
+const fixedMs={"5M":300000,"30M":1800000,"4H":14400000};
+function parseEventOutcome(x,f,now){
+ if(!x||f.evidence!=="SOURCE_CHECKED"||!f.views.includes("CHANGES")||!f.eventKey.startsWith("calendar:")||x.eventId!==f.eventKey.slice(9)||!marker(x.preparationMarker)||!f.sourceMarkers.includes(x.preparationMarker))return null;
+ const scheduled=date(x.scheduledAt),released=date(x.releasedAt),observed=date(x.observedAt),review=date(f.asOf);
+ if(![scheduled,released,observed,review].every(Number.isFinite)||released<scheduled||observed<released||observed>review||review>now||f.sourceDate!==new Date(released).toISOString().slice(0,10)||x.releaseBasis!=="OFFICIAL_FIRST_PRINT"||!safeLink(x.releaseUrl)||!f.sourceLinks.includes(x.releaseUrl)||!text(x.actual,700)||!text(x.interpretation,500)||!["CONSISTENT","CHALLENGED","MIXED","UNRESOLVED"].includes(x.judgment)||!Array.isArray(x.reactions)||x.reactions.length>20)return null;
+ const rows=[],keys=new Set();
+ for(const r of x.reactions){
+  const end=date(r?.windowEnd),start=date(r?.windowStart),key=r?.instrument+"|"+r?.window;
+  if(!r||!reactionWindows.includes(r.window)||!text(r.instrument,100)||!text(r.source,100)||!text(r.basis,100)||!["price","yield","spread"].includes(r.kind)||r.unit!==(r.kind==="price"?"percent":"basis_points")||!Number.isFinite(r.change)||r.status!=="MATCHED"||r.qualification!=="COMPARE_REACTION_EXECUTED"||start!==released||!Number.isFinite(end)||end<=start||end>review||end>start+7*DAY||!safeLink(r.url)||!f.sourceLinks.includes(r.url)||keys.has(key))return null;
+  if(Object.hasOwn(fixedMs,r.window)){if(end-start!==fixedMs[r.window])return null;}
+  else if(r.boundaryBasis!=="VERIFIED_VENUE_SESSION"||!sourceDay(r.session)||!safeLink(r.calendarUrl)||!f.sourceLinks.includes(r.calendarUrl))return null;
+  keys.add(key);
+  rows.push({instrument:r.instrument,source:r.source,basis:r.basis,kind:r.kind,unit:r.unit,change:r.change,window:r.window,windowStart:r.windowStart,windowEnd:r.windowEnd,url:r.url,status:"MATCHED",qualification:r.qualification,...(Object.hasOwn(fixedMs,r.window)?{}:{boundaryBasis:r.boundaryBasis,session:r.session,calendarUrl:r.calendarUrl})});
+ }
+ if(!rows.length&&x.judgment!=="UNRESOLVED")return null;
+ const out={eventId:x.eventId,preparationMarker:x.preparationMarker,scheduledAt:x.scheduledAt,releasedAt:x.releasedAt,observedAt:x.observedAt,releaseBasis:x.releaseBasis,releaseUrl:x.releaseUrl,actual:x.actual,interpretation:x.interpretation,judgment:x.judgment,reactions:rows};
+ return sensitive.test(JSON.stringify(out))?null:out;
+}
 function parseFinding(x,now){
  if(!x||!id(x.eventKey)||!text(x.title,180)||!uniq(x.views,3,v=>views.includes(v))||!["CONTRADICTION","MATERIAL_CHANGE","EMERGING","OPEN"].includes(x.kind)||!["RETAINED_REVIEW","SOURCE_CHECKED","ATTRIBUTED"].includes(x.evidence)||!["HIGH","MEDIUM"].includes(x.materiality)||
  !uniq(x.lenses,4,v=>lenses.includes(v))||!uniq(x.assets,12,v=>text(v,40))||!uniq(x.sourceMarkers,4,marker)||!uniq(x.sourceLinks,6,safeLink)||
@@ -25,6 +47,7 @@ function parseFinding(x,now){
  // qualification contract on entitled, matched observations; not a narrative guess.
  if(x.views.includes("SCREENER")&&x.opportunityKind!=="RESEARCH_LEAD"&&(x.qualification!=="RULES_EXECUTED"||x.evidence!=="SOURCE_CHECKED"||!sourceDay(x.session)||x.session!==x.sourceDate||!uniq(x.conditions,6,v=>text(v,250))))return null;
  const f={eventKey:x.eventKey,title:x.title,views:x.views,kind:x.kind,evidence:x.evidence,materiality:x.materiality,lenses:x.lenses,assets:x.assets,sourceMarkers:x.sourceMarkers,sourceLinks:x.sourceLinks,sourceDate:x.sourceDate,asOf:x.asOf,reviewBy:x.reviewBy,prior:x.prior,observation:x.observation,implication:x.implication,countercase:x.countercase,nextTest:x.nextTest,limitations:x.limitations,priorReference:x.views.includes("CHANGES")?x.priorReference:null,relationshipId:x.views.includes("DIVERGENCES")?x.relationshipId:null,opportunityKind:x.views.includes("SCREENER")?x.opportunityKind:null,symbol:x.views.includes("SCREENER")?x.symbol:null,qualification:x.views.includes("SCREENER")&&x.opportunityKind!=="RESEARCH_LEAD"?"RULES_EXECUTED":"RESEARCH_ONLY",session:x.views.includes("SCREENER")&&x.opportunityKind!=="RESEARCH_LEAD"?x.session:null,conditions:x.views.includes("SCREENER")&&x.opportunityKind!=="RESEARCH_LEAD"?x.conditions:[]};
+ if(x.eventOutcome!==undefined){const outcome=parseEventOutcome(x.eventOutcome,f,now);if(!outcome)return null;f.eventOutcome=outcome;}
  return sensitive.test(JSON.stringify(f))?null:f;
 }
 export function splitAttention(body,now=Date.now()){
@@ -122,29 +145,42 @@ export function calendarPreparation(journey,events,now=Date.now()){
  for(const e of events){
   const t=date(e?.scheduledAt);
   if(!id(e?.id)||!text(e?.title,200)||!Number.isFinite(t)||e.timeMode==="date_only"||!safeLink(e.scheduleUrl))continue;
-  if(byId.has(e.id)&&byId.get(e.id).scheduledAt!==e.scheduledAt)conflicts.add(e.id);
+  if(byId.has(e.id)&&(date(byId.get(e.id).scheduledAt)!==t||byId.get(e.id).scheduleUrl!==e.scheduleUrl))conflicts.add(e.id);
   byId.set(e.id,e);
  }
- const groups=new Map();
+ const groups=new Map(),outcomes=new Map();
  for(const s of journey.stories.slice(0,8))for(const f of (s.entries??[]).slice(0,8)){
   if(!f.eventKey?.startsWith("calendar:")||!marker(f.marker))continue;
   const k=f.eventKey.slice(9),e=byId.get(k),t=date(f.asOf);
-  if(!e||conflicts.has(k)||!Number.isFinite(t)||t>=date(e.scheduledAt)||t>now||!f.sourceLinks?.includes(e.scheduleUrl))continue;
+  if(!e||conflicts.has(k)||!Number.isFinite(t)||t>now)continue;
+  if(f.eventOutcome){
+   if(date(f.eventOutcome.scheduledAt)!==date(e.scheduledAt)||t<date(e.scheduledAt))continue;
+   const g=outcomes.get(k)??[];g.push(f);outcomes.set(k,g);continue;
+  }
+  if(t>=date(e.scheduledAt)||!f.sourceLinks?.includes(e.scheduleUrl))continue;
   const g=groups.get(k)??[];g.push({f,e});groups.set(k,g);
  }
  const result=[];
- for(const g of groups.values()){
+ for(const [key,g] of groups){
   g.sort((a,b)=>date(b.f.asOf)-date(a.f.asOf)||a.f.marker.localeCompare(b.f.marker));
-  const {f,e}=g[0];
-  // Conflicting same-clock preparation is not a valid frozen expectation.
-  const sig=x=>JSON.stringify([x.f.prior,x.f.observation,x.f.implication,x.f.countercase,x.f.nextTest,x.f.limitations]);
-  if(g.some(x=>date(x.f.asOf)===date(f.asOf)&&sig(x)!==sig(g[0])))continue;
+  const sig=x=>JSON.stringify([x.f.prior,x.f.observation,x.f.implication,x.f.countercase,x.f.nextTest,x.f.limitations,x.f.baseline.id]);
+  const valid=g.filter(x=>!g.some(y=>date(y.f.asOf)===date(x.f.asOf)&&sig(x)!==sig(y)));
+  if(!valid.length)continue;
+  const os=(outcomes.get(key)??[]).flatMap(f=>{
+   const p=valid.find(x=>(x.f.reportMarkers??[x.f.marker]).includes(f.eventOutcome.preparationMarker)&&x.f.baseline.id===f.baseline.id&&date(x.f.asOf)<date(f.eventOutcome.releasedAt));
+   return p?[{f,p}]:[];
+  }).sort((a,b)=>date(b.f.asOf)-date(a.f.asOf)||a.f.marker.localeCompare(b.f.marker));
+  const latest=os[0],conflict=latest&&os.some(x=>date(x.f.asOf)===date(latest.f.asOf)&&JSON.stringify(x.f.eventOutcome)!==JSON.stringify(latest.f.eventOutcome));
+  const linked=latest&&!conflict?latest:null,{f,e}=linked?.p??valid[0],outcome=linked?.f.eventOutcome??null;
+  const measured=outcome?[...new Set(outcome.reactions.map(r=>r.window))]:[];
   result.push({eventId:e.id,title:e.title,scheduledAt:e.scheduledAt,scheduleUrl:e.scheduleUrl,
-   preparedAt:f.asOf,sourceDate:f.sourceDate,marker:f.marker,storyTitle:f.baseline.title,
-   state:now<date(e.scheduledAt)?"PRE_EVENT_RESEARCH":"OUTCOME_REVIEW_REQUIRED",
+   preparedAt:f.asOf,sourceDate:f.sourceDate,marker:outcome?.preparationMarker??f.marker,storyTitle:f.baseline.title,
+   state:now<date(e.scheduledAt)?"PRE_EVENT_RESEARCH":outcome?"OUTCOME_REVIEWED":"OUTCOME_REVIEW_REQUIRED",
    leadHours:(date(e.scheduledAt)-date(f.asOf))/3600000,
    expectation:f.prior,setup:f.observation,conditionalView:f.implication,countercase:f.countercase,nextTest:f.nextTest,limitations:f.limitations,
-   actualReaction:"NOT_EVALUATED",earlierMarkers:[...new Set(g.slice(1).map(x=>x.f.marker))].filter(x=>x!==f.marker).slice(0,5)});
+   actualReaction:!outcome?"NOT_EVALUATED":outcome.reactions.length?"MATCHED_OBSERVATIONS":"UNAVAILABLE",
+   outcome:outcome?{...outcome,marker:linked.f.marker,asOf:linked.f.asOf,limitations:linked.f.limitations,countercase:linked.f.countercase,nextTest:linked.f.nextTest,missingWindows:reactionWindows.filter(w=>!measured.includes(w))}:null,
+   earlierMarkers:[...new Set(valid.map(x=>x.f.marker))].filter(x=>x!==(outcome?.preparationMarker??f.marker)).slice(0,5)});
  }
  return result.sort((a,b)=>date(a.scheduledAt)-date(b.scheduledAt)).slice(0,8);
 }
