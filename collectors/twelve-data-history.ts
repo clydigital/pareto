@@ -43,7 +43,7 @@ export function parseTwelveHistory(symbol:HistorySymbol,raw:unknown,now:Date):Hi
 }
 export async function fetchTwelveHistory(symbol:HistorySymbol,key:string,transport:typeof fetch,outputsize=1500,clock=()=>new Date()){
  if(!(HISTORY_SYMBOLS as readonly string[]).includes(symbol)||!key.trim()||!Number.isInteger(outputsize)||outputsize<30||outputsize>5000)throw Error("Invalid history request");
- const url=new URL("https://api.twelvedata.com/time_series");url.searchParams.set("symbol",symbol);url.searchParams.set("country","US");url.searchParams.set("interval","1day");url.searchParams.set("outputsize",String(outputsize));url.searchParams.set("prepost","false");
+ const url=new URL("https://api.twelvedata.com/time_series");url.searchParams.set("symbol",symbol);url.searchParams.set("country","US");url.searchParams.set("interval","1day");url.searchParams.set("outputsize",String(outputsize));url.searchParams.set("prepost","false");url.searchParams.set("adjust","splits");
  let res:Response;try{res=await transport(url,{headers:{Authorization:"apikey "+key,accept:"application/json"},signal:AbortSignal.timeout(12000),redirect:"error"});}catch{throw Error("History transport unavailable");}
  if(!res.ok)throw Error("History provider unavailable");
  const reader=res.body?.getReader();if(!reader)throw Error("Missing body");
@@ -51,7 +51,7 @@ export async function fetchTwelveHistory(symbol:HistorySymbol,key:string,transpo
  try{while(true){const c=await reader.read();if(c.done)break;size+=c.value.byteLength;if(size>2000000)throw Error("History body exceeds limit");body+=decoder.decode(c.value,{stream:true});}body+=decoder.decode();}
  finally{await reader.cancel().catch(()=>{});}
  let payload:unknown;try{payload=JSON.parse(body);}catch{throw Error("Invalid history response");}
- const now=clock(),record={provider:"Twelve Data",retrievedAt:now.toISOString(),depthRequested:outputsize,payload};parseTwelveHistory(symbol,record,now);return record;
+ const now=clock(),record={provider:"Twelve Data",retrievedAt:now.toISOString(),depthRequested:outputsize,adjustmentRequested:"splits",provenance:"DIRECT_TIME_SERIES_EXPLICIT_ADJUST",payload};parseTwelveHistory(symbol,record,now);return record;
 }
 
 /** Canonical private-cache encoding. Preserve capture time, validated identity,
@@ -64,5 +64,5 @@ export function packTwelveHistory(symbol:HistorySymbol,raw:unknown,now:Date){
  const plain=JSON.stringify(packedValues),compressedValues=gzipSync(plain,{level:9}).toString("base64");
  const encoding=compressedValues.length+64<plain.length?{format:"PACKED_OHLC_GZIP_V2",compressedValues}:{format:"PACKED_OHLC_V1",packedValues};
  const depthRequested=Number.isInteger(r.depthRequested)&&Number(r.depthRequested)>=30&&Number(r.depthRequested)<=5000?Number(r.depthRequested):undefined;
- return {provider:"Twelve Data",...(r.provenance==="CONNECTOR_CSV_PLUS_EXACT_REFERENCE"?{provenance:r.provenance}:{}),...(depthRequested===undefined?{}:{depthRequested}),retrievedAt:h.retrievedAt,payload:{status:"ok",meta:{symbol,interval:"1day",currency:"USD",type:m.type,exchange_timezone:m.exchange_timezone,mic_code:m.mic_code},...encoding}};
+ return {provider:"Twelve Data",...(r.provenance==="DIRECT_TIME_SERIES_EXPLICIT_ADJUST"&&r.adjustmentRequested==="splits"?{provenance:r.provenance,adjustmentRequested:r.adjustmentRequested}:r.provenance==="CONNECTOR_CSV_PLUS_EXACT_REFERENCE"?{provenance:r.provenance}:{}),...(depthRequested===undefined?{}:{depthRequested}),retrievedAt:h.retrievedAt,payload:{status:"ok",meta:{symbol,interval:"1day",currency:"USD",type:m.type,exchange_timezone:m.exchange_timezone,mic_code:m.mic_code},...encoding}};
 }
