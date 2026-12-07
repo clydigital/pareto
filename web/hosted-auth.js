@@ -22,20 +22,28 @@ async function ownerRow(t){
  if(!Array.isArray(rows)||rows.length!==1||!Number.isSafeInteger(rows[0].revision))throw Error("No authorized owner snapshot");
  return rows[0];
 }
+// Discovery freshness follows original publication clocks, not archive refresh.
+// Only a persisted original-verification flag may establish original-post identity;
+// it does not verify the underlying financial claim.
 function readXArchive(rows,now=Date.now()){
  const a=Array.isArray(rows)&&rows.length===1?rows[0]:null,t=Date.parse(a?.source_at);
  if(!a||!Number.isFinite(t)||t>now||!Array.isArray(a.posts)||a.posts.length>300)return null;
- const posts=a.posts.filter(p=>p&&/^\d{6,25}$/.test(p.id)&&/^[A-Za-z0-9_]{1,15}$/.test(p.handle)&&typeof p.url==="string"&&p.url.toLowerCase()===("https://x.com/"+p.handle+"/status/"+p.id).toLowerCase()&&Number.isFinite(Date.parse(p.publishedAt))&&Date.parse(p.publishedAt)<=Date.parse(p.retrievedAt)&&Date.parse(p.retrievedAt)<=now&&typeof p.text==="string"&&p.text.trim()&&p.text.length<=500).map(p=>({id:p.id,handle:p.handle,url:p.url,publishedAt:p.publishedAt,text:p.text,provider:"Bluebelly archive"}));
- return {status:now-t>12*3600000?"STALE_ARCHIVE":"DISCOVERY_ARCHIVE",asOf:a.source_at,posts,attempts:[]};
+ const posts=a.posts.filter(p=>p&&/^\d{6,25}$/.test(p.id)&&/^[A-Za-z0-9_]{1,15}$/.test(p.handle)&&typeof p.url==="string"&&p.url.toLowerCase()===("https://x.com/"+p.handle+"/status/"+p.id).toLowerCase()&&Number.isFinite(Date.parse(p.publishedAt))&&Date.parse(p.publishedAt)<=Date.parse(p.retrievedAt)&&Date.parse(p.retrievedAt)<=now&&typeof p.text==="string"&&p.text.trim()&&p.text.length<=500).map(p=>({id:p.id,handle:p.handle,url:p.url,publishedAt:p.publishedAt,retrievedAt:p.retrievedAt,text:p.text,provider:"Bluebelly archive",verified:p.verified===true}));
+ const latestPublishedAt=posts.map(p=>p.publishedAt).sort((a,b)=>Date.parse(a)-Date.parse(b)).at(-1)??null;
+ return {status:!posts.length?"UNAVAILABLE":now-Date.parse(latestPublishedAt)>12*3600000?"STALE_ARCHIVE":"DISCOVERY_ARCHIVE",asOf:a.source_at,latestPublishedAt,verifiedCount:posts.filter(p=>p.verified).length,posts,attempts:[]};
 }
-
 function mergeXArchive(live,archive,now=Date.now()){
- if(!archive)return live??{status:"UNAVAILABLE",posts:[],attempts:[]};
- const records=new Map(archive.posts.map(p=>[p.id,p]));
- for(const p of Array.isArray(live?.posts)?live.posts:[]){if(p&&typeof p.handle==="string"&&/^[A-Za-z0-9_]{1,15}$/.test(p.handle)&&/^\d{6,25}$/.test(p.id)&&p.url==="https://x.com/"+p.handle+"/status/"+p.id&&p.provider==="FxEmbed"&&typeof p.text==="string"&&p.text.trim()&&p.text.length<=300&&Number.isFinite(Date.parse(p.publishedAt))&&Date.parse(p.publishedAt)<=Date.parse(p.retrievedAt)&&Date.parse(p.retrievedAt)<=now)records.set(p.id,p);}
+ const records=new Map((archive?.posts??[]).map(p=>[p.id,p]));
+ for(const p of Array.isArray(live?.posts)?live.posts:[]){
+  if(!(p&&typeof p.handle==="string"&&/^[A-Za-z0-9_]{1,15}$/.test(p.handle)&&/^\d{6,25}$/.test(p.id)&&p.url==="https://x.com/"+p.handle+"/status/"+p.id&&p.provider==="FxEmbed"&&typeof p.text==="string"&&p.text.trim()&&p.text.length<=300&&Number.isFinite(Date.parse(p.publishedAt))&&Date.parse(p.publishedAt)<=Date.parse(p.retrievedAt)&&Date.parse(p.retrievedAt)<=now))continue;
+  const old=records.get(p.id);
+  if(old&&(old.verified||old.handle.toLowerCase()!==p.handle.toLowerCase()||Date.parse(old.publishedAt)!==Date.parse(p.publishedAt)))continue;
+  records.set(p.id,{...p,verified:false});
+ }
  const posts=[...records.values()].sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt));
- const latest=[archive.asOf,live?.asOf].filter(x=>Number.isFinite(Date.parse(x))&&Date.parse(x)<=now).sort().at(-1);
- return {status:!posts.length?"UNAVAILABLE":posts.some(p=>now-Date.parse(p.publishedAt)<=12*3600000)?"DISCOVERY_PREVIEW":"STALE_FALLBACK",asOf:latest,posts,attempts:Array.isArray(live?.attempts)?live.attempts:[]};
+ const latest=[archive?.asOf,live?.asOf].filter(x=>Number.isFinite(Date.parse(x))&&Date.parse(x)<=now).sort((a,b)=>Date.parse(a)-Date.parse(b)).at(-1)??null;
+ const latestPublishedAt=posts[0]?.publishedAt??null;
+ return {status:!posts.length?"UNAVAILABLE":now-Date.parse(latestPublishedAt)<=12*3600000?"DISCOVERY_PREVIEW":"STALE_FALLBACK",asOf:latest,latestPublishedAt,verifiedCount:posts.filter(p=>p.verified).length,posts,attempts:Array.isArray(live?.attempts)?live.attempts:[]};
 }
 
 async function ownerResearchIndex(t){

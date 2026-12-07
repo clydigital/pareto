@@ -15,7 +15,7 @@ test("rejects missing metadata, duplicates and wrong identity; excludes unfinish
  const r=make("SPY");assert.throws(()=>parseTwelveHistory("QQQ",r,now));assert.throws(()=>parseTwelveHistory("SPY",{...r,payload:{...r.payload,meta:{...r.payload.meta,type:"Stock"}}},now));assert.throws(()=>parseTwelveHistory("SPY",{...r,payload:{...r.payload,values:[...r.payload.values,r.payload.values[0]]}},now));
  const current={...r.payload.values[0],datetime:"2026-12-03"};assert.equal(parseTwelveHistory("SPY",{...r,payload:{...r.payload,values:[current,...r.payload.values]}},now).bars.length,6);
 });
-test("bounded transport uses authorization header",async()=>{const mock=(async(url,init)=>{assert.equal(new URL(String(url)).searchParams.get("interval"),"1day");assert.equal(new Headers(init?.headers).get("Authorization"),"apikey fixture");return new Response(JSON.stringify(make("SPY").payload));}) as typeof fetch;assert.equal((await fetchTwelveHistory("SPY","fixture",mock,1500,()=>now)).provider,"Twelve Data");});
+test("bounded transport uses authorization header",async()=>{const mock=(async(url,init)=>{assert.equal(new URL(String(url)).searchParams.get("interval"),"1day");assert.equal(new URL(String(url)).searchParams.get("adjust"),"splits");assert.equal(new Headers(init?.headers).get("Authorization"),"apikey fixture");return new Response(JSON.stringify(make("SPY").payload));}) as typeof fetch;assert.equal((await fetchTwelveHistory("SPY","fixture",mock,1500,()=>now)).provider,"Twelve Data");});
 
 test("stock identity is distinct from ETF; private packed representation preserves the validated candles and capture metadata",()=>{
  const x=make("TSLA");x.payload.meta.type="Common Stock";x.payload.meta.mic_code="XNGS";
@@ -24,7 +24,7 @@ test("stock identity is distinct from ETF; private packed representation preserv
  assert.deepEqual(parseTwelveHistory("TSLA",packed,now),stock);
  assert.throws(()=>parseTwelveHistory("TSLA",make("TSLA"),now));assert.throws(()=>parseTwelveHistory("NUKZ",{...x,payload:{...x.payload,meta:{...x.payload.meta,symbol:"NUKZ"}}},now));
  assert.throws(()=>parseTwelveHistory("TSLA",{...packed,payload:{...packed.payload,packedValues:[["2026-12-02",100,99,98,101]]}},now));
- const m=readModel({TSLA:packed},now);assert.equal(m.coverage.available,1);assert.equal(m.coverage.total,31);assert.equal(m.rows.find(r=>r.symbol==="TSLA")?.status,"INDICATIVE");
+ const m=readModel({TSLA:packed},now);assert.equal(m.coverage.available,1);assert.equal(m.coverage.total,33);assert.equal(m.rows.find(r=>r.symbol==="TSLA")?.status,"INDICATIVE");
  assert.equal(m.rows.find(r=>r.symbol==="TSLA")?.scan?.observations.find(o=>o.frame==="D"&&o.period===200),undefined);
 });
 

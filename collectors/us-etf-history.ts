@@ -6,7 +6,7 @@ import {scheduledUsEquityCloseHourET,usEquitySessionCalendarBasis} from "../core
 export const PILOT_ETFS=["SPY","RSP","QQQ","IWM","SMH","SOXX","GLD","UUP","XLB","XLC","XLE","XLF","XLI","XLK","XLP","XLRE","XLU","XLV","XLY","SHY","IEF","TLT","TIP","HYG","LQD"] as const;
 export type PilotEtf=typeof PILOT_ETFS[number];
 // Deliberately bounded additions; NUKZ is an ETF, not an operating company.
-export const EXTRA_HISTORY_SYMBOLS=["TSLA","TTWO","XYL","SMR","GRAB","NUKZ"] as const;
+export const EXTRA_HISTORY_SYMBOLS=["TSLA","TTWO","XYL","SMR","GRAB","NUKZ","NVDA","MSFT"] as const;
 export const HISTORY_SYMBOLS=[...PILOT_ETFS,...EXTRA_HISTORY_SYMBOLS] as const;
 export type HistorySymbol=typeof HISTORY_SYMBOLS[number];
 export type DailyBar={time:number;close:number;open?:number;high?:number;low?:number;volume?:number};
