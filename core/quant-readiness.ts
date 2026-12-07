@@ -26,6 +26,16 @@ export function quantSession(day:string):boolean|null{
  return usEquitySessionCalendarBasis(day)==="OFFICIAL_NYSE_2026_2028"?scheduledUsEquityCloseHourET(day)!==null:null;
 }
 const day=(t:number)=>new Date(t*1000).toISOString().slice(0,10);
+// Only directly requested split-adjusted histories or reconciled incremental
+// descendants of that same verified baseline can meet this structural gate.
+export function verifiedSplitProvenance(raw:Record<string,unknown>,now:Date){
+ if(raw.adjustmentRequested!=="splits"||raw.reconciliationRequired===true)return false;
+ if(raw.provenance==="DIRECT_TIME_SERIES_EXPLICIT_ADJUST")return true;
+ if(raw.provenance!=="VERIFIED_SPLIT_INCREMENTAL")return false;
+ const baseline=typeof raw.fullReconciledAt==="string"?Date.parse(raw.fullReconciledAt):NaN;
+ const acquired=typeof raw.retrievedAt==="string"?Date.parse(raw.retrievedAt):NaN;
+ return Number.isFinite(baseline)&&Number.isFinite(acquired)&&baseline<=acquired&&acquired<=+now&&+now-baseline<7*86400000;
+}
 export function quantReadiness(history:Record<string,unknown>,now:Date){
  const expected=expectedHomeEtfSession(now);
  const rows=QUANT_UNIVERSE.map(symbol=>{
@@ -36,7 +46,7 @@ export function quantReadiness(history:Record<string,unknown>,now:Date){
   else try{
    const h=parseTwelveHistory(symbol as HistorySymbol,raw,now);
    bars=h.bars.length;asOf=h.asOf;observedAt=h.retrievedAt;
-   splitRequest=raw.adjustmentRequested==="splits"&&raw.provenance==="DIRECT_TIME_SERIES_EXPLICIT_ADJUST";
+   splitRequest=verifiedSplitProvenance(raw,now);
    if(h.status!=="CURRENT"||asOf!==expected)blockers.push("NOT_CURRENT_COMPLETED_SESSION");
    // 1000 preceding sessions for BOTH the current and prior evaluated bar.
    if(bars<1002)blockers.push("INSUFFICIENT_WARMUP");
