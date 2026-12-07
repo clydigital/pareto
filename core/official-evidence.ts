@@ -25,6 +25,9 @@ export function mergeOfficial(macro:unknown,calendar:unknown,intel:unknown,cache
  for(const [key,ids] of [["my-fx",["MY_USDMYR_BNM","MY_SGDMYR_BNM"]],["my-cpi",["MY_CPI_MOM","MY_CPI_YOY"]],["my-labour",["MY_UNEMPLOYMENT","MY_LABOUR_PARTICIPATION","MY_EMPLOYED"]],["eia-weekly",petroleumSpecs.map(s=>s[0])]] as const){const v=get(key);if(Array.isArray(v))observations.push(...v.filter(x=>ids.includes(obj(x).id)));}
  // BLS fills gaps only: preserve existing FRED source identity when the same metric/period exists.
  const known=new Set(observations.map(r=>obj(r).id+"|"+obj(r).date));
+ // WPSR original stock changes have precedence for the same period.
+ const apiStocks=get("eia-stocks-api");
+ if(Array.isArray(apiStocks))for(const r of apiStocks){const x=obj(r),key=x.id+"|"+x.date;if(!known.has(key)&&["EIA_CRUDE_STOCKS","EIA_SPR","EIA_GASOLINE_STOCKS","EIA_DISTILLATE_STOCKS","EIA_CRUDE_STOCK_CHANGE"].includes(x.id)&&x.unit==="million_barrels"){observations.push(r);known.add(key);}}
  for(const [series,specs] of Object.entries(BLS_DIRECT)){const rows=get("bls-direct-"+series);if(Array.isArray(rows))for(const r of rows){const x=obj(r),key=x.id+"|"+x.date;if(!known.has(key)&&specs.some(s=>s[0]===x.id&&s[1]===x.unit)&&x.url==="https://data.bls.gov/timeseries/"+series){observations.push(r);known.add(key);}}}
  const companies=Object.keys(SEC_FACT_ISSUERS).flatMap(s=>{const x=get("sec-facts-"+s);return obj(x).id==="US:"+s&&Array.isArray(obj(x).metrics)?[x]:[];});
  const twse=get("twse-revenue-2330");if(obj(twse).id==="TW:2330"&&Array.isArray(obj(twse).metrics))companies.push(twse);

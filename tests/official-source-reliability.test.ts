@@ -27,3 +27,33 @@ test("BNM direct CSV uses exact 1700 middle rate and preserves attribution",asyn
  const denied=(async()=>new Response("",{status:403})) as typeof fetch;
  await assert.rejects(fetchMalaysiaMacro("fx",denied,now),e=>officialFailure(e)==="HTTP_403");
 });
+
+import {parseBundesbankCsv,fetchInternational} from "../collectors/international-macro.ts";
+import {fetchBlsDirect} from "../collectors/bls-direct.ts";
+import {parseEiaStocks,fetchEiaStocks} from "../collectors/eia-stocks-api.ts";
+const deCsv="DATAFLOW,KEY,TIME_PERIOD,OBS_VALUE\nBBK:BBSSY(1.0),D.REN.EUR.A610.000000WT0202.A,2026-12-04,2.15";
+test("Bundesbank official alternate format preserves exact identity; access denials stop",async()=>{
+ assert.equal(parseBundesbankCsv(deCsv,now)[0].value,2.15);
+ assert.throws(()=>parseBundesbankCsv(deCsv.replace("WT0202","WT1010"),now));
+ assert.throws(()=>parseBundesbankCsv(deCsv.replace("BBSSY","OTHER"),now));
+ const visited:string[]=[];const transport=(async(u:URL)=>{const f=u.searchParams.get("format")!;visited.push(f);return new Response(f==="sdmx"?"unrecognized XML":deCsv);}) as typeof fetch;
+ assert.equal((await fetchInternational("DE",transport,now))[0].id,"DE02Y");assert.deepEqual(visited,["sdmx","sdmx_csv"]);
+ let calls=0;const denied=(async()=>{calls++;return new Response("",{status:429});}) as typeof fetch;
+ await assert.rejects(fetchInternational("DE",denied,now),e=>officialFailure(e)==="HTTP_429");assert.equal(calls,1);
+});
+test("registered BLS request is bounded and credential absent from URL or returned observations",async()=>{
+ const payload={status:"REQUEST_SUCCEEDED",Results:{series:[{seriesID:"LNS14000000",data:[{year:"2026",period:"M11",value:"4.0"}]}]}};
+ const transport=(async(u:URL,init:RequestInit)=>{assert.equal(init.method,"POST");assert.equal(u.href,"https://api.bls.gov/publicAPI/v2/timeseries/data/");assert.equal(JSON.parse(String(init.body)).registrationkey,"fixture");return new Response(JSON.stringify(payload));}) as typeof fetch;
+ const out=await fetchBlsDirect("LNS14000000",transport,now,"fixture");assert.equal(out[0].value,4);assert.ok(!JSON.stringify(out).includes("fixture"));
+});
+test("EIA stock fallback exact weekly identity, units, derived stock changes, and no fake flows",async()=>{
+ const rows=[{series:"WCESTUS1",period:"2026-11-27",value:"422194",units:"MBBL"},{series:"WCESTUS1",period:"2026-11-20",value:"418906",units:"MBBL"},{series:"WDISTUS1",period:"2026-11-27",value:106809,units:"MBBL"}];
+ const payload={response:{data:rows}};const out=parseEiaStocks(payload,now);assert.equal(out.find(r=>r.id==="EIA_CRUDE_STOCK_CHANGE")?.value,3.288);assert.ok(!out.some(r=>r.id==="EIA_CRUDE_IMPORTS"));
+ assert.throws(()=>parseEiaStocks({response:{data:[{...rows[0],units:"MBBL/D"}]}},now));assert.throws(()=>parseEiaStocks({response:{data:[rows[0],rows[0]]}},now));assert.throws(()=>parseEiaStocks({response:{data:[{...rows[0],series:"OTHER"}]}},now));
+ let calls=0;const transport=(async(u:URL)=>{calls++;assert.equal(u.hostname,"api.eia.gov");assert.equal(u.searchParams.get("frequency"),"weekly");assert.equal(u.searchParams.getAll("facets[series][]").length,4);return new Response(JSON.stringify(payload));}) as typeof fetch;
+ assert.equal((await fetchEiaStocks(transport,now,"fixture")).length,4);assert.equal(calls,1);assert.ok(!JSON.stringify(out).includes("fixture"));
+});
+test("Malaysia catalogue documented envelope works after static-source failure",async()=>{
+ const transport=(async(u:URL)=>u.hostname==="api.data.gov.my"?new Response(JSON.stringify({data:[{date:"2026-12-04",rate_type:"middle",usd:4.19,sgd:3.22}]})):new Response("unrecognized CSV")) as typeof fetch;
+ const rows=await fetchMalaysiaMacro("fx",transport,now);assert.equal(rows.find(r=>r.id==="MY_USDMYR_BNM")?.value,4.19);
+});

@@ -70,3 +70,6 @@ jobs:
           TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
+          EIA_USER_AGENT: ${{ secrets.EIA_USER_AGENT }}
+          BLS_API_KEY: ${{ secrets.BLS_API_KEY }}
