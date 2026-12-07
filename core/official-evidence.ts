@@ -1,3 +1,4 @@
+import {unpackObservationValue} from "../collectors/official-observation-packing.ts";
 import {SEC_FACT_ISSUERS} from "../collectors/sec-companyfacts.ts";
 import {BLS_DIRECT} from "../collectors/bls-direct.ts";
 import {petroleumSpecs} from "../collectors/eia-weekly.ts";
@@ -18,7 +19,7 @@ function dedupeCalendar(events:any[],now:Date){
 }
 export function mergeOfficial(macro:unknown,calendar:unknown,intel:unknown,cache:unknown,now:Date){
  const c=obj(cache),entries=c.version===1?obj(c.entries):{},m=obj(macro),cal=obj(calendar),i=obj(intel);
- const get=(id:string)=>{const e=obj(entries[id]);return typeof e.checkedAt==="string"&&Number.isFinite(Date.parse(e.checkedAt))&&Date.parse(e.checkedAt)<=+now?e.value:null;};
+ const get=(id:string)=>{const e=obj(entries[id]);return typeof e.checkedAt==="string"&&Number.isFinite(Date.parse(e.checkedAt))&&Date.parse(e.checkedAt)<=+now?unpackObservationValue(e.value):null;};
  const observations=FRED_SERIES.flatMap(s=>{const v=get(s[0]);return Array.isArray(v)?v.filter(x=>obj(x).id===s[1]&&obj(x).unit===s[2]):[];});
  for(const [key,id] of [["treasury-real","US10Y_REAL"],["jgb2y","JP02Y"],["de2y","DE02Y"],["boj-policy","BOJ_POLICY"]]){const v=get(key);if(Array.isArray(v))observations.push(...v.filter(x=>obj(x).id===id&&obj(x).unit==="percent"));}
  for(const [key,ids] of [["my-fx",["MY_USDMYR_BNM","MY_SGDMYR_BNM"]],["my-cpi",["MY_CPI_MOM","MY_CPI_YOY"]],["my-labour",["MY_UNEMPLOYMENT","MY_LABOUR_PARTICIPATION","MY_EMPLOYED"]],["eia-weekly",petroleumSpecs.map(s=>s[0])]] as const){const v=get(key);if(Array.isArray(v))observations.push(...v.filter(x=>ids.includes(obj(x).id)));}
