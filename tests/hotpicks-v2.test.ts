@@ -120,3 +120,14 @@ test("Hotpicks exact technical card respects owner boundary, session and native 
  assert.equal(read({...s,rows:[],sharedMarket:{rows:[{...shared,technical:{...shared.technical,contractVersion:"pareto-close-bridge/1"}}]}}).state,"UNAVAILABLE");
  assert.match(app,/hpTechnicalCard\(i\)\+hpFundamentalCard\(i\)/);assert.match(app,/Trade reasoning/);
 });
+
+test("Hotpicks renders every admitted pick as an uncollapsed card, with two-column responsive layout",()=>{
+ const app=readFileSync(new URL("../web/app.js",import.meta.url),"utf8"),css=readFileSync(new URL("../web/style.css",import.meta.url),"utf8");
+ const code=app.slice(app.indexOf("let hotpicksFilter="),app.indexOf("function hotpicksLink("))+app.slice(app.indexOf("function hpWatchRows("),app.indexOf("function hpSelectedChart("))+app.slice(app.indexOf("function hpWatchCard("),app.indexOf("function v05Overview("));
+ const w=Array.from({length:8},(_,n)=>({...idea,id:"w"+n,instrument:"US:W"+n,cluster:"w"+n,readiness:"RESEARCH_WATCH",displayState:"RESEARCH_WATCH"}));
+ const leads=Array.from({length:12},(_,n)=>({...idea,id:"l"+n,instrument:"US:L"+n,cluster:"l"+n,readiness:"DISCOVERED",displayState:"DISCOVERED",compact:true}));
+ const render=(filter="All")=>runInNewContext(code+"\nhotpicksFilter=filter;hotpicksPage()",{filter,Date:{now:()=>now,parse:Date.parse},snapshot:{hotpicksV2:{state:"READY",watches:{state:"CURRENT",rows:w,asOf,validUntil,marker:"BRI-test"},leads:{state:"CURRENT",rows:leads,asOf,validUntil},stories:null}},retainedRefreshAt:null,esc:String,fmt:String,hpLegacy:()=>null,hpTechnicalModel:()=>({state:"UNAVAILABLE"}),hpTechnicalCard:()=>"<div>technical</div>",hpFundamentalCard:()=>"<div>fundamentals</div>",hpSelectedChart:()=>"",hotpicksSources:()=>"",hotpicksLink:()=>"",btn:()=>"",card:(title:string,body:string)=>"<section>"+title+body+"</section>",empty:String,hotpicksLive:()=>""});
+ const html=render();const keys=[...html.matchAll(/data-hp-pick="([^"]+)"/g)].map(m=>m[1]);assert.equal(keys.length,20);assert.equal(new Set(keys).size,20);
+ assert.equal((html.match(/class="hp-priority"/g)??[]).length,3);assert.match(html,/20 visible/);assert.equal((render("ETFs").match(/data-hp-pick=/g)??[]).length,0);
+ assert.match(html,/<article class="hp-idea hp-pick /);assert.match(css,/\.hp-pick-grid\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);assert.match(css,/@media\(max-width:900px\)\{\.hp-pick-grid\{grid-template-columns:minmax\(0,1fr\)\}/);
+});
