@@ -53,8 +53,9 @@ function parseFinding(x,now){
 export function splitAttention(body,now=Date.now()){
  if(typeof body!=="string"||!body.includes(MARK))return {body,findings:[],validation:"ABSENT"};
  const parts=body.split(MARK),plain=parts[0];
- if(parts.length!==2||!plain.trim()||parts[1].length>22000)return {body:plain,findings:[],validation:"INVALID"};
- return {body:plain,...parseAttentionBlock(parts[1],now)};
+ if(parts.length!==2||!plain.trim()||parts[1].length>22000)return {body:plain,findings:[],validation:"INVALID",...(parts.slice(1).some(p=>p.includes('"hotpicksV2"'))?{hotpicks_validation:"INVALID"}:{})};
+ const result=parseAttentionBlock(parts[1],now);
+ return {body:plain,...result,...(!result.hotpicks_validation&&parts[1].includes('"hotpicksV2"')?{hotpicks_validation:"INVALID"}:{})};
 }
 // Optional Ideas Today edition on the existing Investigation attention handoff.
 // The browser validates and displays analyst selection; it never ranks raw tickers.
@@ -104,12 +105,116 @@ export function readIdeasToday(reports,expectedSession,now=Date.now(),readState=
  const retained=readState!=="READABLE"||e.session!==expectedSession||date(e.validUntil)<=now;
  return {state:retained?"REVIEW_DUE":e.status,edition:e,marker:latest.marker,active:retained?[]:e.ideas.filter(i=>date(i.reviewBy)>now)};
 }
+// Hotpicks v2: separate optional trading and editorial sections. This is an
+// admission/ranking reader, not a source acquisition or trading engine.
+const hpWeights={catalyst:25,technical:25,mechanism:20,relative:15,attention:10,tradability:5};
+const hpClasses=["STOCK","FX","INDEX","COMMODITY","CRYPTO"];
+const hpReadiness=["DISCOVERED","RESEARCH_WATCH","CONDITIONAL_SETUP","INVALIDATED","EXPIRED"];
+const hpSetups=["LONG_WATCH","SHORT_WATCH","BREAKOUT_WATCH","REVERSAL_WATCH","EVENT_WATCH","RELATIVE_WATCH"];
+function hpEvidence(raw,as){
+ if(!Array.isArray(raw)||!raw.length||raw.length>4)return null;
+ const out=[];
+ for(const e of raw){
+  const t=date(e?.observedAt);
+  if(!e||!id(e.root)||![...ideaFamilies,"ATTENTION"].includes(e.family)||!["SOURCE_CHECKED","ATTRIBUTED","RETAINED","RULES_EXECUTED"].includes(e.basis)||!marker(e.marker)||!safeLink(e.url)||!text(e.claim,220)||!Number.isFinite(t)||t>as)return null;
+  if(["TRANSCRIPT","ATTENTION"].includes(e.family)&&!["ATTRIBUTED","RETAINED"].includes(e.basis))return null;
+  if(e.family==="MARKET_TAPE"&&(!sourceDay(e.session)||Date.parse(e.session)>t))return null;
+  out.push({root:e.root,family:e.family,basis:e.basis,marker:e.marker,url:e.url,claim:e.claim,observedAt:e.observedAt,...(e.family==="MARKET_TAPE"?{session:e.session}:{})});
+ }
+ return out;
+}
+function hpIdentity(i){
+ if(!hpClasses.includes(i.assetClass)||!text(i.venue,48)||!/^([A-Z]{3}|USDT|USDC)$/.test(i.currency??"")||!id(i.instrument)||!safeLink(i.identityUrl))return false;
+ const formats={STOCK:/^[A-Z][A-Z0-9]{1,11}:[A-Z0-9][A-Z0-9.-]{0,14}$/,FX:/^FX:[A-Z]{6}$/,INDEX:/^INDEX:[A-Z0-9][A-Z0-9.-]{0,20}$/,COMMODITY:/^COMMODITY:[A-Z0-9][A-Z0-9.-]{0,20}$/,CRYPTO:/^CRYPTO:[A-Z0-9]{2,15}-[A-Z0-9]{3,5}$/};
+ return formats[i.assetClass].test(i.instrument)&&!(i.assetClass==="STOCK"&&/^(FX|INDEX|COMMODITY|CRYPTO):/.test(i.instrument))&&!(i.assetClass==="FX"&&i.instrument.slice(-3)!==i.currency)&&!(i.assetClass==="CRYPTO"&&i.instrument.split("-").at(-1)!==i.currency);
+}
+function hpChart(u){
+ if(u==null)return null;
+ if(!safeLink(u))return null;
+ try{const x=new URL(u);return x.hostname==="www.tradingview.com"&&/^\/symbols\/[A-Za-z0-9_.-]{2,80}\/?$/.test(x.pathname)&&!x.search&&!x.hash?x.href:null;}catch{return null;}
+}
+function hpWatch(i,as,until,session){
+ if(!i||!id(i.id)||!id(i.cluster)||!hpIdentity(i)||!text(i.title,100)||!hpReadiness.includes(i.readiness)||!hpSetups.includes(i.setup)||!ideaDirections.includes(i.direction)||!["LOW","MEDIUM"].includes(i.confidence)||!text(i.horizon,80)||!text(i.whyNow,320)||!text(i.confirmation,220)||!text(i.invalidation,220)||!text(i.countercase,220)||!text(i.limitation,180))return null;
+ const review=date(i.reviewBy);
+ if(!Number.isFinite(review)||review<=as||review>until)return null;
+ const evidence=hpEvidence(i.evidence,as);
+ if(!evidence)return null;
+ const components={};
+ if(!i.components||Object.keys(i.components).length!==6)return null;
+ for(const k of Object.keys(hpWeights)){const v=i.components[k];if(v!==null&&![0,0.5,1].includes(v))return null;components[k]=v;}
+ const nonRetained=evidence.filter(e=>e.basis!=="RETAINED");
+ const independent=new Set(nonRetained.map(e=>e.root)).size>=2&&new Set(nonRetained.map(e=>e.family)).size>=2;
+ const fact=nonRetained.some(e=>["SOURCE_CHECKED","RULES_EXECUTED"].includes(e.basis)&&!["TRANSCRIPT","ATTENTION"].includes(e.family));
+ const tape=nonRetained.some(e=>e.family==="MARKET_TAPE"&&["SOURCE_CHECKED","RULES_EXECUTED"].includes(e.basis)&&e.session===session&&as-date(e.observedAt)<=4*DAY);
+ // Unknown or unqualified evidence cannot earn technical/relative points.
+ if(!tape){components.technical=null;components.relative=null;}
+ if(!nonRetained.some(e=>e.family==="ATTENTION"))components.attention=null;
+ if(!fact)components.mechanism=null;
+ const chartUrl=hpChart(i.chartUrl);
+ if(i.chartUrl!=null&&!chartUrl)return null;
+ let readiness=i.readiness;
+ if(readiness==="RESEARCH_WATCH"&&!fact&&!nonRetained.some(e=>e.family==="TRANSCRIPT"))readiness="DISCOVERED";
+ // No automated trigger-observed state until a qualified live evaluator exists.
+ if(readiness==="CONDITIONAL_SETUP"&&(!independent||!fact||!tape||i.assetClass!=="STOCK"||!i.instrument.startsWith("US:")||!["BULLISH","BEARISH","RELATIVE"].includes(i.direction)||!Number.isFinite(components.technical)||components.technical<0.5||!Number.isFinite(components.tradability)||components.tradability<0.5))readiness="RESEARCH_WATCH";
+ const points=Object.keys(hpWeights).reduce((n,k)=>n+(components[k]??0)*hpWeights[k],0);
+ const out={id:i.id,cluster:i.cluster,instrument:i.instrument,assetClass:i.assetClass,venue:i.venue,currency:i.currency,identityUrl:i.identityUrl,title:i.title,readiness,setup:i.setup,direction:i.direction,confidence:i.confidence,horizon:i.horizon,whyNow:i.whyNow,confirmation:i.confirmation,invalidation:i.invalidation,countercase:i.countercase,limitation:i.limitation,reviewBy:i.reviewBy,chartUrl,evidence,components,points,coverage:Object.values(components).filter(v=>v!==null).length};
+ return sensitive.test(JSON.stringify(out))?null:out;
+}
+function hpStory(i,as){
+ if(!i||!id(i.id)||!["COTD","OB","LIVESTREAM"].includes(i.format)||!text(i.headline,140)||!text(i.whyNow,300)||!text(i.angle,250)||!text(i.check,250))return null;
+ const evidence=hpEvidence(i.evidence,as);
+ if(!evidence||!evidence.some(e=>e.basis==="SOURCE_CHECKED"&&!["TRANSCRIPT","ATTENTION"].includes(e.family)))return null;
+ const out={id:i.id,format:i.format,headline:i.headline,whyNow:i.whyNow,angle:i.angle,check:i.check,evidence};
+ return sensitive.test(JSON.stringify(out))?null:out;
+}
+function hpSection(raw,max,parse,key){
+ if(!Array.isArray(raw)||raw.length>max)return {state:"INVALID",rows:[],rejected:0};
+ const parsed=raw.map(parse),counts=new Map();
+ for(const x of parsed.filter(Boolean))for(const k of key(x))counts.set(k,(counts.get(k)??0)+1);
+ const rows=parsed.filter(x=>x&&key(x).every(k=>counts.get(k)===1));
+ return {state:rows.length===raw.length?"VALID":rows.length?"PARTIAL":"INVALID",rows,rejected:raw.length-rows.length};
+}
+function parseHotpicksV2(x,now){
+ if(!x||x.version!==2||!sourceDay(x.session)||!["COMPLETE","PARTIAL"].includes(x.status))return null;
+ const as=date(x.asOf),until=date(x.validUntil);
+ if(!Number.isFinite(as)||as>now||Date.parse(x.session)>as||!Number.isFinite(until)||until<=as||until-as>DAY)return null;
+ if(!Array.isArray(x.inputs)||x.inputs.length!==4)return null;
+ const inputs=[];
+ for(const lane of ideaLanes){const a=x.inputs.filter(i=>i?.lane===lane);if(a.length!==1)return null;const i=a[0];if(!["VERIFIED","RETAINED","UNAVAILABLE"].includes(i.state)||(i.state==="UNAVAILABLE"?i.marker!==null:!marker(i.marker)))return null;inputs.push({lane,state:i.state,marker:i.marker});}
+ if(x.status==="COMPLETE"&&inputs.some(i=>i.state!=="VERIFIED"))return null;
+ const watches=hpSection(x.watches,8,i=>hpWatch(i,as,until,x.session),i=>["id:"+i.id,"asset:"+i.instrument]);
+ watches.rows.sort((a,b)=>b.points-a.points||a.instrument.localeCompare(b.instrument));
+ const stories=hpSection(x.stories,3,i=>hpStory(i,as),i=>[i.id]);
+ return {version:2,session:x.session,asOf:x.asOf,validUntil:x.validUntil,status:x.status,inputs,watches,stories};
+}
+export function readHotpicksV2(reports,expectedSession,now=Date.now(),readState="READABLE"){
+ const list=(reports??[]).filter(r=>r.lane==="INVESTIGATION"&&r.hotpicks_validation&&r.hotpicks_validation!=="ABSENT").sort((a,b)=>(Date.parse(b.loggedAt)||0)-(Date.parse(a.loggedAt)||0)||b.report_day.localeCompare(a.report_day)||a.marker.localeCompare(b.marker));
+ if(!list.length)return {state:"NOT_PUBLISHED",watches:null,stories:null};
+ const latest=list[0],valid=list.filter(r=>r.hotpicks_validation==="VALID"&&r.status!=="UNAVAILABLE"&&r.hotpicks_v2);
+ const resolve=section=>{
+  const candidates=valid.filter(r=>r.hotpicks_v2[section]?.state!=="INVALID");
+  if(!candidates.length)return null;
+  const chosen=candidates[0],e=chosen.hotpicks_v2;
+  const conflict=candidates.some(r=>r!==chosen&&r.hotpicks_v2.asOf===e.asOf&&JSON.stringify(r.hotpicks_v2[section])!==JSON.stringify(e[section]));
+  if(conflict)return {state:"CONFLICT",rows:[],marker:chosen.marker};
+  const retained=readState!=="READABLE"||chosen!==latest||date(e.validUntil)<=now||candidates.some(r=>date(r.hotpicks_v2.asOf)>date(e.asOf));
+  const rows=e[section].rows.map(i=>{
+   if(section!=="watches")return i;
+   const due=retained||date(i.reviewBy)<=now;
+   const tapeDue=i.readiness==="CONDITIONAL_SETUP"&&e.session!==expectedSession;
+   return {...i,displayState:due?"REVIEW_DUE":tapeDue?"RESEARCH_WATCH":i.readiness};
+  });
+  return {state:retained?"REVIEW_DUE":e[section].state==="PARTIAL"||e.status==="PARTIAL"?"PARTIAL":"CURRENT",rows,marker:chosen.marker,asOf:e.asOf,validUntil:e.validUntil,rejected:e[section].rejected,inputs:e.inputs};
+ };
+ return {state:latest.hotpicks_validation==="VALID"?"PUBLISHED":"LATEST_INVALID",watches:resolve("watches"),stories:resolve("stories")};
+}
 function parseAttentionBlock(raw,now){
  try{if(typeof raw!=="string"||raw.length>22000)throw Error();const p=JSON.parse(raw);if(p?.version!==1||!Array.isArray(p.findings)||p.findings.length>4)throw Error();
  const findings=p.findings.map(x=>parseFinding(x,now));
  if(findings.some(x=>!x)||new Set(findings.map(x=>x.eventKey)).size!==findings.length)throw Error();
  const ideas=p.ideasToday===undefined?null:parseIdeasEdition(p.ideasToday,now);
- return {findings,validation:"VALID",ideas_today:ideas,ideas_validation:p.ideasToday===undefined?"ABSENT":ideas?"VALID":"INVALID"};
+ const hotpicks=p.hotpicksV2===undefined?null:parseHotpicksV2(p.hotpicksV2,now);
+ return {findings,validation:"VALID",ideas_today:ideas,ideas_validation:p.ideasToday===undefined?"ABSENT":ideas?"VALID":"INVALID",hotpicks_v2:hotpicks,hotpicks_validation:p.hotpicksV2===undefined?"ABSENT":hotpicks?"VALID":"INVALID"};
  }catch{return {findings:[],validation:"INVALID"};}
 }
 // Existing public context response includes only excerpts of real report

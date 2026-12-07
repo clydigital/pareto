@@ -1,0 +1,69 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {runInNewContext} from "node:vm";
+import {splitAttention,readHotpicksV2} from "../web/attention-findings.js";
+import {readReportIndex} from "../web/research-report-index.js";
+const now=Date.parse("2026-12-07T16:00:00Z"),asOf="2026-12-07T15:00:00Z",validUntil="2026-12-08T14:00:00Z",session="2026-12-04";
+const tape={root:"market:20261204",family:"MARKET_TAPE",basis:"SOURCE_CHECKED",marker:"MP-test",url:"https://example.com/market",claim:"Matched completed daily observation",observedAt:"2026-12-04T21:00:00Z",session};
+const issuer={root:"issuer:20261207",family:"ISSUER",basis:"SOURCE_CHECKED",marker:"ME-test",url:"https://example.com/issuer",claim:"Issuer disclosure",observedAt:asOf};
+const transcript={root:"video:test",family:"TRANSCRIPT",basis:"ATTRIBUTED",marker:"CMI-test",url:"https://www.youtube.com/watch?v=fixture",claim:"Attributed observation; chart not independently verified",observedAt:asOf};
+const idea={id:"new-idea",cluster:"new-driver",instrument:"US:UNSEEN",assetClass:"STOCK",venue:"US listed equity",currency:"USD",identityUrl:"https://example.com/issuer",title:"New catalyst",readiness:"CONDITIONAL_SETUP",setup:"LONG_WATCH",direction:"BULLISH",confidence:"MEDIUM",horizon:"Next session",whyNow:"A new premise changed",confirmation:"Confirm daily band reclaim",invalidation:"Close back below band",countercase:"Demand weakens",limitation:"No live trigger",reviewBy:validUntil,chartUrl:null,evidence:[tape,issuer],components:{catalyst:1,technical:1,mechanism:0.5,relative:0.5,attention:null,tradability:1}};
+const story={id:"story",format:"COTD",headline:"Why the new catalyst matters",whyNow:"New disclosure",angle:"Compare related industries",check:"Verify chart and timing",evidence:[issuer]};
+const edition={version:2,session,asOf,validUntil,status:"PARTIAL",inputs:["MACRO","CREATOR","AI16","EVENTS"].map(lane=>({lane,state:lane==="CREATOR"?"UNAVAILABLE":"VERIFIED",marker:lane==="CREATOR"?null:lane+"-test"})),watches:[idea],stories:[story]};
+const body=(e:any)=>"Report body\n\nPARETO_ATTENTION_V1\n"+JSON.stringify({version:1,findings:[],hotpicksV2:e});
+const report=(e:any,marker="BRI-test",logged=asOf,lane="INVESTIGATION")=>readReportIndex([{lane,marker,report_day:"2026-12-07",status:"PARTIAL",title:"Fixture",summary:"Fixture",limitations:"Fixture",body:body(e),report_logged_at:logged}],now,true)[0];
+const read=(e:any,clock=now,expected=session)=>readHotpicksV2([report(e)],expected,clock);
+test("dynamic unseen equity is admitted without membership in a preset watchlist; missing source yields partial edition",()=>{
+ const r=read(edition);assert.equal(r.watches.state,"PARTIAL");assert.equal(r.watches.rows[0].instrument,"US:UNSEEN");assert.equal(r.watches.rows[0].displayState,"CONDITIONAL_SETUP");assert.equal(r.stories.rows.length,1);
+});
+test("missing or retained tape downgrades a setup rather than deleting a useful watch; unknown components do not renormalize",()=>{
+ const x={...idea,evidence:[issuer,transcript],components:{...idea.components,attention:1}};
+ const r=read({...edition,watches:[x]}).watches.rows[0];
+ assert.equal(r.displayState,"RESEARCH_WATCH");assert.equal(r.components.technical,null);assert.equal(r.components.relative,null);assert.equal(r.components.attention,null);assert.equal(r.points,40);
+ const old=read({...edition,watches:[{...idea,evidence:[{...tape,basis:"RETAINED"},issuer]}]}).watches.rows[0];assert.equal(old.displayState,"RESEARCH_WATCH");
+});
+test("same source repeated is not independent, no live trigger from daily tape",()=>{
+ const x=read({...edition,watches:[{...idea,evidence:[tape,{...issuer,root:tape.root}]}]}).watches.rows[0];assert.equal(x.displayState,"RESEARCH_WATCH");
+ const r=read({...edition,watches:[{...idea,readiness:"TRIGGER_OBSERVED"}]});assert.equal(r.watches,null);assert.equal(r.stories.rows.length,1);
+});
+test("invalid card does not erase other watches or story; future clocks and unsafe URLs rejected",()=>{
+ const good={...idea,id:"valid",instrument:"US:VALID"};
+ const variants=[{...idea,identityUrl:"https://docs.google.com/document/d/private"},{...idea,evidence:[{...issuer,observedAt:"2026-12-08T00:00:00Z"}]},{...idea,assetClass:"FX",instrument:"FX:EURUSD",currency:"EUR"},{...idea,chartUrl:"https://example.com/unsafe"},{...idea,components:{...idea.components,technical:8}}];
+ for(const bad of variants){const r=read({...edition,watches:[bad,good]});assert.equal(r.watches.rows.length,1);assert.equal(r.watches.rows[0].instrument,"US:VALID");assert.equal(r.stories.rows.length,1);}
+});
+test("malformed sections, duplicate and conflicting rows, and legitimate empty results differ",()=>{
+ const r=read({...edition,watches:[idea,{...idea,id:"duplicate"}]});assert.equal(r.watches,null);assert.equal(r.stories.rows.length,1);
+ const w=read({...edition,stories:[{...story,evidence:[transcript]}]});assert.equal(w.watches.rows.length,1);assert.equal(w.stories,null);
+ const empty=read({...edition,watches:[]});assert.equal(empty.watches.rows.length,0);assert.equal(empty.watches.state,"PARTIAL");
+});
+test("retained editions cannot show current setups after read failure, expiry or changed US session",()=>{
+ const r=report(edition);assert.equal(readHotpicksV2([r],session,now,"RETAINED").watches.rows[0].displayState,"REVIEW_DUE");
+ assert.equal(readHotpicksV2([r],session,Date.parse(validUntil)).watches.rows[0].displayState,"REVIEW_DUE");
+ assert.equal(readHotpicksV2([r],"2026-12-07",now).watches.rows[0].displayState,"RESEARCH_WATCH");
+ const fx={...idea,id:"fx",instrument:"FX:EURUSD",assetClass:"FX",venue:"Spot FX",currency:"USD",readiness:"RESEARCH_WATCH"};
+ assert.equal(read({...edition,watches:[fx]},now,"2026-12-07").watches.rows[0].displayState,"RESEARCH_WATCH");
+});
+test("conflicting editions withheld; invalid latest falls back to last good as retained; non-writer ignored",()=>{
+ const old=report(edition,"BRI-old","2026-12-07T15:00:00Z");
+ const conflicting=report({...edition,watches:[{...idea,whyNow:"Different thesis"}]},"BRI-other","2026-12-07T15:01:00Z");
+ assert.equal(readHotpicksV2([old,conflicting],session,now).watches.state,"CONFLICT");
+ assert.equal(readHotpicksV2([old,conflicting],session,now).stories.rows.length,1);
+ const bad=report({...edition,version:99},"BRI-bad","2026-12-07T15:02:00Z");
+ assert.equal(readHotpicksV2([old,bad],session,now).watches.state,"REVIEW_DUE");
+ assert.equal(readHotpicksV2([report(edition,"ME-test",asOf,"EVENTS")],session,now).state,"NOT_PUBLISHED");
+ assert.equal(splitAttention("Report\n\nPARETO_ATTENTION_V1\n{\"hotpicksV2\":",now).hotpicks_validation,"INVALID");
+});
+test("ranking deterministic on input permutation, independent of social popularity and missing components",()=>{
+ const a={...idea,id:"a",instrument:"US:AAA"},b={...idea,id:"b",instrument:"US:BBB"};
+ const order=(watches:any[])=>read({...edition,watches}).watches.rows.map((r:any)=>r.instrument);
+ assert.deepEqual(order([b,a]),["US:AAA","US:BBB"]);assert.deepEqual(order([a,b]),order([b,a]));
+});
+test("top three diverse, markets filter correctly; stale watches remain visible but not top focus",()=>{
+ const app=readFileSync(new URL("../web/app.js",import.meta.url),"utf8");
+ const code=app.slice(app.indexOf("function hpWatchRows("),app.indexOf("function hpSelectedChart("));
+ const rows=[...read(edition).watches.rows,{...idea,id:"b",instrument:"US:B",displayState:"RESEARCH_WATCH"},{...idea,id:"c",cluster:"fx",instrument:"FX:EURUSD",assetClass:"FX",displayState:"RESEARCH_WATCH"},{...idea,id:"d",cluster:"crypto",displayState:"REVIEW_DUE"}];
+ const result=runInNewContext(code+"\nhpWatchRows(section,filter,clock)",{section:{rows,state:"PARTIAL",validUntil},filter:null,clock:now,retainedRefreshAt:null});
+ assert.equal(result.top.length,2);assert.equal(result.rest.length,2);
+ assert.match(app,/Pareto Brain · trade & watch today/);assert.match(app,/return main\+hotpicksLive\(\)\+stories/);assert.match(app,/Open provider trending widgets/);
+});

@@ -50,6 +50,6 @@ test("Hotpicks external widgets are opaque-origin isolated and provider data not
  assert.match(app,/sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"/);
  assert.doesNotMatch(app,/sandbox="[^"]*allow-same-origin/);
  assert.match(widget,/window\.top===window\.self\|\|window\.origin!=="null"/);
- assert.match(app,/No fresh indicative broker movers/);
+ assert.doesNotMatch(app.slice(app.indexOf("function hotpicksLive("),app.indexOf("function v05Overview(")),/FX, indices, gold & CFD movers|Technical ratings · TradingView/);
  assert.match(app,/hotpicks:hotpicksPage/);
 });
