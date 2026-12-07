@@ -20,8 +20,8 @@ test("newer qualitative caution does not silently become a short recommendation"
  assert.equal(x.verdict,"WAIT");assert.equal(x.bias,"CAUTION");assert.equal(x.why,"Mixed drivers");
  assert.equal(model({...base,researchVault:{status:"CONNECTED",reviews:[{...review,stance:"RECOVERY_TEST"}]}}).verdict,"WATCH CONFIRMATION");
 });
-test("decision panel is first on both overview and Power Stack",()=>{
- assert.match(app,/function v05Overview\(\)[\s\S]*?return dailyOpportunityPanel\(snapshot\)\+deskBrief/);
+test("decision panel is exclusive to Power Stack",()=>{
+ const overview=app.slice(app.indexOf("function v05Overview("),app.indexOf("function changesPage("));assert.doesNotMatch(overview,/dailyOpportunityPanel|dailyVerdictPanel/);
  assert.match(app,/function psPage\(\)[\s\S]*?dailyOpportunityPanel\(snapshot\)\+powerContinuityPanel/);
 });
 
