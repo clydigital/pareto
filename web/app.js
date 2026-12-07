@@ -312,19 +312,36 @@ function marketBreadthModel(s){
   const sources=(c?.sources??[]).filter(x=>validUrl(x.url)),date=c?.asOf,ok=!!s.expectedSession&&typeof date==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&date<=s.expectedSession&&sources.length>0;
   const read=(label,unit)=>{const a=(c?.metrics??[]).filter(m=>m.label===label&&m.unit===unit&&Number.isFinite(m.value));return ok&&a.length===1?a[0].value:null;};
   const value=read("Level","%"),level=value!==null&&value>=0&&value<=100?value:null;
-  return {symbol,period:j===0?50:200,level,date:level!==null?date:null,current:level!==null&&date===s.expectedSession,change:level!==null?read("1 session","pp"):null,change5:level!==null?read("Latest 5","pp"):null,sources:level!==null?sources:[]};
+  return {symbol,period:j===0?50:200,level,date:level!==null?date:null,current:level!==null&&date===s.expectedSession,change:level!==null?read("1 session","pp"):null,change3:level!==null?read("3 sessions","pp"):null,change5:level!==null?read("Latest 5","pp"):null,prior5:level!==null?read("Prior 5","pp"):null,sources:level!==null?sources:[]};
  })}));
+}
+// Percentage-point velocity, not price ROC. Compare adjacent equal-length windows.
+function breadthVelocity(x){
+ const five=x.change5,prior=x.prior5,one=x.change;
+ if(x.level===null)return {acceleration:null,text:"No verified reading"};
+ if(!Number.isFinite(five))return {acceleration:null,text:"Insufficient five-session history"};
+ const direction=five>0?"Participation improving":five<0?"Participation deteriorating":"Participation unchanged";
+ const acc=Number.isFinite(prior)?Math.round((five-prior)*100)/100:null;
+ let detail=acc===null?"Prior five-session window unavailable":five>0&&prior<0?"Reversed from contraction to expansion":five<0&&prior>0?"Reversed from expansion to contraction":five>0?(acc>0?"Expansion accelerating":acc<0?"Expansion slowing":"Expansion steady"):five<0?(acc<0?"Contraction accelerating":acc>0?"Contraction slowing":"Contraction steady"):prior!==0?"Five-session change has stalled":"Both windows flat";
+ if(Number.isFinite(one)&&one*five<0)detail+=" · latest session opposes five-session trend";
+ return {acceleration:acc,text:direction+" · "+detail};
+}
+function breadthRegime(r){
+ const [a,b]=r.series;if(!a.current||!b.current||a.date!==b.date)return "Matched current 50D/200D readings required";
+ const gap=a.level-b.level,level=a.level>=50&&b.level>=50?"Majority above both averages":a.level<50&&b.level<50?"Minority above both averages":a.level>=50?"Shorter-term participation stronger than long-term participation":"Shorter-term participation weaker than long-term participation";
+ const x=a.change5,y=b.change5,flow=Number.isFinite(x)&&Number.isFinite(y)?x>0&&y>0?"Both breadth horizons improving":x<0&&y<0?"Both breadth horizons deteriorating":x>0&&y<0?"Near-term repair while long-term breadth weakens":x<0&&y>0?"Near-term deterioration despite long-term improvement":"Mixed or flat five-session changes":"Five-session confirmation unavailable";
+ return level+" · "+flow+" · 50D minus 200D: "+(gap>0?"+":"")+gap.toFixed(2)+" pp";
 }
 function marketBreadthPanel(s){
  const rows=marketBreadthModel(s),cell=x=>{
   const value=x.level,known=value!==null,cls=known?(value>=80?"up":value<=20?"down":""):"muted";
   const link='<a href="https://www.tradingview.com/symbols/INDEX-'+esc(x.symbol)+'/" target="_blank" rel="noopener noreferrer">'+esc(x.symbol)+'</a>';
   const chart=known?'<svg width="100%" height="12" viewBox="0 0 100 12" preserveAspectRatio="none" role="img" aria-label="'+esc(value.toFixed(2)+"% of constituents above "+x.period+"D SMA")+'"><rect width="100" height="12" fill="#e9eae4"/><rect width="'+value+'" height="12" fill="'+(value>=50?"#39835d":"#b85850")+'"/><line x1="50" x2="50" y1="0" y2="12" stroke="#53645b" stroke-width=".7"/></svg>':"";
-  const delta=v=>Number.isFinite(v)?(v>0?"+":"")+v.toFixed(2)+" pp":"—";
-  return '<div><b class="'+cls+'">'+(known?value.toFixed(2)+"%":"—")+'</b> · '+link+'</div>'+chart+'<div class="small">'+(known?esc(x.date)+(x.current?" · current":" · lagged")+' · 1D '+delta(x.change)+' · 5D '+delta(x.change5):"No verified source reading")+'</div>'+x.sources.map(q=>'<a class="small" href="'+esc(q.url)+'" target="_blank" rel="noopener noreferrer">'+esc(q.label??"Source")+'</a>').join(" ");
+  const delta=v=>Number.isFinite(v)?'<span class="'+tone(v)+'">'+(v>0?"+":"")+v.toFixed(2)+" pp"+'</span>':"—";const velocity=breadthVelocity(x);
+  return '<div><b class="'+cls+'">'+(known?value.toFixed(2)+"%":"—")+'</b> · '+link+'</div>'+chart+'<div class="small">'+(known?esc(x.date)+(x.current?" · current":" · lagged"):"No verified source reading")+'</div>'+(known?'<div class="small">1D '+delta(x.change)+' · 3D '+delta(x.change3)+' · 5D '+delta(x.change5)+'</div><div class="small">Prior 5D '+delta(x.prior5)+' · acceleration '+delta(velocity.acceleration)+'</div><div class="small"><b>'+esc(velocity.text)+'</b></div>':"")+x.sources.map(q=>'<a class="small" href="'+esc(q.url)+'" target="_blank" rel="noopener noreferrer">'+esc(q.label??"Source")+'</a>').join(" ");
  };
  const coverage=rows.flatMap(r=>r.series).filter(x=>x.current).length;
- return card("Index breadth watch",'<div class="inside"><p class="small">'+coverage+' / 8 current breadth series · '+esc(s.expectedSession??"Expected session unavailable")+' · 50% majority reference</p>'+table(["Index","Above 50-day SMA","Above 200-day SMA"],rows.map(r=>[esc(r.label),...r.series.map(cell)]))+'</div>',"Actual index constituent breadth only. 20%/80% are descriptive extreme zones, not trade signals. Missing series are never inferred from ETFs or the desk universe. Source links open independently.");
+ return card("Index breadth watch",'<div class="inside"><p class="small">'+coverage+' / 8 current breadth series · '+esc(s.expectedSession??"Expected session unavailable")+' · 50% majority reference</p>'+table(["Index","Above 50-day SMA","Above 200-day SMA"],rows.map(r=>[esc(r.label)+'<div class="small">'+esc(breadthRegime(r))+'</div>',...r.series.map(cell)]))+'</div>',"Actual index constituent breadth only. Changes are percentage points; acceleration = latest 5-session change minus previous 5-session change (11 contiguous observations). 20%/80% are descriptive extremes, not trade signals. Missing or lagged readings do not establish current confirmation.");
 }
 function marketPerformancePanel(m){
  if(!m.rows.length)return card("Completed-session market tape",'<div class="inside"><p><b>'+esc(snapshot.publicResearch&&!snapshot.privateMarket?"Sign in to load protected exchange closes":"No matched completed-session tape loaded")+'</b></p><p class="small">The market ranking uses one source and one completed session. Indicative prices remain separately identified below.</p>'+ (snapshot.publicResearch&&!snapshot.privateMarket?btn("Connect exchange data","exchangeaccess","yes"):btn("Retry market snapshot","exchangeretry","yes"))+'</div>');
