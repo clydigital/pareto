@@ -41,9 +41,9 @@ export function parseTwelveHistory(symbol:HistorySymbol,raw:unknown,now:Date):Hi
  const missingRecentSessions=recent.filter(d=>!byDay.has(d));
  return {symbol,source:"twelve-data",sourceUrl:"https://twelvedata.com/docs#time-series",basis:"provider_close_unverified",retrievedAt:new Date(retrieved).toISOString(),expectedSession:expected,asOf,status:!calendar?"UNVERIFIED_CALENDAR":asOf!==expected?"STALE":missingRecentSessions.length?"GAPPED":"CURRENT",missingRecentSessions,bars};
 }
-export async function fetchTwelveHistory(symbol:HistorySymbol,key:string,transport:typeof fetch,outputsize=1500,clock=()=>new Date()){
+export async function fetchTwelveHistory(symbol:HistorySymbol,key:string,transport:typeof fetch,outputsize=1500,clock=()=>new Date(),mic?:string){
  if(!(HISTORY_SYMBOLS as readonly string[]).includes(symbol)||!key.trim()||!Number.isInteger(outputsize)||outputsize<30||outputsize>5000)throw Error("Invalid history request");
- const url=new URL("https://api.twelvedata.com/time_series");url.searchParams.set("symbol",symbol);url.searchParams.set("country","US");url.searchParams.set("interval","1day");url.searchParams.set("outputsize",String(outputsize));url.searchParams.set("prepost","false");
+ const url=new URL("https://api.twelvedata.com/time_series");url.searchParams.set("symbol",symbol);url.searchParams.set("country","US");url.searchParams.set("interval","1day");url.searchParams.set("outputsize",String(outputsize));url.searchParams.set("prepost","false");if(mic!==undefined){if(!mics.has(mic))throw Error("Invalid history MIC");url.searchParams.set("mic_code",mic);}
  let res:Response;try{res=await transport(url,{headers:{Authorization:"apikey "+key,accept:"application/json"},signal:AbortSignal.timeout(12000),redirect:"error"});}catch{throw Error("History transport unavailable");}
  if(!res.ok)throw Error("History provider unavailable");
  const reader=res.body?.getReader();if(!reader)throw Error("Missing body");
@@ -64,5 +64,5 @@ export function packTwelveHistory(symbol:HistorySymbol,raw:unknown,now:Date){
  const plain=JSON.stringify(packedValues),compressedValues=gzipSync(plain,{level:9}).toString("base64");
  const encoding=compressedValues.length+64<plain.length?{format:"PACKED_OHLC_GZIP_V2",compressedValues}:{format:"PACKED_OHLC_V1",packedValues};
  const depthRequested=Number.isInteger(r.depthRequested)&&Number(r.depthRequested)>=30&&Number(r.depthRequested)<=5000?Number(r.depthRequested):undefined;
- return {provider:"Twelve Data",...(r.provenance==="CONNECTOR_CSV_PLUS_EXACT_REFERENCE"?{provenance:r.provenance}:{}),...(depthRequested===undefined?{}:{depthRequested}),retrievedAt:h.retrievedAt,payload:{status:"ok",meta:{symbol,interval:"1day",currency:"USD",type:m.type,exchange_timezone:m.exchange_timezone,mic_code:m.mic_code},...encoding}};
+ return {provider:"Twelve Data",...(["CONNECTOR_CSV_PLUS_EXACT_REFERENCE","CONNECTOR_THEN_VERIFIED_SAME_PROVIDER_INCREMENTAL","VERIFIED_SAME_PROVIDER_INCREMENTAL"].includes(String(r.provenance))?{provenance:r.provenance}:{}),...(typeof r.fullReconciledAt==="string"&&Number.isFinite(Date.parse(r.fullReconciledAt))&&Date.parse(r.fullReconciledAt)<=Date.parse(h.retrievedAt)?{fullReconciledAt:r.fullReconciledAt}:{}),...(r.reconciliationRequired===true?{reconciliationRequired:true}:{}),...(depthRequested===undefined?{}:{depthRequested}),retrievedAt:h.retrievedAt,payload:{status:"ok",meta:{symbol,interval:"1day",currency:"USD",type:m.type,exchange_timezone:m.exchange_timezone,mic_code:m.mic_code},...encoding}};
 }
