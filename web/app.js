@@ -675,8 +675,8 @@ function powerContinuityPanel(){
  return card("Power Stack · thesis continuity",'<div class="inside">'+current.map(item).join("")+(rest.length?'<details><summary>Older or missing reviews · '+rest.length+'</summary>'+rest.map(item).join("")+'</details>':"")+'</div>',"Actual issuer evidence and explicit review conditions, not renewed allocations or automatic buy/sell signals.");
 }
 function psPage(){
- if(snapshot.publicResearch)return '<div class="ps-page">'+powerContinuityPanel()+researchReviewPanel("EQUITY")+(snapshot.powerStackReview?.status==="HISTORICAL"?historicalPowerStackReview():"")+reportIndex(["AI16","INVESTIGATION","EVENTS"],true)+card("Position and valuation context",'<div class="inside"><p>Investment research is available without sign-in. Account quantities, cash and cost basis are not included; current entry prices and valuations require verified observations.</p><div class="toolbar">'+pageLink("Company evidence","fundamentals")+pageLink("Market conditions","markets")+pageLink("EMA scanner","ema-scanner")+pageLink("Position sizing tools","research-tools")+'</div></div>')+'</div>';
- return '<div class="ps-page">'+researchReviewPanel("EQUITY")+historicalPowerStackReview()+(snapshot.portfolio.status==="READY"?psPageContent():historicalPortfolioPanel()+psPageContent())+'</div>';
+ if(snapshot.publicResearch)return '<div class="ps-page">'+dailyVerdictPanel(snapshot)+powerContinuityPanel()+researchReviewPanel("EQUITY")+(snapshot.powerStackReview?.status==="HISTORICAL"?historicalPowerStackReview():"")+reportIndex(["AI16","INVESTIGATION","EVENTS"],true)+card("Position and valuation context",'<div class="inside"><p>Investment research is available without sign-in. Account quantities, cash and cost basis are not included; current entry prices and valuations require verified observations.</p><div class="toolbar">'+pageLink("Company evidence","fundamentals")+pageLink("Market conditions","markets")+pageLink("EMA scanner","ema-scanner")+pageLink("Position sizing tools","research-tools")+'</div></div>')+'</div>';
+ return '<div class="ps-page">'+dailyVerdictPanel(snapshot)+researchReviewPanel("EQUITY")+historicalPowerStackReview()+(snapshot.portfolio.status==="READY"?psPageContent():historicalPortfolioPanel()+psPageContent())+'</div>';
 }
 function psPageContent(){
  const p=snapshot.portfolio;
@@ -939,9 +939,44 @@ function researchDelivery(){
  return card("Research delivery · five lanes",'<div class="inside"><p>'+ (snapshot.researchVault?.rejected??0)+' rejected records · '+(snapshot.researchVault?.failedLanes?.length??0)+' failed lane reads · '+(snapshot.attentionDesk?.invalid??0)+' invalid attention handoffs · '+(snapshot.attentionDesk?.conflicts??0)+' attention conflicts withheld.</p></div>'+table(["Lane","Browser read","Latest report day","Coverage label","Bodies loaded","Briefing report day","Briefing status","Last readable response"],lanes),"A readable response is not proof of fresh acquisition, accurate analysis or a completed scheduled run.")+card("Reader source checks",table(["Source","Read state","Checked","Last readable"],sources),"Retained reads are limited to this tab. Successful empty responses replace cached records; no new provider calls.");
 }
 
+// Tactical decision aid. Reuse admitted short-horizon research; do not
+// turn intraday price changes into a prediction or mutate approved weights.
+function dailyVerdictModel(s,now=Date.now()){
+ const symbols={SPX:"US500",NDX:"USTEC",XAUUSD:"XAUUSD",USDJPY:"USDJPY",EURUSD:"EURUSD"};
+ const validClock=x=>Number.isFinite(Date.parse(x))&&Date.parse(x)<=now;
+ const fresh=a=>a&&validClock(a.asOf)&&Date.parse(a.reviewBy)>now;
+ const direction=x=>["BULLISH","LEAN_BULLISH"].includes(x)?1:["BEARISH","LEAN_BEARISH"].includes(x)?-1:0;
+ return (s.biases??[]).map(b=>{
+  const h=b.horizons?.find(x=>x.id==="SHORT"),a=h?.status==="CURRENT"&&fresh(h.assessment)?h.assessment:null;
+  const candidates=["CONNECTED","PARTIAL"].includes(s.researchVault?.status)?(s.researchVault.reviews??[]).filter(x=>x.kind==="MARKET"&&x.instrument===b.id&&x.horizon==="1–5 sessions"&&fresh(x)&&x.status!=="REVIEW_DUE").sort((x,y)=>Date.parse(y.asOf)-Date.parse(x.asOf)):[];
+  const newer=candidates[0]&&(!a||Date.parse(candidates[0].asOf)>Date.parse(a.asOf))?candidates[0]:null;
+  const conflict=candidates.length>1&&Date.parse(candidates[0].asOf)===Date.parse(candidates[1].asOf)&&JSON.stringify(candidates[0])!==JSON.stringify(candidates[1]);
+  const q=s.compassQuotes?.find(x=>x.id===b.id&&x.status==="RECENT"&&validClock(x.observedAt)&&now-Date.parse(x.observedAt)<=900000&&Number.isFinite(x.changePct));
+  const broker=s.biquoteQuotes?.status==="READABLE"?s.biquoteQuotes.quotes?.find(x=>x.symbol===symbols[b.id]&&x.status==="INDICATIVE"&&validClock(x.at)&&now-Date.parse(x.at)<=300000&&Number.isFinite(x.change)):null;
+  const live=q?{change:q.changePct,source:q.symbol+" · "+q.provider,date:q.observedAt}:broker?{change:broker.change,source:broker.symbol+" · broker indicative",date:broker.at}:null;
+  const row=(s.rows??[]).find(x=>x.symbol===b.proxy&&x.session===s.expectedSession&&x.status==="INDICATIVE"),bulk=s.bulkMarket?.session===s.expectedSession?s.bulkMarket.rows?.find(x=>x.symbol===b.proxy&&x.session===s.expectedSession&&x.status==="COMPLETED_CLOSE"&&x.source===s.bulkMarket.source):null;
+  const ret=bulk?.returns??row?.returns??{},d=direction(a?.direction);
+  let verdict="WAIT",bias=a?.direction?.replaceAll("_"," ")??"UNASSESSED",why=a?.thesis??"No current directional assessment.",trigger=a?.reviewTrigger??"Obtain a fresh source-dated directional assessment.",confidence=a?.confidence??"—";
+  if(conflict){bias="CONFLICTING RESEARCH";why="Competing latest assessments have the same observation clock.";trigger="Resolve the conflicting research before taking a directional view.";confidence="—";}
+  else if(newer){bias=newer.stance.replaceAll("_"," ");why=newer.thesis;trigger=newer.trigger;confidence=newer.confidence;verdict=newer.stance==="RECOVERY_TEST"||newer.stance==="STRENGTH_TEST"?"WATCH CONFIRMATION":"WAIT";}
+  else if(a&&d){
+   verdict=d>0?"WATCH LONG":"WATCH SHORT";
+   if(!live)verdict="WAIT FOR LIVE CONFIRMATION";
+   else if(Math.sign(live.change)!==d)verdict="WAIT · COUNTER MOVE";
+   else verdict=d>0?"LONG BIAS":"SHORT BIAS";
+  }
+  return {id:b.id,label:b.label,verdict,bias,confidence,why,trigger,asOf:conflict?null:newer?.asOf??a?.asOf??null,live,session:s.expectedSession,returns:[1,3,5].map(n=>Number.isFinite(ret[n])?ret[n]:null),proxy:b.proxy,qualitative:!!newer};
+ });
+}
+function dailyVerdictPanel(s){
+ const rows=dailyVerdictModel(s),focused=rows.filter(r=>["LONG BIAS","SHORT BIAS"].includes(r.verdict));
+ const intro=focused.length?focused.map(r=>r.label+" · "+r.verdict.toLowerCase()).join(" / "):"Wait for confirmation — no aligned live directional case.";
+ const body=rows.map(r=>{const colour=r.verdict==="LONG BIAS"?"up":r.verdict==="SHORT BIAS"?"down":"muted";return [btn(r.label,"bias",r.id),'<b class="'+colour+'">'+esc(r.verdict)+'</b><div class="small">'+esc(r.bias)+' · '+esc(r.confidence)+' confidence</div>',r.live?'<b class="'+tone(r.live.change)+'">'+pct(r.live.change)+'</b><div class="small">'+esc(r.live.source)+' · '+esc(r.live.date)+'</div>':'<span class="small">Live confirmation unavailable</span>',esc(r.why)+'<details><summary>Evidence date / completed returns</summary><p class="small">'+esc(r.asOf??"No current assessment")+' · '+esc(r.proxy??"No ETF proxy")+' · '+esc(r.session??"—")+' · 1D / 3D / 5D '+r.returns.map(pct).join(" / ")+'</p></details>',esc(r.trigger)];});
+ return card("Today · directional playbook",'<div class="inside"><p><b>Focus:</b> '+esc(intro)+'</p><p class="small">Prior: current 1–5 session research. Today: a recent direct or indicative broker move checks alignment. Wait is an explicit decision, not a missing signal.</p></div>'+table(["Market","Verdict","Live move","Why","What changes the view"],body),"Conditional direction, not an intraday probability or entry signal. A price move alone does not forecast the remaining session. Newer qualitative research takes precedence as a caution or confirmation watch; approved weights are unchanged.");
+}
 function v05Overview(){
  const hasTechnical=snapshot.technicalChanges.items.length>0,hasRadar=snapshot.radar.leads.length>0;
- return deskBrief()+preEventResearchPanel()+marketBreadthPanel(snapshot)+v05Compass()+sectorComparison(true)+researchReviewPanel("MARKET",true)+card("Next steps",'<div class="inside"><div class="toolbar">'+pageLink("Stock research","power-stack")+pageLink("Creator stories","creator-intelligence")+pageLink("Market conditions","market-conditions")+pageLink("Thesis monitor","thesis-monitor")+pageLink("EMA scanner","ema-scanner")+pageLink("Full research archive","intelligence")+'</div></div>')+
+ return dailyVerdictPanel(snapshot)+deskBrief()+preEventResearchPanel()+marketBreadthPanel(snapshot)+v05Compass()+sectorComparison(true)+researchReviewPanel("MARKET",true)+card("Next steps",'<div class="inside"><div class="toolbar">'+pageLink("Stock research","power-stack")+pageLink("Creator stories","creator-intelligence")+pageLink("Market conditions","market-conditions")+pageLink("Thesis monitor","thesis-monitor")+pageLink("EMA scanner","ema-scanner")+pageLink("Full research archive","intelligence")+'</div></div>')+
  (hasTechnical&&hasRadar?'<div class="grid2">'+technicalDesk()+divergencePreview()+'</div>':hasTechnical?technicalDesk():hasRadar?divergencePreview():"")+((selectedCalendar("Auto")?.events??snapshot.calendar?.events??[]).some(e=>calendarState(e)==="UPCOMING"&&e.importance==="HIGH")?calendarPreview():"")+macroStrip();
 }
 function changesPage(){return attentionPanel("CHANGES","Research attention · what changed")+technicalDesk()+brokerChangePanel()+thesisHistoryChanges()+officialPanel()+card("Research review dates",table(["Market","Horizon","Status","Assessment date","Review by"],snapshot.biases.flatMap(b=>b.horizons.map(h=>[btn(b.label,"bias",b.id),esc(h.label),esc(h.status),esc(h.assessment?.asOf??"—"),esc(h.assessment?.reviewBy??"—")]))),"A dated assessment is not proof its thesis changed. Version comparison requires retained editions.");}
