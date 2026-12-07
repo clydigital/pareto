@@ -70,9 +70,9 @@ export function parseBundesbankCsv(csv:string,now:Date){
  const rows:(Observation|null)[]=[];
  for(const l of lines.slice(1)){if(!l.trim())continue;const c=cells(l);
  if(c.length!==header.length||!/(^|[:,])BBSSY(?:\(|$)/.test(c[flow]))throw Error("SDMX flow mismatch");
- const dims=c.filter((_,i)=>i!==dateCol&&i!==valueCol);
+ const freq=ix("FREQ");
  // Accept exact full key or ordered SDMX dimension columns, never a tenor substring.
- const exact=keyCol>=0?c[keyCol]===DE_KEY:ix("FREQ")>=0&&c[ix("FREQ")]==="D"&&DE_KEY.split(".").every(k=>dims.includes(k));
+ const exact=keyCol>=0?c[keyCol]===DE_KEY:freq>=0&&c.slice(freq,freq+6).join(".")===DE_KEY;
  if(!exact)throw Error("SDMX CSV series mismatch");
  if(!c[valueCol]||c[valueCol]===".")continue;
  if(!/^[-+]?\d+(?:\.\d+)?$/.test(c[valueCol]))throw Error("Invalid SDMX CSV value");
