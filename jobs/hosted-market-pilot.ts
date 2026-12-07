@@ -1,3 +1,4 @@
+import {QUANT_UNIVERSE,verifiedSplitProvenance} from "../core/quant-readiness.ts";
 import {historyRequestDepth,reconcileIncrementalHistory,INCREMENTAL_DEPTH} from "../collectors/incremental-history.ts";
 import {fetchTwelveHistory,parseTwelveHistory,packTwelveHistory} from "../collectors/twelve-data-history.ts";
 import {fetchCompassQuote,parseCompassQuote,type CompassId} from "../collectors/compass-quotes.ts";
@@ -33,7 +34,19 @@ export function planHostedMarket(cache:unknown,now:Date){
  const bulk=readBulkMarket(cache,now),bulkCovered=new Set(bulk.rows.filter(r=>r.close!==null&&r.returns[1]!==null).map(r=>r.symbol));
  const bulkReady=bulkCovered.size>=25;
  const add=(lane:Lane,symbol:string,due:boolean)=>{const key=lane+"|"+symbol,attempt=Date.parse(String(p.lastTried[key]??""));if(due&&(!Number.isFinite(attempt)||+now-attempt>=30*60000))jobs.push({lane,symbol,key});};
- for(const s of HISTORY){let current=false;try{const h=parseTwelveHistory(s,p.history[s],now);const raw=obj(p.history[s]),recentAttempt=Date.parse(String(raw.retrievedAt??""));current=h.status==="CURRENT"&&h.asOf===expectedHomeEtfSession(now)&&(h.bars.length>=historyDepth(s)-5||Number(raw.depthRequested)>=historyDepth(s)||Number.isFinite(recentAttempt)&&+now-recentAttempt<7*86400000);}catch{}add("history",s,!current);}
+ const studySet=new Set<string>(QUANT_UNIVERSE),studyRepairs=new Set<string>();
+ for(const s of HISTORY){
+  let current=false,repair=false;
+  try{
+   const h=parseTwelveHistory(s,p.history[s],now),raw=obj(p.history[s]),recentAttempt=Date.parse(String(raw.retrievedAt??""));
+   current=h.status==="CURRENT"&&h.asOf===expectedHomeEtfSession(now)&&(h.bars.length>=historyDepth(s)-5||Number(raw.depthRequested)>=historyDepth(s)||Number.isFinite(recentAttempt)&&+now-recentAttempt<7*86400000);
+   repair=studySet.has(s)&&(!verifiedSplitProvenance(raw,now)||h.bars.length<1002);
+  }catch{}
+  const attempted=Date.parse(String(p.lastTried["history|"+s]??""));
+  const priorityRepair=repair&&(!Number.isFinite(attempted)||+now-attempted>=12*3600000);
+  if(priorityRepair)studyRepairs.add(s);
+  add("history",s,!current||priorityRepair);
+ }
  // During the known weekend gap, retain dated FX/metal observations. Do
  // not assert that a venue is open at Sunday 22:00 UTC: provider state still
  // decides freshness, and the existing cooldown applies on failures.
@@ -66,6 +79,12 @@ export function planHostedMarket(cache:unknown,now:Date){
  const reserve=6-other.length;
  // Second expansion slot only if at least four history slots exist, leaving room for two core histories.
  if(coreEstablished&&extra&&reserve>=4){const extra2=expansionDue.find(j=>j!==extra&&!p.history[j.symbol])??expansionDue.find(j=>j!==extra);if(extra2)rest.splice(Math.min(2,rest.length),0,extra2);}
+ // At most one prioritized provenance repair from existing history slots;
+ // preserve core relationship and expansion reservations, and rotate by attempt.
+ if(!protectedJobs.some(j=>studyRepairs.has(j.symbol))&&reserve-protectedJobs.length>=2){
+  const j=rest.filter(x=>studyRepairs.has(x.symbol)).sort(order)[0];
+  if(j){const i=rest.indexOf(j),at=extra&&rest[0]===extra?1:0;if(i>at)rest.splice(at,0,...rest.splice(i,1));}
+ }
  const chosen=[...protectedJobs,...rest.splice(0,reserve-protectedJobs.length),...other];
  for(const j of other){const i=q.indexOf(j);if(i>=0)q.splice(i,1);}
  return [...chosen,...[...rest,...q].sort(order)].slice(0,6);
