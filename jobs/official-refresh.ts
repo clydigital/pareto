@@ -3,6 +3,7 @@ import {recoveryJobs,fetchRecovery,recoveryHealth} from "../collectors/public-so
 import {fetchTwseRevenue} from "../collectors/twse-revenue.ts";
 import {SEC_FACT_ISSUERS,fetchSecCompanyFacts} from "../collectors/sec-companyfacts.ts";
 import {BLS_DIRECT,fetchBlsDirect} from "../collectors/bls-direct.ts";
+import {fetchEiaStocks} from "../collectors/eia-stocks-api.ts";
 import {fetchWeeklyPetroleum} from "../collectors/eia-weekly.ts";
 import {fetchMalaysiaMacro} from "../collectors/malaysia-macro.ts";
 import {vintageJobs} from "../web/calendar-values.js";
@@ -25,7 +26,7 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  const lock=join(dir,".official-lock"),handle=await open(lock,"wx",0o600),tmp=join(dir,".official-"+randomUUID());
  try{
  const old=compactOfficialObservations(await loadObject(dir,"official-cache.json",3_000_000)).payload,entries=(old.version===1&&old.entries&&typeof old.entries==="object"&&!Array.isArray(old.entries)?old.entries:{}) as Record<string,CacheEntry>,results: {id:string;status:string;reason?:string}[]=[];
- const retryIds=new Set(['jp-cpi','my-fx','my-cpi','my-labour','eia-weekly','de2y','twse-revenue-2330',...Object.keys(BLS_DIRECT).map(s=>'bls-direct-'+s),...recoveryJobs]),retryKey='official-source-attempts',rawRetry=entries[retryKey]?.value;
+ const retryIds=new Set(['jp-cpi','my-fx','my-cpi','my-labour','eia-weekly','eia-stocks-api','de2y','twse-revenue-2330',...Object.keys(BLS_DIRECT).map(s=>'bls-direct-'+s),...recoveryJobs]),retryKey='official-source-attempts',rawRetry=entries[retryKey]?.value;
  const retry:Record<string,string>=rawRetry&&typeof rawRetry==='object'&&!Array.isArray(rawRetry)?Object.fromEntries(Object.entries(rawRetry).filter(([id,v])=>retryIds.has(id)&&typeof v==='string'&&Number.isFinite(Date.parse(v)))) as Record<string,string>:{};
  const run=async(id:string,ttl:number,fn:()=>Promise<unknown>)=>{
  const now=clock(),prior=entries[id],age=+now-Date.parse(prior?.checkedAt??"");
@@ -48,13 +49,20 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  if(s[0].startsWith("BAML")&&env.PARETO_ICE_DATA_APPROVED!=="yes"){results.push({id:s[0],status:"RIGHTS_UNCONFIRMED"});continue;}
  await run(s[0],s[5],()=>fetchFred(s,env.FRED_API_KEY!,transport,clock()));
  }
- for(const s of Object.keys(BLS_DIRECT) as (keyof typeof BLS_DIRECT)[])await run("bls-direct-"+s,24,()=>fetchBlsDirect(s,transport,clock()));
+ for(const s of Object.keys(BLS_DIRECT) as (keyof typeof BLS_DIRECT)[])await run("bls-direct-"+s,24,()=>fetchBlsDirect(s,transport,clock(),env.BLS_API_KEY));
  await run("twse-revenue-2330",24,()=>fetchTwseRevenue(transport,clock()));
  await run("my-fx",12,()=>fetchMalaysiaMacro("fx",transport,clock()));
  await run("my-cpi",24,()=>fetchMalaysiaMacro("cpi",transport,clock()));
  await run("my-labour",24,()=>fetchMalaysiaMacro("labour",transport,clock()));
  // Once per day, never poll around the release. EIA reserves the right to block anonymous automated clients.
  await run("eia-weekly",24,()=>fetchWeeklyPetroleum(transport,clock(),env.EIA_USER_AGENT??env.SEC_USER_AGENT));
+ const weekly=unpackObservationValue(entries["eia-weekly"]?.value),latestStock=Array.isArray(weekly)?weekly.filter((r:any)=>r.id==="EIA_CRUDE_STOCKS").map((r:any)=>r.date).sort().at(-1):null;
+ const weeklyReceipt=results.find(r=>r.id==="eia-weekly");
+ // Separate fallback entry; never replace the complete balance sheet with stocks.
+ if(!latestStock||+clock()-Date.parse(latestStock)>10*86400000||["UNAVAILABLE","RETAINED_UNAVAILABLE"].includes(weeklyReceipt?.status??"")){
+  if(env.EIA_API_KEY?.trim())await run("eia-stocks-api",24,()=>fetchEiaStocks(transport,clock(),env.EIA_API_KEY!));
+  else results.push({id:"eia-stocks-api",status:"NO_CREDENTIAL"});
+ }
  await run("treasury",6,()=>fetchTreasury(transport,clock()));
  await run("treasury-real",6,()=>fetchTreasuryReal(transport,clock()));
  await run("jgb2y",6,async()=>parseJgb(await boundedText(new URL(JGB_URL),transport),clock()));
