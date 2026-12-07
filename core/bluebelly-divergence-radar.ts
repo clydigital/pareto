@@ -195,7 +195,7 @@ export function buildDivergenceRadar(rows:readonly MarketMonitorRow[],breadth:re
   checks.push({id:"yield-curve",title:"US 2Y minus 30Y yield spread",family:"Rates",chart:"US02Y − US30Y · daily",nextTest:"Obtain matched daily 2Y and 30Y yields.",windows:[],asOf:null,metrics:[],sources:[],historyAvailable:false});
   missing.push("US 2Y minus 30Y — matched yield history unavailable");
  }
- const breadthSymbols=["S5FI","S5TH","S5OH","NDFI","NDTH","R2FI","R2TH"];
+ const breadthSymbols=["S5FI","S5TH","S5OH","NDFI","NDTH","DIFI","DITH","R2FI","R2TH"];
  for(const symbol of breadthSymbols){
   const s=breadth.find(v=>v.symbol===symbol);
   const p=s?clean(s.points.filter(v=>finite(v.value)&&v.value>=0&&v.value<=100)).filter(v=>Date.parse(v.date)<=+now):[];

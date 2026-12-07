@@ -22,3 +22,25 @@ test("full 113-symbol performance table is rendered and count is not the 39-row 
  for(let i=0;i<113;i++)assert.ok(html.includes('data-instrument="T'+i+'"'));
  assert.ok(html.includes('<svg class="market-return-bar"'));assert.ok(!html.includes('style="width:'));
 });
+
+test("index breadth uses exact constituent series and never tracked-universe proxies",()=>{
+ const check=(symbol:string,value:number,asOf=session)=>({id:"breadth-"+symbol,asOf,sources:[{label:"Licensed test series",url:"https://example.com/breadth"}],metrics:[{label:"Level",value,unit:"%"},{label:"1 session",value:-2,unit:"pp"},{label:"Latest 5",value:4,unit:"pp"}]});
+ const input={...fixture,radar:{checks:[check("S5FI",55),check("S5TH",70,"2026-12-03"),check("NDFI",110),check("NDTH",49,"2026-12-07"),check("DIFI",30),check("DIFI",50),check("R2FI",0)]}};
+ const m=runInNewContext(code+"marketBreadthModel(fixture)",{fixture:input});
+ assert.equal(m.length,4);assert.equal(m[0].series[0].level,55);assert.equal(m[0].series[0].change,-2);assert.equal(m[0].series[1].level,70);assert.equal(m[0].series[1].current,false);assert.equal(m[1].series[0].level,null);assert.equal(m[1].series[1].level,null);assert.equal(m[2].series[0].level,null);assert.equal(m[3].series[0].level,0);
+ const blank=runInNewContext(code+"marketBreadthModel(fixture)",{fixture});assert.ok(blank.every((r:any)=>r.series.every((x:any)=>x.level===null)));
+ const ctx={fixture:input,esc:(x:unknown)=>String(x??""),card:(t:string,b:string,f:string)=>t+b+f,table:(h:string[],r:string[][])=>h.join(" ")+r.flat().join("")};
+ const html=runInNewContext(code+"marketBreadthPanel(fixture)",ctx);
+ assert.match(html,/Index breadth watch/);assert.match(html,/Above 50-day SMA/);assert.match(html,/Above 200-day SMA/);assert.match(html,/55.00%/);assert.match(html,/lagged/);assert.match(html,/2 \/ 8 current breadth series/);assert.match(html,/No verified source reading/);assert.match(html,/DITH/);
+ assert.match(app,/function v05Overview\(\)[\s\S]*?marketBreadthPanel\(snapshot\)/);
+});
+test("full screener sorts all 113 instruments by actual D-line with missing values last",()=>{
+ const core=(symbol:string,d:number,asOf=session)=>({symbol,session,status:"INDICATIVE",price:100,scan:{asOf:session,recentSessionQuality:{status:"VERIFIED",expectedSession:session},observations:[{frame:"D",period:50,asOf:session,warmup:"READY",ema:95}]},momentum:[{frame:"D",status:"INDICATIVE",asOf,d}]});
+ const full={...fixture,rows:[core("T0",80),core("T1",0),core("T2",50,"2026-12-03")],bulkMarket:{...fixture.bulkMarket,rows:Array.from({length:113},(_,i)=>row("T"+i,i-56))},sharedMarket:{rows:[{symbol:"T3",session,technicalClose:100,technical:{contractVersion:"pareto-close-bridge/1",asOf:session,stochRsiD:12}}]}};
+ const sc=app.slice(app.indexOf("function screenerModel("),app.indexOf("function brokerSymbol("));
+ const result=runInNewContext(code+sc+"({rows:screenerModel(fixture),asc:sortScreenerRows(screenerModel(fixture),'stoch','asc'),desc:sortScreenerRows(screenerModel(fixture),'stoch','desc')})",{fixture:full});
+ assert.equal(result.rows.length,113);assert.equal(result.asc[0].symbol,"T1");assert.equal(result.asc[1].symbol,"T3");assert.equal(result.asc[2].symbol,"T0");assert.equal(result.desc[0].symbol,"T0");assert.equal(result.desc[1].symbol,"T3");assert.equal(result.desc[2].symbol,"T1");assert.equal(result.rows.find((r:any)=>r.symbol==="T2").d,null);assert.equal(result.rows.find((r:any)=>r.symbol==="T3").kind,"Provisional");assert.equal(result.asc.at(-1).d,null);assert.equal(result.desc.at(-1).d,null);
+ const ctx={snapshot:full,group:"All",search:"",screenFilter:"All",screenSort:"stoch",screenDirection:"asc",esc:(x:unknown)=>String(x??""),fmt:String,pct:String,tone:()=>"",btn:(l:string,a:string,v:string)=>'<button data-'+a+'="'+v+'">'+l+'</button>',card:(t:string,b:string)=>t+b,filterBar:()=>"",momentumCell:(m:any)=>String(m.d),attentionPanel:()=>"",brokerOpportunityPanel:()=>""};
+ const html=runInNewContext(code+sc+"screenerPage()",ctx);
+ assert.match(html,/Screener · 113 \/ 113 instruments/);assert.match(html,/3 \/ 113 current daily Stoch RSI readings/);assert.match(html,/aria-sort="ascending"/);for(let i=0;i<113;i++)assert.ok(html.includes('data-instrument="T'+i+'"'));
+});
