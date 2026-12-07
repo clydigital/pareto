@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {overlayOwnerMarket} from "../web/owner-market.js";
+import {overlayOwnerMarket,refreshCollectionWatchdog} from "../web/owner-market.js";
 const now=Date.parse("2026-12-07T00:00:00Z"),session="2026-12-04";
 const base={publicResearch:true,expectedSession:session,rows:[],macro:{metrics:[]},researchVault:{reports:[{marker:"MP-fixture"}]},portfolio:{items:[]},hostedNotice:"Public"};
 const owner={revision:12,snapshot:{version:1,hostedScope:"MARKET_AND_OFFICIAL",generatedAt:"2026-12-06T22:29:30.477Z",expectedSession:session,rows:[{symbol:"SPY",price:728,returns:{1:-1.5},scan:{observations:[]},momentum:[]}],bulkMarket:{sectorCells:33},portfolio:{secret:1},researchVault:{secret:1},token:"never-copy"}};
@@ -29,4 +29,14 @@ test("owner Compass ages recent direct quotes at read time without mutating snap
  assert.equal(next.compassQuoteCoverage.available,2);assert.equal(next.compassQuotes[0].status,"STALE");
  assert.equal(next.compassQuotes[0].changePct,null);assert.equal(next.compassQuotes[1].status,"RECENT");
  assert.equal(next.compassQuotes[5].status,"UNAVAILABLE");assert.equal(quotes[0].status,"RECENT");
+});
+
+test("watchdog ages a real scheduled receipt independently of manual revision and session rollover",()=>{
+ const receipt={lastScheduledCommitAt:"2026-12-07T02:00:00Z",lastAcquiredMarketAt:"2026-12-07T02:00:00Z",marketOutcome:"ACQUIRED",bulkOutcome:"NOT_DUE",private:"do-not-copy"};
+ assert.equal(refreshCollectionWatchdog(receipt,Date.parse("2026-12-07T10:16:00Z"))?.status,"SCHEDULE_COMMIT_VERIFIED");
+ assert.equal(refreshCollectionWatchdog(receipt,Date.parse("2026-12-07T10:18:00Z"))?.status,"MISSED_OR_DELAYED");
+ const stale={...owner,snapshot:{...owner.snapshot,collectionWatchdog:receipt}};
+ const next=overlayOwnerMarket({...base,expectedSession:"2026-12-07"},stale,Date.parse("2026-12-08T02:00:00Z"));
+ assert.equal(next.collectionWatchdog?.status,"MISSED_OR_DELAYED");assert.equal(next.privateMarket,undefined);assert.equal(next.rows.length,0);assert.equal(next.collectionWatchdog?.private,undefined);
+ assert.equal(refreshCollectionWatchdog({lastScheduledCommitAt:null},now)?.status,"UNVERIFIED");
 });
