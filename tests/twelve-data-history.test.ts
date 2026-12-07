@@ -24,7 +24,7 @@ test("stock identity is distinct from ETF; private packed representation preserv
  assert.deepEqual(parseTwelveHistory("TSLA",packed,now),stock);
  assert.throws(()=>parseTwelveHistory("TSLA",make("TSLA"),now));assert.throws(()=>parseTwelveHistory("NUKZ",{...x,payload:{...x.payload,meta:{...x.payload.meta,symbol:"NUKZ"}}},now));
  assert.throws(()=>parseTwelveHistory("TSLA",{...packed,payload:{...packed.payload,packedValues:[["2026-12-02",100,99,98,101]]}},now));
- const m=readModel({TSLA:packed},now);assert.equal(m.coverage.available,1);assert.equal(m.coverage.total,33);assert.equal(m.rows.find(r=>r.symbol==="TSLA")?.status,"INDICATIVE");
+ const m=readModel({TSLA:packed},now);assert.equal(m.coverage.available,1);assert.equal(m.coverage.total,36);assert.equal(m.rows.find(r=>r.symbol==="TSLA")?.status,"INDICATIVE");
  assert.equal(m.rows.find(r=>r.symbol==="TSLA")?.scan?.observations.find(o=>o.frame==="D"&&o.period===200),undefined);
 });
 
