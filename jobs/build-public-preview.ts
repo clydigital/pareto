@@ -1,5 +1,6 @@
 import {mkdir,copyFile,writeFile} from "node:fs/promises";
 import {join} from "node:path";
+import {createHash} from "node:crypto";
 import {stripTypeScriptTypes} from "node:module";
 import {readModel} from "../web/read-model.ts";
 // No data paths, provider calls or process.env credentials. Build only a blank
@@ -16,6 +17,12 @@ let html=(await readFile("web/index.html","utf8")).replace('href="/style.css"','
 html=html.replace('<meta charset="utf-8">',"<meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://qdtlrfgxpsnxajiptrno.supabase.co https://showmytrades.com https://biquote.io; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'\"><meta name=\"referrer\" content=\"no-referrer\">").replace('<script type="module" src="./app.js"></script>','<script type="module" src="./hosted-reader.js"></script><script type="module" src="./app.js"></script>');
 const js=(await readFile(join(dir,"app.js"),"utf8")).replace('fetch("/api/snapshot"','fetch("./api/snapshot.json"').replace("Local source-dated reader · ","Research desk · ");
 html=html.replace('<input id="search"','<button id="auth-open" class="button" title="Sign in to Pareto">Sign in</button><input id="search"');
+// Content-version the UI entry and stylesheet so a cached older asset cannot
+// render a fresh HTML document with the previous layout. Keep the hosted reader
+// URL stable: its auth and module graph are outside this presentation fix.
+const version=(b:string|Buffer)=>createHash("sha256").update(b).digest("hex").slice(0,16);
+const appVersion=version(js),styleVersion=version(await readFile(join(dir,"style.css")));
+html=html.replace('src="./app.js"','src="./app.js?v='+appVersion+'"').replace('href="./style.css"','href="./style.css?v='+styleVersion+'"');
 await writeFile(join(dir,"index.html"),html);await writeFile(join(dir,"app.js"),js);
 const snapshot=readModel({},new Date());
 await writeFile(join(dir,"api/snapshot.json"),JSON.stringify({...snapshot,official:{positioning:[],changes:[],receipt:{}},refreshReceipt:{},xWire:{status:"UNAVAILABLE",posts:[],attempts:[]}}));
