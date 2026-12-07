@@ -24,3 +24,6 @@ Use existing validated cache first; keyless official sources next; keyless licen
 
 ## Acceptance
 CI checks, Pages deployment, anonymous browser read, scheduled source/receipt readback and report delivery are separate checks. A live API probe is not successful deployed automation. Retain missingness and disagreement; never average vendor forecasts or mark retrieved-as-of values as first prints. No browser tab required for scheduled research, but browser-only provider display refresh is distinct from the existing official collector and scheduled research acquisition. 
+
+## 7 December access repair
+Both /pareto/ and /pareto/index.html may initiate Google PKCE; OAuth callback remains the single registered /pareto/ URL. Return to an allowlisted desk section after authentication. Token stays memory-only, no borrowed Power Stack credential or new public equity redistribution. Market pages display actual access/coverage state, protected collector counts as metadata only, and a retry/connect action; ordinary research pages do not show a blanket warning. The authenticated snapshot remains the canonical exchange lane. Broker observations remain separate.

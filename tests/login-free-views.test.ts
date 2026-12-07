@@ -21,8 +21,12 @@ test("public matched broker cards preserve instrument identities and exact selec
 });
 test("ordinary page refresh and header no longer require owner authentication",()=>{
  assert.doesNotThrow(()=>new vm.Script(app));
- assert.match(app,/Public research and broker observations update without an account/);
+ assert.doesNotMatch(app,/Public research and broker observations update without an account/);
+ assert.match(app,/marketAccessLine\(snapshot,page\)/);
+ assert.match(app,/Exchange closes · owner access required/);
  assert.doesNotMatch(app,/Sign in to Pareto if your session is not active/);
- assert.match(build,/Restricted provider access/);
+ assert.match(build,/Exchange data access/);
  assert.doesNotMatch(build,/html=html\.replace\('<input id="search"','<button id="auth-open"/);
 });
+
+test("exchange coverage notice is conditional and distinguishes access from a data failure",()=>{const src=app.slice(app.indexOf("function marketAccessLine("),app.indexOf("function render(){"));const c=vm.createContext({esc:(v:unknown)=>String(v),btn:(label:string)=>label});vm.runInContext(src,c);assert.equal(vm.runInContext('marketAccessLine({publicResearch:true,rows:[],priceCoverage:{available:0,total:39}},"intelligence")',c),"");assert.match(vm.runInContext('marketAccessLine({publicResearch:true,rows:[],expectedSession:"2026-12-04",priceCoverage:{available:0,total:39},collectionSummary:{prices:39,priceTotal:39,session:"2026-12-04"}},"markets")',c),/protected collector 39 \/ 39/);assert.match(vm.runInContext('marketAccessLine({publicResearch:true,rows:[],priceCoverage:{available:0,total:39},marketAccess:"READ_FAILED"},"ema-scanner")',c),/read failed/);assert.doesNotMatch(vm.runInContext('marketAccessLine({publicResearch:true,rows:[],priceCoverage:{available:39,total:39},privateMarket:{session:"2026-12-04",revision:19}},"markets")',c),/owner access required/);});
