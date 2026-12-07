@@ -74,3 +74,24 @@ test("established cache repairs nine legacy study histories in bounded rotating 
  assert.equal(repaired.size,9);
  assert.equal(quantReadiness(histories,now).readyForReview,9);
 });
+
+import {quantMeasurementReceipt} from "../core/quant-measurement-receipt.ts";
+test("private cached measurement is numerical only, never qualified coverage or ledger",()=>{
+ const raw=make("SPY"),legacy={...make("QQQ"),provenance:"CONNECTOR_CSV_PLUS_EXACT_REFERENCE",adjustmentRequested:undefined};
+ const result=quantMeasurementReceipt({SPY:packTwelveHistory("SPY",raw,now),QQQ:legacy},now);
+ assert.equal(result.readyForReview,1);assert.equal(result.measuredUnqualified,1);assert.equal(result.qualified,0);
+ assert.equal(result.signalPresence,"UNKNOWN");assert.equal(result.ledgerMutated,false);
+ const spy=result.rows.find(x=>x.symbol==="SPY")!;
+ assert.equal(spy.measurementStatus,"MEASURED_UNQUALIFIED");assert.equal(spy.measurement?.measurementOnly,true);
+ assert.equal(spy.measurement?.seedSamples,1002);assert.equal(spy.measurement?.retainedCalendar,"COMPLETE");
+ assert.equal(spy.measurement?.session,"2026-12-04");
+ assert.ok(spy.measurementBlockers.includes("CANONICAL_SEED_AND_CORPORATE_ACTION_PARITY_REVIEW_REQUIRED"));
+ assert.equal(result.rows.find(x=>x.symbol==="QQQ")?.measurement,null);
+ assert.ok(!JSON.stringify(result).includes("compressedValues"));
+});
+test("a known missing calendar session outside the 1002-bar tail blocks full-seed measurement",()=>{
+ const raw=make("SPY",1005);raw.payload.values.splice(1003,1);
+ const r=quantMeasurementReceipt({SPY:raw},now);
+ assert.equal(r.readyForReview,1);assert.equal(r.measuredUnqualified,0);
+ assert.ok(r.rows[0].measurementBlockers.includes("FULL_RETAINED_SEED_CALENDAR_GAPPED"));
+});
