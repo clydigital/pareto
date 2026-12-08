@@ -2,8 +2,8 @@ import {collectOfficialExtensions} from "../collectors/official-extensions.ts";
 import {collectPublicOpportunities} from "../collectors/public-opportunities.ts";
 import {collectEcbReference} from "../collectors/ecb-reference-fx.ts";
 import {collectIndexBreadth} from "../collectors/index-breadth.ts";
-import {recordScheduledCollection} from "../research/collection-watchdog.ts";
-import {COLLECTION_SCHEDULE_MYT} from "../web/collection-schedule.js";
+import {recordScheduledCollection,recordRecoveryCollection} from "../research/collection-watchdog.ts";
+import {COLLECTION_SCHEDULE_MYT,COLLECTION_RECOVERY_MYT,isRecoveryCron,recoveryTargetSlot,collectionRecoveryDecision} from "../web/collection-schedule.js";
 import {repackPrivateMarketCache} from "./private-cache-repack.ts";
 import {collectHostedX} from "./hosted-x-wire.ts";
 import {marketActivation,bulkMarketActivation} from "../runtime/credentials.ts";
@@ -83,13 +83,25 @@ async function seedIfPending(){
  console.log(JSON.stringify({status:r.status,revision:r.revision,lane:"connector_seed",results:seed.results}));
  return true;
 }
-const mode=process.env.PARETO_PERSIST_MODE??"check";
+let mode=process.env.PARETO_PERSIST_MODE??"check";
+const recovery=process.env.GITHUB_EVENT_NAME==="schedule"&&isRecoveryCron(process.env.PARETO_SCHEDULE_CRON);
+const recoveryTarget=recovery?recoveryTargetSlot(runStart,runAttempt,Date.now(),process.env.PARETO_SCHEDULE_CRON):null;
 const activation=marketActivation(),bulkActivation=bulkMarketActivation();
 console.log(JSON.stringify({lane:"market_activation",...activation,bulk:bulkActivation}));
 const dir=await mkdtemp(join(tmpdir(),"pareto-oidc-"));
 try{
- await stage("INVOCATION",mode==="check"?"MAINTENANCE_ONLY":"COLLECT");
- if(mode==="check"){await seedIfPending();const r=await call("check");if(r.status!=="CONNECTED"||!Number.isSafeInteger(r.revision))throw Error("Check rejected");console.log(JSON.stringify({status:r.status,revision:r.revision,committedAt:r.committedAt}));}
+ await stage("INVOCATION",recovery?"RECOVERY_CHECK":mode==="check"?"MAINTENANCE_ONLY":"COLLECT");
+ if(recovery){
+  // Fail closed when the exact recovery trigger, approvals or private readback are unavailable.
+  let decision="UNVERIFIED";
+  if(recoveryTarget&&mode==="collect"&&process.env.PARETO_OFFICIAL_APPROVED==="yes"&&(activation.eligible||bulkActivation.eligible)){
+   decision=collectionRecoveryDecision(await call("check"),recoveryTarget,Date.now());
+  }
+  await stage("RECOVERY",decision,recoveryTarget??"unknown slot");
+  if(decision!=="RECOVER")mode="recovery_skip";
+ }
+ if(mode==="recovery_skip"){/* no provider, lease, seed or enrichment calls */}
+ else if(mode==="check"){await seedIfPending();const r=await call("check");if(r.status!=="CONNECTED"||!Number.isSafeInteger(r.revision))throw Error("Check rejected");console.log(JSON.stringify({status:r.status,revision:r.revision,committedAt:r.committedAt}));}
  else if(mode==="collect"&&process.env.PARETO_OFFICIAL_APPROVED==="yes"){
  let l=await call("acquire_lanes",{market:activation.eligible||bulkActivation.eligible});
  // One bounded retry for an active maintenance lease; no provider calls before admission.
@@ -121,15 +133,15 @@ try{
  await stage("OFFICIAL_MACRO",l.officialDue?"ATTEMPTED":"NOT_DUE","receipts "+receipt.results.length+" · unavailable/deferred "+receipt.results.filter(r=>!["CACHED","UPDATED","UNCHANGED"].includes(r.status)).length);
  if(l.officialDue&&Date.now()-workerStarted<390000){try{const x=await collectHostedX(market.cache,process.env,fetch);market.cache=x.cache;console.log(JSON.stringify({lane:"x_wire",status:x.status,requests:x.requests,...("successful" in x?{successful:x.successful,failed:x.failed,deferred:x.deferred,truncated:x.truncated,acquired:x.acquired}:{})}));}catch{console.log(JSON.stringify({lane:"x_wire",status:"UNAVAILABLE"}));}}else if(l.officialDue)await stage("X_WIRE","DEFERRED_TIME_BUDGET");
  const now=new Date(),health=collectionHealth(receipt,market.receipt,now);
- const payload={...market.cache,scheduledCollection:recordScheduledCollection(l.payload.scheduledCollection,process.env.GITHUB_EVENT_NAME??"",now,l.officialDue,l.marketDue,receipt,market.receipt,bulkStatus,{startedAt:runStart,attempt:runAttempt,runId,cron:process.env.PARETO_SCHEDULE_CRON}),bulkReceipt:l.marketDue?{status:bulkStatus,asOf:now.toISOString()}:l.payload.bulkReceipt??null,collectionHealth:health,officialReceipt:l.officialDue?receipt:l.payload.officialReceipt??l.payload.receipt??null,marketReceipt:l.marketDue?{...market.receipt,asOf:now.toISOString()}:l.payload.marketReceipt??null,automation:{asOf:now.toISOString(),marketScheduled:activation.scheduledOptIn,marketCredential:activation.credential,bulkConfigured:bulkActivation.configured,bulkRequested:bulkActivation.requested,bulkRequestCap24h:4,marketRequestCap24h:24,officialCooldownHours:6,marketMinimumMinutes:30,scheduledChecksPerDay:3,scheduleTimesMYT:COLLECTION_SCHEDULE_MYT,scheduleDays:"DAILY_INCLUDING_WEEKENDS",scope:"DAILY_WEEKLY_RESEARCH"}};
+ const payload={...market.cache,scheduledCollection:recovery&&recoveryTarget?recordRecoveryCollection(l.payload.scheduledCollection,recoveryTarget,now,market.receipt,bulkStatus,runId):recordScheduledCollection(l.payload.scheduledCollection,process.env.GITHUB_EVENT_NAME??"",now,l.officialDue,l.marketDue,receipt,market.receipt,bulkStatus,{startedAt:runStart,attempt:runAttempt,runId,cron:process.env.PARETO_SCHEDULE_CRON}),bulkReceipt:l.marketDue?{status:bulkStatus,asOf:now.toISOString()}:l.payload.bulkReceipt??null,collectionHealth:health,officialReceipt:l.officialDue?receipt:l.payload.officialReceipt??l.payload.receipt??null,marketReceipt:l.marketDue?{...market.receipt,asOf:now.toISOString()}:l.payload.marketReceipt??null,automation:{asOf:now.toISOString(),marketScheduled:activation.scheduledOptIn,marketCredential:activation.credential,bulkConfigured:bulkActivation.configured,bulkRequested:bulkActivation.requested,bulkRequestCap24h:4,marketRequestCap24h:24,officialCooldownHours:6,marketMinimumMinutes:30,scheduledChecksPerDay:3,scheduleTimesMYT:COLLECTION_SCHEDULE_MYT,recoveryChecksPerDay:3,recoveryCheckTimesMYT:COLLECTION_RECOVERY_MYT,scheduleDays:"DAILY_INCLUDING_WEEKENDS",scope:"DAILY_WEEKLY_RESEARCH"}};
  const r=await publish(l,payload,now);
  console.log(JSON.stringify({status:r.status,revision:r.revision,coverage:health.status,receipt,market:market.receipt,bulkStatus}));
  }
  // Optional shared enrichment and staged maintenance cannot gate primary acquisition.
- if(Date.now()-workerStarted<420000){ try{const creator=await call("creator_refresh");console.log(JSON.stringify({lane:"shared_creator_feed",status:creator.status,records:creator.records??null,reviewed:creator.reviewed??null}));}catch{console.log(JSON.stringify({lane:"shared_creator_feed",status:"UNAVAILABLE"}));}
+ if(!recovery&&Date.now()-workerStarted<420000){ try{const creator=await call("creator_refresh");console.log(JSON.stringify({lane:"shared_creator_feed",status:creator.status,records:creator.records??null,reviewed:creator.reviewed??null}));}catch{console.log(JSON.stringify({lane:"shared_creator_feed",status:"UNAVAILABLE"}));}
  try{const thesis=await call("thesis_refresh");console.log(JSON.stringify({lane:"shared_thesis_memory",status:thesis.status,versions:thesis.versions??null,stories:thesis.stories??null}));}catch{console.log(JSON.stringify({lane:"shared_thesis_memory",status:"UNAVAILABLE"}));}
  }else await stage("SHARED_ENRICHMENT","DEFERRED_TIME_BUDGET");
- if(Date.now()-workerStarted<420000&&l.reason!=="LEASE"){try{await seedIfPending();}catch{await stage("PENDING_SEED","FAILED");console.log("::warning::Pending seed could not be applied; primary collection result retained.");}}
+ if(!recovery&&Date.now()-workerStarted<420000&&l.reason!=="LEASE"){try{await seedIfPending();}catch{await stage("PENDING_SEED","FAILED");console.log("::warning::Pending seed could not be applied; primary collection result retained.");}}
  }else throw Error("Explicit collection approval required");
 }catch{console.error("::error::Private cache operation failed at "+phase+"; no raw credentials or content logged.");await stage(phase,"FAILED");process.exitCode=1;}
 finally{await rm(dir,{recursive:true,force:true});}
