@@ -18,6 +18,10 @@ export const DEEP_HISTORY_BARS=2505;
 const deep=new Set(["SPY","QQQ","SMH","RSP","IWM","GLD"]);
 export const FOUR_H_CORE=["SPY","QQQ","SMH","XAU/USD","USD/JPY","EUR/USD"] as const;
 export const historyDepth=(symbol:string)=>deep.has(symbol)?DEEP_HISTORY_BARS:COMPACT_HISTORY_BARS;
+// Full reconciliation must leave room for an unfinished current-day row that
+// parseTwelveHistory excludes, without sacrificing retained completed warmup.
+// This changes output depth only, not the number of provider calls or cache cap.
+export function studyRepairDepth(symbol:string,priorBars:number){return Math.min(DEEP_HISTORY_BARS,Math.max(historyDepth(symbol),Number.isSafeInteger(priorBars)&&priorBars>0?priorBars+5:historyDepth(symbol)));}
 export const COMPASS=["XAUUSD","USDJPY","EURUSD","SEMIS"] as const;
 export const QUOTES=["TSLA","TTWO","XYL","SMR","NUKZ","GRAB"] as const;
 const KEYS=[...HISTORY.map(s=>"history|"+s),...COMPASS.map(s=>"compass|"+s),...QUOTES.map(s=>"quote|"+s),...FOUR_H_CORE.map(s=>"four-hour|"+s)];
@@ -124,7 +128,7 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  if(lane==="history"){
  const sym=s as HistorySymbol;
  let prior;try{prior=parseTwelveHistory(sym,p.history[s],clock());}catch{}
- const priorRaw=p.history[s],studyRepair=(QUANT_UNIVERSE as readonly string[]).includes(sym)&&(!prior||prior.bars.length<1002||!verifiedSplitProvenance(obj(priorRaw),now)),size=studyRepair?historyDepth(sym):historyRequestDepth(sym,priorRaw,historyDepth(sym),now);
+ const priorRaw=p.history[s],studyRepair=(QUANT_UNIVERSE as readonly string[]).includes(sym)&&(!prior||prior.bars.length<1002||!verifiedSplitProvenance(obj(priorRaw),now)),size=studyRepair?studyRepairDepth(sym,prior?.bars.length??0):historyRequestDepth(sym,priorRaw,historyDepth(sym),now);
  const next=await fetchTwelveHistory(sym,key,bounded,size,clock,size===INCREMENTAL_DEPTH?obj(obj(priorRaw).payload).meta?.mic_code:undefined);
  if(size===INCREMENTAL_DEPTH){
  const merged=reconcileIncrementalHistory(sym,priorRaw,next,clock());
@@ -137,7 +141,8 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  const h=parseTwelveHistory(sym,next,clock());
  if(h.status!=="CURRENT")throw Error("History not current");
  // Preserve longer history even if a newer provider response is truncated.
- if(prior&&(prior.asOf>h.asOf||prior.bars.length>h.bars.length)){results.push({id:s,status:"RETAINED_NEWER"});continue;}
+ if(prior&&prior.asOf>h.asOf){results.push({id:s,status:"RETAINED_NEWER"});continue;}
+ if(prior&&prior.bars.length>h.bars.length){results.push({id:s,status:"RETAINED_LONGER_HISTORY"});continue;}
  const packed=packTwelveHistory(sym,{...next,fullReconciledAt:next.retrievedAt},clock());p.history[s]=packed;
  // Do not lose other successful acquisitions if this symbol exceeds capacity.
  const candidate={...c,entries:{...c.entries,"market-pilot":cacheEntry(p,clock(),c.entries["market-pilot"])} };
