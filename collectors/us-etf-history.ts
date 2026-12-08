@@ -8,7 +8,9 @@ export type PilotEtf=typeof PILOT_ETFS[number];
 // Deliberately bounded additions; NUKZ is an ETF, not an operating company.
 export const EXTRA_HISTORY_SYMBOLS=["TSLA","TTWO","XYL","SMR","GRAB","NUKZ","NVDA","MSFT"] as const;
 export const PRIORITY_HISTORY_SYMBOLS=["MWA","PNR","AMZN","GOOGL","CI","MAA","PANW","FTNT","CRWD","AWK","WTS","IBM","IBB","O","INVH","PLD","BUG","NET","ORCL","NBIS","META","AAPL","XBI","CVS","CEG","BWXT","VST","CCJ","GEV","MU","AVGO","AMD","CRWV","VGIT","SGOV","XOM"] as const;
-export const HISTORY_SYMBOLS=[...PILOT_ETFS,...EXTRA_HISTORY_SYMBOLS,...PRIORITY_HISTORY_SYMBOLS] as const;
+// Existing grouped-close registry additions; native history remains subject to exact provider identity, quota and cache limits.
+export const BULK_HISTORY_ADDITIONS=["DIA","IGV","PWR","ADBE","AEM","ARKK","BG","BKR","CF","COIN","CRDO","CRM","CTVA","CVX","DELL","EDV","ETN","FCFS","FCX","FLEX","GDX","GLDM","INTC","JBL","LEU","LNG","MPC","MSTR","NTR","NVT","PLTR","PSX","SLB","SNDK","SPCX","STNG","SYM","TSM","VGT","VLO","VMI","VYX","WPM","ZROZ"] as const;
+export const HISTORY_SYMBOLS=[...PILOT_ETFS,...EXTRA_HISTORY_SYMBOLS,...PRIORITY_HISTORY_SYMBOLS,...BULK_HISTORY_ADDITIONS] as const;
 export type HistorySymbol=typeof HISTORY_SYMBOLS[number];
 export type DailyBar={time:number;close:number;open?:number;high?:number;low?:number;volume?:number};
 export type History={symbol:HistorySymbol;source:"yahoo-secondary"|"twelve-data";sourceUrl:string;basis:"provider_close_unverified";retrievedAt:string;expectedSession:string;asOf:string;status:"CURRENT"|"STALE"|"GAPPED"|"UNVERIFIED_CALENDAR";missingRecentSessions:string[];bars:DailyBar[]};

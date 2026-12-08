@@ -1,0 +1,39 @@
+import test from "node:test";import assert from "node:assert/strict";
+import {dailyUniverse} from "../core/universe-daily.ts";
+import {BULK_SYMBOLS} from "../collectors/massive-bulk-market.ts";
+import {HISTORY_SYMBOLS} from "../collectors/us-etf-history.ts";
+import {HISTORY,planHostedMarket} from "../jobs/hosted-market-pilot.ts";
+const now=new Date("2026-12-08T02:00:00Z"),session="2026-12-07";
+test("full daily registry exactly matches 113 grouped symbols and bounded history planner",()=>{assert.equal(BULK_SYMBOLS.length,113);assert.deepEqual([...HISTORY_SYMBOLS].sort(),[...BULK_SYMBOLS].sort());assert.deepEqual([...HISTORY].sort(),[...BULK_SYMBOLS].sort());assert.ok(planHostedMarket({},now).length<=6);});
+test("current grouped close never promotes missing history to EMA coverage",()=>{const bulk={session,rows:BULK_SYMBOLS.map(symbol=>({symbol,session,status:"COMPLETED_CLOSE",close:100}))};const u=dailyUniverse({},bulk,now);assert.equal(u.coverage.prices,113);assert.equal(u.coverage.native,0);assert.equal(u.coverage.projected,0);assert.equal(u.changes.length,0);assert.ok(u.rows.every(r=>r.basis==="UNAVAILABLE"));});
+test("prior session does not count as current price coverage",()=>{const u=dailyUniverse({}, {session:"2026-12-04",rows:BULK_SYMBOLS.map(symbol=>({symbol,session:"2026-12-04",status:"COMPLETED_CLOSE",close:100}))},now);assert.equal(u.coverage.prices,0);});
+
+import {bulkSessions} from "../collectors/massive-bulk-market.ts";
+import {scheduledUsEquityCloseHourET} from "../core/bluebelly-us-equity-trading-calendar.ts";
+test("XL current native history and guarded projected history remain separate; bad overlap fails closed",()=>{
+ const sessions=bulkSessions(now,15),old=sessions[1],dates:string[]=[];
+ for(let t=Date.parse(old);dates.length<1005;t-=86400000){const d=new Date(t).toISOString().slice(0,10);if(scheduledUsEquityCloseHourET(d)!==null)dates.unshift(d);}
+ const closes=dates.map((d,i)=>({date:d,close:100+Math.sin(i/4)*2}));
+ const fresh=103;
+ const raw=(symbol:string,current:boolean)=>({provider:"Twelve Data",retrievedAt:current?now.toISOString():"2026-12-05T01:00:00Z",payload:{status:"ok",meta:{symbol,interval:"1day",currency:"USD",type:"ETF",exchange_timezone:"America/New_York",mic_code:"ARCX"},values:[...closes,...(current?[{date:session,close:fresh}]:[])].map(p=>({datetime:p.date,open:p.close,high:p.close+1,low:p.close-1,close:p.close,volume:10000}))}});
+ const points=sessions.slice(0,6).reverse().map(date=>({date,close:date===session?fresh:closes.find(x=>x.date===date)!.close}));
+ const grouped=(symbol:string,bridgeCloses=points)=>({symbol,session,status:"COMPLETED_CLOSE",source:"Massive grouped daily · unadjusted price",close:fresh,bridgeCloses});
+ const histories={XLK:raw("XLK",true),XLP:raw("XLP",false),XLY:raw("XLY",false)};
+ const before=JSON.stringify(histories);
+ const bulk={session,sessions:sessions.slice(0,6),bridgeSessions:sessions,source:"Massive grouped daily · unadjusted price",rows:[grouped("XLK"),grouped("XLP"),grouped("XLY",points.map(p=>p.date===old?{...p,close:p.close*2}:p))]};
+ const u=dailyUniverse(histories,bulk,now);
+ assert.equal(u.rows.find(r=>r.symbol==="XLK")?.basis,"NATIVE_HISTORY");
+ assert.equal(u.rows.find(r=>r.symbol==="XLP")?.basis,"PROVISIONAL_CLOSE_BRIDGE");
+ assert.equal(u.rows.find(r=>r.symbol==="XLY")?.basis,"UNAVAILABLE");
+ assert.equal(u.coverage.native,1);assert.equal(u.coverage.projected,1);assert.equal(u.coverage.nativeAllFour,1);
+ assert.ok(u.changes.filter(e=>e.symbol==="XLP").every(e=>e.basis==="PROVISIONAL_CLOSE_BRIDGE"&&e.frame==="1D"&&e.kind!=="HOLD"&&e.id.startsWith("PROVISIONAL|")));
+ assert.equal(JSON.stringify(histories),before);
+});
+
+import {BULK_HISTORY_ADDITIONS} from "../collectors/us-etf-history.ts";
+test("expansion reserves headroom and at most one new baseline per run",()=>{
+ const extra=new Set<string>(BULK_HISTORY_ADDITIONS),history=Object.fromEntries(HISTORY.filter(s=>!extra.has(s)).map(s=>[s,{}]));
+ const cache={entries:{"market-pilot":{value:{history}}}};
+ assert.ok(planHostedMarket(cache,now).filter(j=>j.lane==="history"&&extra.has(j.symbol)).length<=1);
+ assert.equal(planHostedMarket({...cache,padding:"x".repeat(2450001)},now).filter(j=>j.lane==="history"&&extra.has(j.symbol)).length,0);
+});

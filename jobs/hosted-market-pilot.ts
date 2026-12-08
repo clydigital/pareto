@@ -5,12 +5,12 @@ import {fetchCompassQuote,parseCompassQuote,type CompassId} from "../collectors/
 import {fetchTwelveQuote,parseTwelveQuote,type QuoteSymbol} from "../collectors/twelve-data-quote.ts";
 import {twelveKey} from "../runtime/credentials.ts";
 import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
-import {EXTRA_HISTORY_SYMBOLS,PRIORITY_HISTORY_SYMBOLS,PILOT_ETFS,type HistorySymbol} from "../collectors/us-etf-history.ts";
+import {EXTRA_HISTORY_SYMBOLS,PRIORITY_HISTORY_SYMBOLS,BULK_HISTORY_ADDITIONS,PILOT_ETFS,type HistorySymbol} from "../collectors/us-etf-history.ts";
 import {cacheEntry} from "../collectors/official-sources.ts";
 import {readBulkMarket} from "../collectors/massive-bulk-market.ts";
 // Keep the existing priority order, but admit every registered ETF into the hosted cache.
 const priority=["SPY","QQQ","SMH","RSP","IWM","GLD","HYG","LQD","XLK","XLP","XLY","XLF","UUP","TLT","IEF","XLE","XLRE",...EXTRA_HISTORY_SYMBOLS] as const;
-export const HISTORY:readonly HistorySymbol[]=[...new Set<HistorySymbol>([...priority,...PILOT_ETFS,...PRIORITY_HISTORY_SYMBOLS])];
+export const HISTORY:readonly HistorySymbol[]=[...new Set<HistorySymbol>([...priority,...PILOT_ETFS,...PRIORITY_HISTORY_SYMBOLS,...BULK_HISTORY_ADDITIONS])];
 // One full-depth request per selected symbol, compressed losslessly before storage.
 // 1000 bars meet conservative daily EMA warm-up; weekly/monthly require more.
 export const COMPACT_HISTORY_BARS=1005;
@@ -35,7 +35,11 @@ export function planHostedMarket(cache:unknown,now:Date){
  const bulkReady=bulkCovered.size>=25;
  const add=(lane:Lane,symbol:string,due:boolean)=>{const key=lane+"|"+symbol,attempt=Date.parse(String(p.lastTried[key]??""));if(due&&(!Number.isFinite(attempt)||+now-attempt>=30*60000))jobs.push({lane,symbol,key});};
  const studySet=new Set<string>(QUANT_UNIVERSE),studyRepairs=new Set<string>();
+ // New baseline seeds must not exhaust headroom reserved for existing histories and official data.
+ const newUniverse=new Set<string>(BULK_HISTORY_ADDITIONS),canSeedNew=Buffer.byteLength(JSON.stringify(cache??{}))<=2450000;
+ const newSeed=(j:Job)=>newUniverse.has(j.symbol)&&!p.history[j.symbol];
  for(const s of HISTORY){
+  if(newUniverse.has(s)&&!p.history[s]&&!canSeedNew)continue;
   let current=false,repair=studySet.has(s)&&Object.hasOwn(p.history,s);
   try{
    const h=parseTwelveHistory(s,p.history[s],now),raw=obj(p.history[s]),recentAttempt=Date.parse(String(raw.retrievedAt??""));
@@ -60,9 +64,9 @@ export function planHostedMarket(cache:unknown,now:Date){
  // Preserve a small core relationship set before expanding the universe.
  // A failed/lagging core symbol receives at most one priority retry per 12h;
  // the existing least-recent-attempted queue fills the other slots.
- const core=new Set(["SPY","QQQ","SMH","RSP","IWM","GLD","HYG","LQD","XLK","XLP","XLY","XLF","UUP"]);
+ const core=new Set(["SPY","QQQ","SMH","RSP","IWM","GLD","HYG","LQD","XLB","XLC","XLE","XLF","XLI","XLK","XLP","XLRE","XLU","XLV","XLY","UUP"]);
  const protectedJobs=h.filter(j=>core.has(j.symbol)&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000)).sort(order).slice(0,2);
- const expansion=new Set<string>(PRIORITY_HISTORY_SYMBOLS);
+ const expansion=new Set<string>([...PRIORITY_HISTORY_SYMBOLS,...BULK_HISTORY_ADDITIONS]);
  const rest=h.filter(j=>!protectedJobs.includes(j)&&!expansion.has(j.symbol));
  // Preserve a priority slot, then allow one more due expansion history only from unused history capacity.
  const expansionDue=h.filter(j=>expansion.has(j.symbol));
@@ -78,7 +82,7 @@ export function planHostedMarket(cache:unknown,now:Date){
  const other=bulkReady?(compass.length?compass:q.slice(0,1)):q.slice(0,2);
  const reserve=6-other.length;
  // Second expansion slot only if at least four history slots exist, leaving room for two core histories.
- if(coreEstablished&&extra&&reserve>=4){const extra2=expansionDue.find(j=>j!==extra&&!p.history[j.symbol])??expansionDue.find(j=>j!==extra);if(extra2)rest.splice(Math.min(2,rest.length),0,extra2);}
+ if(coreEstablished&&extra&&reserve>=4){const eligibleSecond=expansionDue.filter(j=>j!==extra&&(!newSeed(extra)||!newSeed(j)));const extra2=eligibleSecond.find(j=>!p.history[j.symbol])??eligibleSecond[0];if(extra2)rest.splice(Math.min(2,rest.length),0,extra2);}
  // At most one prioritized provenance repair from existing history slots;
  // preserve core relationship and expansion reservations, and rotate by attempt.
  if(!protectedJobs.some(j=>studyRepairs.has(j.symbol))&&reserve-protectedJobs.length>=2){
