@@ -111,7 +111,38 @@ export function parseNport(raw:string,now:Date){
  const list=[...rows.values()].sort((a,b)=>a.quarter.localeCompare(b.quarter)).slice(-12);if(!list.length)throw Error("No N-PORT archive links");
  const latest=list.at(-1)!;return {asOf:day(Date.UTC(Number(latest.quarter.slice(0,4)),Number(latest.quarter.at(-1))*3,0)),rows:list,basis:"SEC_ARCHIVE_CATALOG_ONLY_NOT_INGESTED_HOLDINGS"};
 }
-const specs={mof:{source:"Japan Ministry of Finance",url:MOF,hours:23},jodi:{source:"JODI-Oil World Database",url:JODI,hours:72},boe:{source:"Bank of England",url:BOE,hours:12},gold:{source:"US Treasury Fiscal Data",url:GOLD,hours:72},nport:{source:"SEC N-PORT",url:NPORT,hours:168}} as const;
+// IMF SDMX 3.0 IL physical volume. Raw OBS_VALUE is in individual troy
+// ounces; SCALE=6 specifies display in millions, not a second multiplier.
+// Verified USA series against the independent Treasury reserve magnitude.
+const IMF_GOLD="https://api.imf.org/external/sdmx/3.0/data/dataflow/IMF.STA/IL/13.0.1/USA+CHN+POL+IND+TUR+RUS.RGV_REVS.FTO.M";
+const goldCountries=["USA","CHN","POL","IND","TUR","RUS"] as const;
+export function parseImfGold(raw:string,now:Date){
+ if(/<!DOCTYPE|<!ENTITY/i.test(raw)||!raw.includes("DSD_IL.13.0.0")||!/<(?:message:)?StructureSpecificData\b/.test(raw))throw Error("Invalid IMF XML");
+ const attr=(s:string,k:string)=>s.match(new RegExp("(?:^|\\s)"+k+'="([^"]*)"'))?.[1]??"";
+ const countries=new Set<string>(),rows:any[]=[];
+ for(const match of raw.matchAll(/<Series\b([^>]*)>([\s\S]*?)<\/Series>/g)){
+  const h=match[1],country=attr(h,"COUNTRY");
+  if(!(goldCountries as readonly string[]).includes(country)||countries.has(country)||attr(h,"INDICATOR")!=="RGV_REVS"||attr(h,"UNIT")!=="FTO"||attr(h,"FREQUENCY")!=="M"||attr(h,"SCALE")!=="6")throw Error("Unexpected IMF series");
+  countries.add(country);const seen=new Set<string>(),history:any[]=[];
+  for(const ob of match[2].matchAll(/<Obs\b([^>]*)\/>/g)){
+   const p=attr(ob[1],"TIME_PERIOD").match(/^(\d{4})-M(0[1-9]|1[0-2])$/),v=attr(ob[1],"OBS_VALUE"),oz=n(v);
+   if(!p||!bounded(oz,0,1e9))throw Error("Invalid IMF gold value");
+   const month=p[1]+"-"+p[2],d=day(Date.UTC(Number(p[1]),Number(p[2]),0));
+   if(!checkDate(d,now)||seen.has(month))throw Error("Invalid IMF observation period");seen.add(month);
+   history.push({date:d,period:month,fineTroyOunces:oz,tonnes:oz*31.1034768/1e6});
+  }
+  history.sort((a,b)=>a.date.localeCompare(b.date));
+  for(const [i,p] of history.entries()){
+   const prev=history[i-1],adjacent=prev&&Number(p.period.slice(0,4))*12+Number(p.period.slice(5))-Number(prev.period.slice(0,4))*12-Number(prev.period.slice(5))===1;
+   p.monthlyTonnesChange=adjacent?p.tonnes-prev.tonnes:null;
+  }
+  if(history.length)rows.push({country,asOf:history.at(-1).date,rows:history.slice(-24)});
+ }
+ if(!rows.length)throw Error("No IMF gold observations");
+ return {asOf:rows.map(r=>r.asOf).sort().at(-1),countries:[...goldCountries],rows,basis:"IMF_IL_PHYSICAL_REPORTED_RESERVE_VOLUME_NOT_PURCHASES_OR_GLOBAL_TOTAL"};
+}
+
+const specs={imfgold:{source:"IMF International Liquidity",url:"https://data.imf.org/Datasets/IL",hours:72},mof:{source:"Japan Ministry of Finance",url:MOF,hours:23},jodi:{source:"JODI-Oil World Database",url:JODI,hours:72},boe:{source:"Bank of England",url:BOE,hours:12},gold:{source:"US Treasury Fiscal Data",url:GOLD,hours:72},nport:{source:"SEC N-PORT",url:NPORT,hours:168}} as const;
 type Id=keyof typeof specs;
 export async function collectOfficialExtensions(cache:any,transport:typeof fetch,now:Date,secAgent?:string){
  const store={...(cache?.officialExtensions??{})},statuses:Record<string,string>={};
@@ -121,6 +152,7 @@ export async function collectOfficialExtensions(cache:any,transport:typeof fetch
    if(id==="mof")value=await fetchMof(transport,now);
    else if(id==="jodi"){const yr=now.getUTCFullYear()-(now.getUTCMonth()<2?1:0),url=new URL("https://www.jodidata.org/_resources/files/downloads/oil-data/annual-csv/primary/primaryyear"+yr+".csv");value=parseJodi(await boundedText(url,transport,{accept:"text/csv, application/octet-stream, */*"},16000000),now);}
    else if(id==="boe")value=parseBoe(await boundedText(boeUrl(now),transport,{accept:"text/csv, application/csv"},1000000),now);
+   else if(id==="imfgold"){const u=new URL(IMF_GOLD);u.searchParams.set("startPeriod",String(now.getUTCFullYear()-2)+"-M01");u.searchParams.set("endPeriod",day(+now).slice(0,7).replace("-","-M"));value=parseImfGold(await boundedText(u,transport,{accept:"application/vnd.sdmx.structurespecificdata+xml;version=3.0"},2000000),now);}
    else if(id==="gold"){const u=new URL(GOLD);u.searchParams.set("sort","-record_date,src_line_nbr");u.searchParams.set("page[size]","104");value=parseGold(JSON.parse(await boundedText(u,transport,{accept:"application/json"},250000)),now);}
    else value=parseNport(await boundedText(new URL(NPORT),transport,{"user-agent":secAgent!,accept:"text/html"},1000000),now);
    if(store[id]?.value?.asOf>value.asOf)throw Error("Regressing period");
