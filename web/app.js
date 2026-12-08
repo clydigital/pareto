@@ -1050,7 +1050,10 @@ function hpWatchRows(section,filter,now){
  const all=(section?.rows??[]).filter(i=>!["INVALIDATED","EXPIRED"].includes(i.readiness)).map(i=>({...i,displayState:retainedRefreshAt||section.state==="REVIEW_DUE"||Date.parse(i.reviewBy)<=now||Date.parse(section.validUntil)<=now?"REVIEW_DUE":i.displayState}));
  const rows=all.filter(i=>!filter|| (typeof hpMatches==="function"?hpMatches(i,filter):i.assetClass===filter));
  // Global priority selection: conditional setups first, then research watches.
- const top=[],clusters=new Set(),ready=all.filter(i=>i.displayState==="CONDITIONAL_SETUP"),pool=ready.length?ready:all.filter(i=>i.displayState==="RESEARCH_WATCH");
+ const top=[],clusters=new Set(),ready=all.filter(i=>i.displayState==="CONDITIONAL_SETUP"),currentWatches=all.filter(i=>i.displayState==="RESEARCH_WATCH");
+ // When the entire edition is dated, retain its historical A/B split without implying a current setup.
+ const historicalReady=all.filter(i=>i.displayState==="REVIEW_DUE"&&i.readiness==="CONDITIONAL_SETUP");
+ const pool=ready.length?ready:currentWatches.length?currentWatches:historicalReady.length?historicalReady:all.filter(i=>i.displayState==="REVIEW_DUE"&&i.readiness==="RESEARCH_WATCH");
  for(const i of pool)if(top.length<3&&!clusters.has(i.cluster)){top.push(i);clusters.add(i.cluster);}
  const visibleTop=top.filter(i=>rows.some(r=>r.id===i.id));
  return {top:visibleTop,rest:rows.filter(i=>!visibleTop.some(t=>t.id===i.id)),total:rows.length,qualified:ready.length};
@@ -1136,10 +1139,10 @@ function hpCompactRows(rows,section,priorityIds=new Set()){
 }
 function hpRankSections(selected,leads,now,mode="Rank"){
  const all=[...selected.top,...selected.rest,...leads],priority=new Set(selected.top.map(i=>i.id));
- const active=all.filter(i=>!hpDue(i,now)),discovery=i=>i.readiness==="DISCOVERED"||i.compact===true;
+ const active=all,discovery=i=>i.readiness==="DISCOVERED"||i.compact===true;
  const sections=mode==="Asset class"?Object.entries(hpFilters).filter(([k])=>k!=="All").map(([title,value],n)=>({key:"asset-"+n,title,note:"By instrument type; priority and readiness remain on each card.",rows:active.filter(i=>hpMatches(i,value))})):mode==="Setup"?[["long","Long watches","BULLISH"],["short","Short watches","BEARISH"],["event","Event watches","EVENT"],["relative","Relative-value watches","RELATIVE"],["wait","Wait / other","WAIT"]].map(([key,title,value])=>({key,title,note:"By directional research hypothesis, not an entry instruction.",rows:active.filter(i=>hpDirectionMatches(i,value))})):
  [
- {key:"a",title:selected.qualified?"Rank A · Priority conditional setups":"Rank A · Priority research watches",note:selected.qualified?"Conditional setups, not triggered trades.":"Highest-priority research; no confirmed entry.",rows:active.filter(i=>priority.has(i.id))},
+ {key:"a",title:selected.qualified?"Rank A · Priority conditional setups":"Rank A · Priority research watches",note:selected.qualified?"Conditional setups, not triggered trades.":"Priority research; review-due cards are historical, not current setups.",rows:active.filter(i=>priority.has(i.id))},
  {key:"b",title:"Rank B · Other research watches",note:"Additional research watches and conditional setups.",rows:active.filter(i=>!priority.has(i.id)&&!discovery(i))},
  {key:"c",title:"Rank C · Emerging opportunities",note:"Discovery leads to investigate; not qualified entries.",rows:active.filter(i=>!priority.has(i.id)&&discovery(i))}
  ];
@@ -1147,7 +1150,7 @@ function hpRankSections(selected,leads,now,mode="Rank"){
  const listed=new Set(sections.flatMap(g=>g.rows.map(i=>i.instrument)));
  const ungrouped=active.filter(i=>!listed.has(i.instrument));
  if(ungrouped.length)sections.push({key:"other",title:"Other opportunities",note:"Additional admitted instruments.",rows:ungrouped});
- sections.push({key:"dated",title:"Review due · Previous edition",note:"Dated context only. Recheck before trading.",rows:all.filter(i=>hpDue(i,now))});
+ if(mode==="Rank")sections.push({key:"dated",title:"Review due · Previous edition",note:"Dated context only. Recheck before trading. This is an alternate view of dated cards in ranks A/B/C.",rows:all.filter(i=>hpDue(i,now))});
  return sections.filter(g=>g.rows.length);
 }
 function hpNavButtons(items,attr,current,count){
