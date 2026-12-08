@@ -1,0 +1,9 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {parseEcbReference,expectedEcbReference,readEcbReference,collectEcbReference} from "../collectors/ecb-reference-fx.ts";
+const now=new Date("2026-12-08T02:00:00Z"),header="FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE";
+const currencies=["USD","JPY","GBP","CHF","AUD","CAD","MYR"],rates=[1.1,165,.8,.95,1.7,1.5,4.8];
+const sample=(date:string)=>currencies.map((c,i)=>["D",c,"EUR","SP00","A",date,rates[i]].join(",")).join("\n");
+test("ECB local publication and TARGET calendar",()=>{assert.equal(expectedEcbReference(now),"2026-12-07");assert.equal(expectedEcbReference(new Date("2026-04-06T18:00:00Z")),"2026-04-02");assert.equal(expectedEcbReference(new Date("2026-12-08T17:00:00Z")),"2026-12-08");});
+test("source identity, matched-date cross rates and incomplete data",()=>{const p=parseEcbReference(header+"\n"+sample("2026-12-07")+"\n"+sample("2026-12-08"),"2026-12-07");assert.equal(p.length,1);const e=readEcbReference({ecbReference:{points:p}},now);assert.equal(e.coverage.current,8);assert.equal(e.rows.find(r=>r.symbol==="USDJPY")?.price,165/1.1);assert.equal(e.coverage.allFour,0);assert.throws(()=>parseEcbReference(header+"\n"+sample("2026-12-07")+"\n"+sample("2026-12-07"),"2026-12-07"));assert.equal(parseEcbReference(header+"\n"+sample("2026-12-07").split("\n").slice(0,6).join("\n"),"2026-12-07").length,0);});
+test("no stale indicators, bounded request and preservation",async()=>{const out=await collectEcbReference({version:1},async()=>new Response(header+"\n"+sample("2026-12-07")),now);assert.equal(out.status,"ACQUIRED");const later=new Date("2026-12-08T18:00:00Z");assert.equal(readEcbReference(out.cache,later).coverage.current,0);const failed=await collectEcbReference(out.cache,async()=>new Response("",{status:503}),later);assert.deepEqual(failed.cache.ecbReference.points,out.cache.ecbReference.points);});

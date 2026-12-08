@@ -1,3 +1,4 @@
+import {collectEcbReference} from "../collectors/ecb-reference-fx.ts";
 import {collectIndexBreadth} from "../collectors/index-breadth.ts";
 import {recordScheduledCollection} from "../research/collection-watchdog.ts";
 import {repackPrivateMarketCache} from "./private-cache-repack.ts";
@@ -111,6 +112,7 @@ try{
   const refreshed=JSON.parse(await readFile(join(dir,"official-cache.json"),"utf8"));if(refreshed.version!==1)throw Error("Invalid refreshed cache");market.cache=refreshed;}
   catch{market.cache=retained;receipt={asOf:new Date().toISOString(),results:[{id:"official_lane",status:"FAILED"}]};}
  }
+ if(l.officialDue){try{const e=await collectEcbReference(market.cache,fetch,new Date());market.cache=e.cache;await stage("ECB_REFERENCE_FX",e.status);}catch{await stage("ECB_REFERENCE_FX","FAILED");}}
  await stage("OFFICIAL_MACRO",l.officialDue?"ATTEMPTED":"NOT_DUE","receipts "+receipt.results.length+" · unavailable/deferred "+receipt.results.filter(r=>!["CACHED","UPDATED","UNCHANGED"].includes(r.status)).length);
  if(l.officialDue&&Date.now()-workerStarted<390000){try{const x=await collectHostedX(market.cache,process.env,fetch);market.cache=x.cache;console.log(JSON.stringify({lane:"x_wire",status:x.status,requests:x.requests,...("successful" in x?{successful:x.successful,failed:x.failed,deferred:x.deferred,truncated:x.truncated,acquired:x.acquired}:{})}));}catch{console.log(JSON.stringify({lane:"x_wire",status:"UNAVAILABLE"}));}}else if(l.officialDue)await stage("X_WIRE","DEFERRED_TIME_BUDGET");
  const now=new Date(),health=collectionHealth(receipt,market.receipt,now);
