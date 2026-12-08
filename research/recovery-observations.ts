@@ -1,10 +1,11 @@
+import {BULK_SYMBOLS} from "../collectors/massive-bulk-market.ts";
 import {calculateTechnicalLevels,type Frame} from "../core/ema-sd-levels.ts";
 import {scanEquityEma} from "../core/bluebelly-equity-ema.ts";
 import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
 import {scheduledUsEquityCloseHourET,usEquitySessionCalendarBasis} from "../core/bluebelly-us-equity-trading-calendar.ts";
 const obj=(x:unknown):Record<string,any>=>x&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,any>:{};
 const n=(x:unknown)=>typeof x==="number"?x:typeof x==="string"&&x.trim()?Number(x):NaN;
-const allowed=new Set(["SPY.US","QQQ.US","SMH.US","RSP.US","IWM.US","GLD.US"]);
+const allowed=new Set(BULK_SYMBOLS.map(s=>s+".US"));
 const parseClock=(x:unknown)=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(x)&&Number.isFinite(Date.parse(x))?Date.parse(x):NaN;
 // Research-only fallback using actual connector response and caller's exact
 // request metadata. No REST credentials, no Twelve Data payload masquerade,
@@ -14,7 +15,7 @@ export function reviewLongbridgeHistory(raw:unknown,request:{symbol:string;perio
  if(!allowed.has(request.symbol)||request.forwardAdjust!==true||request.tradeSessions!=="intraday"||!["day","week","month"].includes(request.period)||!Number.isFinite(rt)||rt>+now||!Array.isArray(raw)||!raw.length||raw.length>1000)throw Error("Unqualified connector request");
  const expected=expectedHomeEtfSession(now);if(!expected)throw Error("No qualified exchange session");
  const seen=new Set<string>();const rows=raw.map(x=>{const r=obj(x),t=parseClock(r.timestamp),d=String(r.timestamp??"").slice(0,10);
- if(!Number.isFinite(t)||t>rt||!/^20\d{2}-\d{2}-\d{2}$/.test(d)||new Date(d+"T00:00:00Z").toISOString().slice(0,10)!==d||seen.has(d)||r.trade_session!=="Intraday")throw Error("Invalid connector candle");
+ if(!Number.isFinite(t)||t>rt||!/^20\d{2}-\d{2}-\d{2}$/.test(d)||new Date(d+"T00:00:00Z").toISOString().slice(0,10)!==d||seen.has(d)||r.trade_session!=="Intraday"||r.adjust!=="forward")throw Error("Invalid connector candle");
  seen.add(d);const open=n(r.open),high=n(r.high),low=n(r.low),close=n(r.close);
  if(![open,high,low,close].every(Number.isFinite)||Math.min(open,high,low,close)<=0||low>Math.min(open,close)||high<Math.max(open,close))throw Error("Invalid OHLC");
  return {day:d,close,high,low,open};
