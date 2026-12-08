@@ -64,7 +64,7 @@ async function publish(l:any,payload:any,now:Date){
  console.log(JSON.stringify({lane:"research_preparation",status:preparation.status,sources:preparation.sources??null,priorTheses:preparation.priorTheses??null}));
  await stage("PUBLICATION","ATTEMPTED");
  const r=await call("commit_dashboard",{lease:l.lease,revision:l.revision,payload,snapshot});if(r.status!=="COMMITTED"||r.revision!==l.revision+1)throw Error("Commit rejected");
- await stage("PUBLICATION","COMMITTED","revision "+r.revision+" · native prices "+native.coverage.current+"/"+native.coverage.total+" · native technical "+(native.coverage.nativeTechnical??0)+"/"+native.coverage.total+" · preparation "+preparation.status);
+ await stage("PUBLICATION","COMMITTED","revision "+r.revision+" · grouped closes "+snapshot.universeDaily.coverage.prices+"/"+snapshot.universeDaily.coverage.total+" · native daily EMA "+snapshot.universeDaily.coverage.native+"/"+snapshot.universeDaily.coverage.total+" · projected daily EMA "+snapshot.universeDaily.coverage.projected+" · shared prices "+native.coverage.current+"/"+native.coverage.total+" · preparation "+preparation.status);
  const verify=await call("check");if(verify.status!=="CONNECTED"||!Number.isSafeInteger(verify.revision)||verify.revision<r.revision)throw Error("Commit readback failed");
  await stage("CACHE_READBACK","VERIFIED","revision "+verify.revision);
 

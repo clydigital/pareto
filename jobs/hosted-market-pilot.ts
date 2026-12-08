@@ -5,12 +5,12 @@ import {fetchCompassQuote,parseCompassQuote,type CompassId} from "../collectors/
 import {fetchTwelveQuote,parseTwelveQuote,type QuoteSymbol} from "../collectors/twelve-data-quote.ts";
 import {twelveKey} from "../runtime/credentials.ts";
 import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
-import {EXTRA_HISTORY_SYMBOLS,PRIORITY_HISTORY_SYMBOLS,PILOT_ETFS,type HistorySymbol} from "../collectors/us-etf-history.ts";
+import {EXTRA_HISTORY_SYMBOLS,PRIORITY_HISTORY_SYMBOLS,BULK_HISTORY_ADDITIONS,PILOT_ETFS,type HistorySymbol} from "../collectors/us-etf-history.ts";
 import {cacheEntry} from "../collectors/official-sources.ts";
 import {readBulkMarket} from "../collectors/massive-bulk-market.ts";
 // Keep the existing priority order, but admit every registered ETF into the hosted cache.
 const priority=["SPY","QQQ","SMH","RSP","IWM","GLD","HYG","LQD","XLK","XLP","XLY","XLF","UUP","TLT","IEF","XLE","XLRE",...EXTRA_HISTORY_SYMBOLS] as const;
-export const HISTORY:readonly HistorySymbol[]=[...new Set<HistorySymbol>([...priority,...PILOT_ETFS,...PRIORITY_HISTORY_SYMBOLS])];
+export const HISTORY:readonly HistorySymbol[]=[...new Set<HistorySymbol>([...priority,...PILOT_ETFS,...PRIORITY_HISTORY_SYMBOLS,...BULK_HISTORY_ADDITIONS])];
 // One full-depth request per selected symbol, compressed losslessly before storage.
 // 1000 bars meet conservative daily EMA warm-up; weekly/monthly require more.
 export const COMPACT_HISTORY_BARS=1005;
@@ -60,9 +60,9 @@ export function planHostedMarket(cache:unknown,now:Date){
  // Preserve a small core relationship set before expanding the universe.
  // A failed/lagging core symbol receives at most one priority retry per 12h;
  // the existing least-recent-attempted queue fills the other slots.
- const core=new Set(["SPY","QQQ","SMH","RSP","IWM","GLD","HYG","LQD","XLK","XLP","XLY","XLF","UUP"]);
+ const core=new Set(["SPY","QQQ","SMH","RSP","IWM","GLD","HYG","LQD","XLB","XLC","XLE","XLF","XLI","XLK","XLP","XLRE","XLU","XLV","XLY","UUP"]);
  const protectedJobs=h.filter(j=>core.has(j.symbol)&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000)).sort(order).slice(0,2);
- const expansion=new Set<string>(PRIORITY_HISTORY_SYMBOLS);
+ const expansion=new Set<string>([...PRIORITY_HISTORY_SYMBOLS,...BULK_HISTORY_ADDITIONS]);
  const rest=h.filter(j=>!protectedJobs.includes(j)&&!expansion.has(j.symbol));
  // Preserve a priority slot, then allow one more due expansion history only from unused history capacity.
  const expansionDue=h.filter(j=>expansion.has(j.symbol));
