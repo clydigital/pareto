@@ -1,4 +1,4 @@
-import {boundedText} from "./official-sources.ts";
+import {boundedText,officialFailure} from "./official-sources.ts";
 import {BULK_SYMBOLS} from "./massive-bulk-market.ts";
 import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
 const D=86400000;
@@ -24,7 +24,7 @@ export function parseFinraVolume(raw:string,session:string){
   const [d,s,short,exempt,total,market,...rest]=line.split("|");
   if(trailer!==null||rest.length||d!==stamp||!s||!market||seen.has(s))throw Error("Invalid FINRA identity");
   const v=num(short),e=num(exempt),t=num(total);
-  if(![v,e,t].every(nonnegative)||v+e>t+0.00001)throw Error("Invalid FINRA volume");
+  if(![v,e,t].every(nonnegative)||v>t+0.00001||e>v+0.00001)throw Error("Invalid FINRA volume");
   seen.add(s);count++;
   if(tickers.has(s))rows.push({symbol:s,shortVolume:v,shortExemptVolume:e,totalVolume:t,shortPct:t>0?100*v/t:null,reportedMarket:market});
  }
@@ -81,12 +81,12 @@ export async function collectPublicOpportunities(cache:any,transport:typeof fetc
    const raw=await boundedText(new URL(url),transport,{accept:id==="finra"?"text/plain":"application/json"},id==="openrouter"?6000000:2000000);
    const value=id==="finra"?parseFinraVolume(raw,session!):id==="openrouter"?parseOpenRouter(JSON.parse(raw),now):id==="huggingface"?parseHuggingFace(JSON.parse(raw),now):parseBoc(JSON.parse(raw),now);
    if(id==="boc"&&store[id]?.value?.asOf>value.asOf)throw Error("Regressing observation");
-   return {id,value};
-  }catch{return {id,value:null};}
+   return {id,value,failure:null};
+  }catch(e){return {id,value:null,failure:officialFailure(e)};}
  }));
- for(const {id,value} of results){
+ for(const {id,value,failure} of results){
   const old=store[id]??{},history=id==="openrouter"&&value?[...(Array.isArray(old.history)?old.history:[]),value].slice(-30):old.history;
-  const candidate={...old,attemptAt:now.toISOString(),status:value?"ACQUIRED":"UNAVAILABLE",...(value?{value,acquiredAt:now.toISOString()}:{}),...(history?{history}:{})};
+  const candidate={...old,attemptAt:now.toISOString(),status:value?"ACQUIRED":"UNAVAILABLE",failure,...(value?{value,acquiredAt:now.toISOString()}:{}),...(history?{history}:{})};
   if(Buffer.byteLength(JSON.stringify({...cache,publicOpportunities:{...store,[id]:candidate}}))>4900000){statuses[id]="CACHE_CAPACITY";continue;}
   store[id]=candidate;statuses[id]=candidate.status;
  }
@@ -98,6 +98,6 @@ export function readPublicOpportunities(cache:any,now:Date){
   const r=store[id],v=r?.value,at=r?.acquiredAt,age=+now-Date.parse(at??"");
   const valid=v&&Number.isFinite(age)&&age>=0;
   const status=!valid?"UNAVAILABLE":id==="finra"?(v.session===session?"CURRENT":"DATED"):id==="boc"?(+now-Date.parse(v.asOf)<=5*D?"RECENT_REFERENCE":"DATED"):age<=48*3600000?"RECENT_SNAPSHOT":"DATED";
-  return [id,{status,sourceUrl:config[id].url,attemptAt:r?.attemptAt??null,attemptStatus:r?.status??"NOT_RUN",value:valid?v:null,...(id==="openrouter"&&valid?{history:r.history??[]}:{} )}];
+  return [id,{status,sourceUrl:config[id].url,attemptAt:r?.attemptAt??null,attemptStatus:r?.status??"NOT_RUN",failure:r?.failure??null,value:valid?v:null,...(id==="openrouter"&&valid?{history:r.history??[]}:{} )}];
  }));
 }

@@ -1,3 +1,4 @@
+import {boundedText,officialFailure} from "./official-sources.ts";
 import {calculateEmaBand,EMA_PERIODS,EMA_WIDTHS} from "../core/ema-sd-levels.ts";
 import {stochRsi} from "../core/stoch-rsi.ts";
 // Official ECB daily observations, not broker closes. No trading, Quant, or equity-history promotion.
@@ -42,6 +43,23 @@ export function parseEcbReference(raw:string,expected:string):Point[]{
  }
  return [...rows].filter(([,r])=>codes.every(c=>r.has(c))).map(([date,r])=>({date,rates:codes.map(c=>r.get(c)!)})).sort((a,b)=>a.date.localeCompare(b.date)).slice(-1300);
 }
+export function parseEcbXml(raw:string,expected:string):Point[]{
+ if(/<!DOCTYPE|<!ENTITY/i.test(raw)||!raw.includes("http://www.ecb.int/vocabulary/2002-08-01/eurofxref")||!raw.includes("European Central Bank"))throw Error("Unexpected ECB XML");
+ const attr=(s:string,k:string)=>s.match(new RegExp("(?:^|\\s)"+k+"\\s*=\\s*['\"]([^'\"]*)['\"]"))?.[1]??"";
+ const seen=new Set<string>(),points:Point[]=[];
+ for(const m of raw.matchAll(/<Cube\b([^>]*\btime\s*=\s*['"][^'"]+['"][^>]*)>([\s\S]*?)<\/Cube>/g)){
+  const date=attr(m[1],"time");if(!valid(date)||seen.has(date))throw Error("Invalid ECB XML date");seen.add(date);
+  if(date>expected)continue;
+  const r=new Map<string,number>();
+  for(const c of m[2].matchAll(/<Cube\b([^>]*)\/>/g)){const code=attr(c[1],"currency");if(!(codes as readonly string[]).includes(code))continue;
+   const value=Number(attr(c[1],"rate"));if(!positive(value)||r.has(code))throw Error("Invalid ECB XML rate");r.set(code,value);
+  }
+  if(codes.every(c=>r.has(c))){if(!targetDay(date))throw Error("Unexpected ECB fixing day");points.push({date,rates:codes.map(c=>r.get(c)!)});}
+ }
+ if(!points.length)throw Error("Empty ECB XML");
+ return points.sort((a,b)=>a.date.localeCompare(b.date)).slice(-1300);
+}
+
 function readPoints(cache:any,expected:string):Point[]{
  const rows=cache?.ecbReference?.points;if(!Array.isArray(rows)||rows.length>1300)return [];
  const seen=new Set<string>();for(const p of rows){if(!valid(p?.date)||!targetDay(p.date)||p.date>expected||seen.has(p.date)||!Array.isArray(p.rates)||p.rates.length!==codes.length||!p.rates.every(positive))return [];seen.add(p.date);}
@@ -60,13 +78,13 @@ export function readEcbReference(cache:any,now:Date){
   const bands=EMA_PERIODS.flatMap((period,i)=>{const b=current?calculateEmaBand(closes,period,EMA_WIDTHS[i]):null;return b?.status==="READY"?[{period,...b}]:[];});
   return {symbol,price,asOf,status:current?"CURRENT_REFERENCE":asOf?"STALE_REFERENCE":"UNAVAILABLE",changePct:closes.length>1?(closes.at(-1)!/closes.at(-2)!-1)*100:null,bands,stochRsiD:current?stochRsi(closes).at(-1)?.d??null:null,sampleCount:tail.length};
  });
- return {source:"ECB euro foreign exchange reference rates; same-day derived crosses; research only",sourceUrl:"https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html",expected,asOf,status:current?"CURRENT_REFERENCE":asOf?"STALE_REFERENCE":"UNAVAILABLE",attemptAt:cache?.ecbReference?.attemptAt??null,rows,coverage:{total:rows.length,current:rows.filter(r=>r.status==="CURRENT_REFERENCE").length,allFour:rows.filter(r=>r.bands.length===4).length}};
+ return {source:"ECB euro foreign exchange reference rates; same-day derived crosses; research only",sourceUrl:"https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html",expected,asOf,status:current?"CURRENT_REFERENCE":asOf?"STALE_REFERENCE":"UNAVAILABLE",attemptAt:cache?.ecbReference?.attemptAt??null,route:cache?.ecbReference?.route??null,failure:cache?.ecbReference?.failure??null,rows,coverage:{total:rows.length,current:rows.filter(r=>r.status==="CURRENT_REFERENCE").length,allFour:rows.filter(r=>r.bands.length===4).length}};
 }
 export async function collectEcbReference(cache:any,transport:typeof fetch,now:Date){
  const expected=expectedEcbReference(now),old=readPoints(cache,expected),previous=readEcbReference(cache,now),last=Date.parse(cache?.ecbReference?.attemptAt??"");
  if(previous.coverage.allFour===pairs.length)return {cache,status:"CURRENT"};
  if(Number.isFinite(last)&&+now-last>=0&&+now-last<6*3600000)return {cache,status:"COOLDOWN"};
- let points=old,status="UNAVAILABLE";
+ let points=old,status="UNAVAILABLE",failure:string|null=null,route="SDMX_CSV";
  try{
   const start=old.length>=1000?day(Date.parse(old.at(-1)!.date)-14*D):day(+now-5*366*D);
   const url=ECB_FX_URL+"?startPeriod="+start+"&endPeriod="+expected+"&format=csvdata&detail=dataonly";
@@ -76,8 +94,12 @@ export async function collectEcbReference(cache:any,transport:typeof fetch,now:D
   try{while(true){const r=await reader.read();if(r.done)break;bytes+=r.value.byteLength;if(bytes>3000000)throw Error("ECB response too large");raw+=decoder.decode(r.value,{stream:true});}raw+=decoder.decode();}finally{await reader.cancel().catch(()=>{});}
   const fresh=parseEcbReference(raw,expected);
   if(fresh.length){const merged=new Map(old.map(p=>[p.date,p]));for(const p of fresh)merged.set(p.date,p);points=[...merged.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-1300);status=points.at(-1)?.date===expected?"ACQUIRED":"STALE_RETAINED";}
- }catch{}
- const next={...cache,ecbReference:{version:1,attemptAt:now.toISOString(),points}};
+ }catch(e){failure=officialFailure(e);}
+ if(points.at(-1)?.date!==expected){
+  const full=points.length<1000, url=new URL("https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist"+(full?"":"-90d")+".xml");
+  try{const fresh=parseEcbXml(await boundedText(url,transport,{accept:"application/xml,text/xml"},12000000,undefined,25000),expected);const merged=new Map(points.map(p=>[p.date,p]));for(const p of fresh)merged.set(p.date,p);points=[...merged.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-1300);route=full?"ECB_HISTORY_XML":"ECB_90D_XML";status=points.at(-1)?.date===expected?"ACQUIRED":"STALE_RETAINED";failure=null;}catch(e){failure=officialFailure(e);}
+ }
+ const next={...cache,ecbReference:{version:1,attemptAt:now.toISOString(),points,route,failure}};
  if(Buffer.byteLength(JSON.stringify(next))>4900000)return {cache,status:"CACHE_CAPACITY"};
  return {cache:next,status};
 }
