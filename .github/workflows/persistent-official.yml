@@ -15,6 +15,11 @@ on:
         description: "Include up to six Twelve Data requests and one grouped Massive request; confirm provider quota and private data rights"
         type: boolean
         default: false
+      probe_source:
+        description: "Select keyless diagnostic source (probe mode only)"
+        type: choice
+        options: [all, imf, ecb-full, imf-ecb-full]
+        default: all
   schedule:
     # 07:00, 12:30 and 18:30 Asia/Kuala_Lumpur (UTC+8), seven days a week.
     # Distinct trigger identities let a late job be attributed to its actual scheduled hour.
@@ -103,3 +108,5 @@ jobs:
           node-version: '22'
       - name: Diagnose keyless public sources without retaining data
         run: node --experimental-strip-types jobs/public-source-probe.ts
+        env:
+          PARETO_PROBE_SOURCE: ${{ inputs.probe_source }}

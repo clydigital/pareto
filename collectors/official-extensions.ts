@@ -142,6 +142,14 @@ export function parseImfGold(raw:string,now:Date){
  return {asOf:rows.map(r=>r.asOf).sort().at(-1),countries:[...goldCountries],rows,basis:"IMF_IL_PHYSICAL_REPORTED_RESERVE_VOLUME_NOT_PURCHASES_OR_GLOBAL_TOTAL"};
 }
 
+// The IMF endpoint returns structure-specific XML by default. The explicit
+// SDMX 3.0 vendor Accept header returned HTTP 500 on the hosted runner.
+export async function fetchImfGold(transport:typeof fetch,now:Date){
+ const u=new URL(IMF_GOLD);u.searchParams.set("startPeriod",String(now.getUTCFullYear()-2)+"-01");u.searchParams.set("endPeriod",now.toISOString().slice(0,7));
+ const raw=await boundedText(u,transport,{},2000000,undefined,20000);
+ return parseImfGold(raw,now);
+}
+
 const specs={imfgold:{source:"IMF International Liquidity",url:"https://data.imf.org/Datasets/IL",hours:72},mof:{source:"Japan Ministry of Finance",url:MOF,hours:23},jodi:{source:"JODI-Oil World Database",url:JODI,hours:72},boe:{source:"Bank of England",url:BOE,hours:12},gold:{source:"US Treasury Fiscal Data",url:GOLD,hours:72},nport:{source:"SEC N-PORT",url:NPORT,hours:168}} as const;
 type Id=keyof typeof specs;
 export async function collectOfficialExtensions(cache:any,transport:typeof fetch,now:Date,secAgent?:string){
@@ -152,7 +160,7 @@ export async function collectOfficialExtensions(cache:any,transport:typeof fetch
    if(id==="mof")value=await fetchMof(transport,now);
    else if(id==="jodi"){const yr=now.getUTCFullYear()-(now.getUTCMonth()<2?1:0),root="https://www.jodidata.org/_resources/files/downloads/oil-data/annual-csv/primary/";let raw:string;try{raw=await boundedText(new URL(root+"primaryyear"+yr+".csv"),transport,{accept:"text/csv, application/octet-stream, */*"},24000000,undefined,30000);}catch(e){if(officialFailure(e)!=="HTTP_404")throw e;raw=await boundedText(new URL(root+yr+".csv"),transport,{accept:"text/csv, application/octet-stream, */*"},24000000,undefined,30000);}value=parseJodi(raw,now);}
    else if(id==="boe")value=parseBoe(await boundedText(boeUrl(now),transport,{accept:"text/csv, application/csv"},1000000),now);
-   else if(id==="imfgold"){const u=new URL(IMF_GOLD);u.searchParams.set("startPeriod",String(now.getUTCFullYear()-2)+"-M01");u.searchParams.set("endPeriod",day(+now).slice(0,7).replace("-","-M"));value=parseImfGold(await boundedText(u,transport,{accept:"application/vnd.sdmx.structurespecificdata+xml;version=3.0"},2000000),now);}
+   else if(id==="imfgold")value=await fetchImfGold(transport,now);
    else if(id==="gold"){const u=new URL(GOLD);u.searchParams.set("sort","-record_date,src_line_nbr");u.searchParams.set("page[size]","104");value=parseGold(JSON.parse(await boundedText(u,transport,{accept:"application/json"},250000)),now);}
    else value=parseNport(await boundedText(new URL(NPORT),transport,{"user-agent":secAgent!,accept:"text/html"},1000000),now);
    if(store[id]?.value?.asOf>value.asOf)throw Error("Regressing period");
