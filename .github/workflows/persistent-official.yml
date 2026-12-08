@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Check storage / apply staged seed or collect official-source research"
+        description: "Check storage, collect official research, or diagnose keyless source retrieval"
         type: choice
-        options: [check, collect]
+        options: [check, collect, probe]
         default: check
       approve:
         description: "Confirm source terms and private retention (collect only)"
@@ -31,11 +31,11 @@ permissions:
 concurrency:
   # GitHub replaces an already-pending run in the same group. A push check must
   # not evict a scheduled collection. The database lease still fences all writes.
-  group: pareto-private-official-${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'collect')) && 'collect' || 'check' }}
+  group: pareto-private-official-${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'collect')) && 'collect' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'probe') && 'probe' || 'check' }}
   cancel-in-progress: false
 jobs:
   official:
-    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.PARETO_AUTO_OFFICIAL != 'no')
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.mode != 'probe') && (github.event_name != 'schedule' || vars.PARETO_AUTO_OFFICIAL != 'no')
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -86,3 +86,20 @@ jobs:
           name: creator-discovery
           path: creator-discovery.json
           retention-days: 7
+
+  source-probe:
+    # Manual diagnostic only: no storage, OIDC, credentials, or scheduled run.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'probe' && inputs.approve
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Diagnose keyless public sources without retaining data
+        run: node --experimental-strip-types jobs/public-source-probe.ts
