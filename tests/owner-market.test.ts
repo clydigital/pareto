@@ -43,3 +43,12 @@ test("watchdog ages a real scheduled receipt independently of manual revision an
 
 
 test("owner watchdog retains bounded delayed-slot receipt and ages it normally",()=>{const r={lastScheduledSlot:"2026-12-07T08:47:00Z",lastScheduledCommitAt:"2026-12-07T10:35:17Z",lastSlotDelayMinutes:107};const t=Date.parse("2026-12-07T10:36:00Z");assert.equal(refreshCollectionWatchdog(r,t)?.lastSlotDelayMinutes,107);assert.equal(refreshCollectionWatchdog(r,t)?.status,"SCHEDULE_COMMIT_VERIFIED");assert.equal(refreshCollectionWatchdog(r,Date.parse("2026-12-07T17:18:00Z"))?.status,"MISSED_OR_DELAYED");assert.equal(refreshCollectionWatchdog({...r,lastSlotDelayMinutes:999},t)?.lastSlotDelayMinutes,null);});
+
+
+test("browser watchdog ages the same new schedule and rejects obsolete slot identities",()=>{
+ const r={lastScheduledSlot:"2026-12-08T04:30:00Z",lastScheduledCommitAt:"2026-12-08T06:17:00Z",lastSlotDelayMinutes:107};
+ assert.equal(refreshCollectionWatchdog(r,Date.parse("2026-12-08T06:18:00Z"))?.status,"SCHEDULE_COMMIT_VERIFIED");
+ assert.equal(refreshCollectionWatchdog(r,Date.parse("2026-12-08T12:01:00Z"))?.expectedSlot,"2026-12-08T10:30:00.000Z");
+ assert.equal(refreshCollectionWatchdog(r,Date.parse("2026-12-08T12:01:00Z"))?.status,"MISSED_OR_DELAYED");
+ assert.equal(refreshCollectionWatchdog({...r,lastScheduledSlot:"2026-12-08T08:47:00Z",lastScheduledCommitAt:"2026-12-08T09:00:00Z"},Date.parse("2026-12-08T09:01:00Z"))?.status,"MISSED_OR_DELAYED");
+});
