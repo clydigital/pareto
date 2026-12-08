@@ -1136,7 +1136,7 @@ function hpNavButtons(items,attr,current,count){
  return items.map(([label,value])=>{const n=count(value);return '<button class="button hp-chip'+(current===label?" active":"")+'" data-'+attr+'="'+esc(label)+'" aria-pressed="'+(current===label)+'"'+(n===0&&current!==label?' disabled':"")+'>'+esc(label)+' <span>'+n+'</span></button>';}).join("");
 }
 function hpRankRender(groups,priority,inlineTabs=""){
- return groups.map((g,n)=>'<section class="hp-rank-section" id="hp-section-'+esc(g.key)+'">'+(inlineTabs&&n===0?inlineTabs:"")+(inlineTabs&&hpGroupBy==="Rank"?'<p class="small hp-rank-note">'+esc(g.note)+'</p>':'<div class="hp-rank-heading"><div><h3>'+esc(g.title)+' <span>'+g.rows.length+'</span></h3><p class="small">'+esc(g.note)+'</p></div><button class="button hp-back" data-hpjump="top">Top ↑</button></div>')+hpCompactRows(g.rows,null,priority)+'</section>').join("");
+ return groups.map((g,n)=>'<section class="hp-rank-section" id="hp-section-'+esc(g.key)+'" aria-label="'+esc(g.title)+'">'+(inlineTabs&&n===0?inlineTabs:"")+(inlineTabs&&hpGroupBy==="Rank"?'<p class="small hp-rank-note">'+esc(g.note)+'</p>':'<div class="hp-rank-heading"><div><h3>'+esc(g.title)+' <span>'+g.rows.length+'</span></h3><p class="small">'+esc(g.note)+'</p></div><button class="button hp-back" data-hpjump="top">Top ↑</button></div>')+hpCompactRows(g.rows,null,priority)+'</section>').join("");
 }
 function hotpicksPage(){
  const now=Date.now(),retained=!snapshot&&hotpicksLastPublic,source=snapshot??hotpicksLastPublic,v=source?.hotpicksV2;
