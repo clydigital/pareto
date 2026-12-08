@@ -16,3 +16,16 @@ test("expiry, missing qualification and retained publication are distinct",()=>{
  for(const [area,cause] of [["Market collection","FRESHNESS"],["Market Compass","QUALIFICATION"],["MacroPulse","PUBLICATION"],["Hotpicks","QUALIFICATION"],["Quant signal qualification","QUALIFICATION"]])assert.ok(r.some((x:any)=>x.area===area&&x.cause===cause),area);
 });
 test("freshness panel is wired into overview and health",()=>{assert.match(app,/decisionGapPanel\(snapshot,true\)/);assert.match(app,/decisionGapPanel\(snapshot\)/);});
+
+test("overnight report age, sign-in and no setups do not create urgent repair work",()=>{
+ const r=gaps({publicResearch:true,expectedSession:"2026-12-07",researchVault:{reports:[{lane:"MACRO",status:"PARTIAL",report_day:"2026-12-08",loggedAt:"2026-12-08T12:15:45Z"},{lane:"INVESTIGATION",status:"COMPLETE",report_day:"2026-12-08"}]},hotpicksV2:{watches:{state:"PARTIAL",validUntil:"2026-12-10",rows:[{displayState:"RESEARCH_WATCH",reviewBy:"2026-12-10"}]}}});
+ assert.ok(!r.some((x:any)=>["MacroPulse","Pareto investigation"].includes(x.area)&&x.cause==="FRESHNESS"));
+ assert.ok(r.some((x:any)=>x.area==="Exchange technicals"&&x.priority==="P1"));
+ assert.ok(r.some((x:any)=>x.area==="Hotpicks"&&x.priority==="P2"));
+});
+test("critical macro gaps and pending creators are targeted without a blanket repair mandate",()=>{
+ const r=gaps({expectedSession:"2026-12-07",macro:{metrics:[{id:"US_HY_OAS",value:null,status:"UNAVAILABLE"},{id:"US10Y_REAL",value:2,status:"CURRENT"}]},intelligence:{records:[{kind:"CREATOR",publishedAt:"2026-12-08T10:00:00Z",transcriptStatus:"UNAVAILABLE"}]}});
+ assert.ok(r.some((x:any)=>x.area==="Recovery confirmation"&&x.priority==="P1"&&x.evidence.includes("US_HY_OAS")));
+ assert.ok(r.some((x:any)=>x.area==="Macro metric breadth"&&x.priority==="P2"));
+ assert.ok(r.some((x:any)=>x.area==="Creator transcript backlog"&&x.priority==="P2"));
+});
