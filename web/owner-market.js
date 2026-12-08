@@ -5,7 +5,7 @@ import {PROJECT,PUBLIC_KEY} from "./hosted-config.js";
 import {expectedCollectionSlot,isCollectionSlot} from "./collection-schedule.js";
 import {SHARED_US_SYMBOLS,sharedMarket,readPowerTape,needsSharedFallback} from "./shared-market.js";
 import {CALLBACK,STORAGE_KEY,createFlow,consumeCallback,isDeskEntry,safeDeskHash} from "./hosted-pkce.js";
-const marketKeys=["rows","bulkMarket","fourHour","coverage","priceCoverage","quoteCoverage","compassQuotes","compassQuoteCoverage","technicalChanges","quantReadiness","radar","bulkReceipt","marketReceipt","sharedMarket","sharedHistoryRows","sharedBridgeRows","universeDaily","ecbReference","publicOpportunities"];
+const marketKeys=["rows","bulkMarket","fourHour","coverage","priceCoverage","quoteCoverage","compassQuotes","compassQuoteCoverage","technicalChanges","quantReadiness","radar","bulkReceipt","marketReceipt","sharedMarket","sharedHistoryRows","sharedBridgeRows","universeDaily","ecbReference","publicOpportunities","officialExtensions"];
 const date=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x));
 // Recompute scheduled-slot health at read time, even if the market snapshot
 // is from a prior session. Never certify a manual import as a schedule.
