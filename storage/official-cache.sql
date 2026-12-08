@@ -8,7 +8,7 @@ grant usage on schema pareto_research_private to pareto_research_worker,pareto_r
 create table pareto_research_private.official_cache (
  singleton boolean primary key default true check(singleton),
  revision bigint not null default 0 check(revision>=0),
- payload jsonb not null default '{}'::jsonb check(jsonb_typeof(payload)='object' and octet_length(payload::text)<=3000000),
+ payload jsonb not null default '{}'::jsonb check(jsonb_typeof(payload)='object' and octet_length(payload::text)<=5500000),
  last_attempt_at timestamptz,
  committed_at timestamptz,
  lease uuid,

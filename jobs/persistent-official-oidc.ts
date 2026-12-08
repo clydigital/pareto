@@ -48,14 +48,14 @@ async function publish(l:any,payload:any,now:Date){
  const retained=payload.sharedPowerTape;
  const due=retained?.session!==expected||!retained?.tape||Date.parse(retained.attemptAt)<=+now-6*3600000;
  let tape=retained?.session===expected?retained.tape:null;
- if(needsSharedFallback(native)&&expected&&due&&(!retained?.attemptAt||Date.parse(retained.attemptAt)<=+now-6*3600000||retained.session!==expected)){const next=await readPowerTape(expected,fetch,+now);tape=next??tape;const candidate={session:expected,attemptAt:now.toISOString(),tape};if(Buffer.byteLength(JSON.stringify({...payload,sharedPowerTape:candidate}))<=2570000)payload.sharedPowerTape=candidate;}
+ if(needsSharedFallback(native)&&expected&&due&&(!retained?.attemptAt||Date.parse(retained.attemptAt)<=+now-6*3600000||retained.session!==expected)){const next=await readPowerTape(expected,fetch,+now);tape=next??tape;const candidate={session:expected,attemptAt:now.toISOString(),tape};if(Buffer.byteLength(JSON.stringify({...payload,sharedPowerTape:candidate}))<=4900000)payload.sharedPowerTape=candidate;}
  const ledger=sanitizeLedger(context.sharedMarket??[],expected,sessions);
  if(needsSharedFallback(native))Object.assign(snapshot,{sharedMarket:sharedMarket(snapshot,ledger,tape,+now),sharedPowerTape:tape,sharedLedger:ledger});
  const archive=readEarningsArchive(context.earnings,now);
- if(archive.rows.length&&Buffer.byteLength(JSON.stringify({...payload,earningsArchive:archive.rows}))<=2600000){payload.earningsArchive=archive.rows;Object.assign(snapshot,{earningsArchive:archive});}
+ if(archive.rows.length&&Buffer.byteLength(JSON.stringify({...payload,earningsArchive:archive.rows}))<=5000000){payload.earningsArchive=archive.rows;Object.assign(snapshot,{earningsArchive:archive});}
  const prepared=prepareHostedPacket(snapshot,context,now);
  const candidate={...payload,researchPacket:{version:1,...prepared}};
- if(Buffer.byteLength(JSON.stringify(candidate))<=2600000){
+ if(Buffer.byteLength(JSON.stringify(candidate))<=5000000){
  Object.assign(payload,{researchPacket:candidate.researchPacket});
  preparation={status:"PREPARED_LOCAL_ONLY",asOf:now.toISOString(),hash:prepared.hash,sources:prepared.packet.sources.length,measurements:prepared.packet.measurements.length,priorTheses:prepared.packet.theses.length,gaps:prepared.packet.gaps,relationshipCoverage:prepared.relationshipReview.coverage,thesisChangeCoverage:prepared.thesisChangeReview.coverage,opportunityCoverage:prepared.opportunityReview.coverage};
  }else preparation={status:"SIZE_LIMIT"};
