@@ -29,3 +29,11 @@ test("XL current native history and guarded projected history remain separate; b
  assert.ok(u.changes.filter(e=>e.symbol==="XLP").every(e=>e.basis==="PROVISIONAL_CLOSE_BRIDGE"&&e.frame==="1D"&&e.kind!=="HOLD"&&e.id.startsWith("PROVISIONAL|")));
  assert.equal(JSON.stringify(histories),before);
 });
+
+import {BULK_HISTORY_ADDITIONS} from "../collectors/us-etf-history.ts";
+test("expansion reserves headroom and at most one new baseline per run",()=>{
+ const extra=new Set<string>(BULK_HISTORY_ADDITIONS),history=Object.fromEntries(HISTORY.filter(s=>!extra.has(s)).map(s=>[s,{}]));
+ const cache={entries:{"market-pilot":{value:{history}}}};
+ assert.ok(planHostedMarket(cache,now).filter(j=>j.lane==="history"&&extra.has(j.symbol)).length<=1);
+ assert.equal(planHostedMarket({...cache,padding:"x".repeat(2450001)},now).filter(j=>j.lane==="history"&&extra.has(j.symbol)).length,0);
+});

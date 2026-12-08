@@ -37,5 +37,5 @@ export function dailyUniverse(history:Record<string,unknown>,bulk:any,now:Date){
   }catch{return unavailable;}
  });
  const native=rows.filter(r=>r.basis==="NATIVE_HISTORY"),projected=rows.filter(r=>r.basis==="PROVISIONAL_CLOSE_BRIDGE");
- return {version:1,session,rows,changes:changes.sort((a,b)=>b.priority-a.priority||a.id.localeCompare(b.id)),coverage:{total:rows.length,prices:rows.filter(r=>positive(r.close)).length,native:native.length,projected:projected.length,nativeAllFour:native.filter(r=>r.bands.length===4&&r.bands.every(b=>b.warmup==="READY")).length}};
+ return {version:1,session,rows,changes:changes.sort((a,b)=>b.priority-a.priority||a.id.localeCompare(b.id)),coverage:{total:rows.length,prices:rows.filter(r=>positive(r.close)).length,stored:rows.filter(r=>Object.hasOwn(history,r.symbol)).length,native:native.length,projected:projected.length,nativeAllFour:native.filter(r=>r.bands.length===4&&r.bands.every(b=>b.warmup==="READY")).length}};
 }

@@ -35,7 +35,11 @@ export function planHostedMarket(cache:unknown,now:Date){
  const bulkReady=bulkCovered.size>=25;
  const add=(lane:Lane,symbol:string,due:boolean)=>{const key=lane+"|"+symbol,attempt=Date.parse(String(p.lastTried[key]??""));if(due&&(!Number.isFinite(attempt)||+now-attempt>=30*60000))jobs.push({lane,symbol,key});};
  const studySet=new Set<string>(QUANT_UNIVERSE),studyRepairs=new Set<string>();
+ // New baseline seeds must not exhaust headroom reserved for existing histories and official data.
+ const newUniverse=new Set<string>(BULK_HISTORY_ADDITIONS),canSeedNew=Buffer.byteLength(JSON.stringify(cache??{}))<=2450000;
+ const newSeed=(j:Job)=>newUniverse.has(j.symbol)&&!p.history[j.symbol];
  for(const s of HISTORY){
+  if(newUniverse.has(s)&&!p.history[s]&&!canSeedNew)continue;
   let current=false,repair=studySet.has(s)&&Object.hasOwn(p.history,s);
   try{
    const h=parseTwelveHistory(s,p.history[s],now),raw=obj(p.history[s]),recentAttempt=Date.parse(String(raw.retrievedAt??""));
@@ -78,7 +82,7 @@ export function planHostedMarket(cache:unknown,now:Date){
  const other=bulkReady?(compass.length?compass:q.slice(0,1)):q.slice(0,2);
  const reserve=6-other.length;
  // Second expansion slot only if at least four history slots exist, leaving room for two core histories.
- if(coreEstablished&&extra&&reserve>=4){const extra2=expansionDue.find(j=>j!==extra&&!p.history[j.symbol])??expansionDue.find(j=>j!==extra);if(extra2)rest.splice(Math.min(2,rest.length),0,extra2);}
+ if(coreEstablished&&extra&&reserve>=4){const eligibleSecond=expansionDue.filter(j=>j!==extra&&(!newSeed(extra)||!newSeed(j)));const extra2=eligibleSecond.find(j=>!p.history[j.symbol])??eligibleSecond[0];if(extra2)rest.splice(Math.min(2,rest.length),0,extra2);}
  // At most one prioritized provenance repair from existing history slots;
  // preserve core relationship and expansion reservations, and rotate by attempt.
  if(!protectedJobs.some(j=>studyRepairs.has(j.symbol))&&reserve-protectedJobs.length>=2){
