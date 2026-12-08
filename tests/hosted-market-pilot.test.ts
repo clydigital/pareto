@@ -42,3 +42,13 @@ test("weekend FX gap preserves quota and previously validated index input",()=>{
  const compass={SPX:{fixture:"exact index input"},NDX:{fixture:"exact index input"},UNKNOWN:{}};
  assert.deepEqual(marketInput({entries:{"market-pilot":{value:{compass}}}}).compass,{SPX:compass.SPX,NDX:compass.NDX});
 });
+
+import {studyRepairDepth} from "../jobs/hosted-market-pilot.ts";
+test("frozen-study repair requests enough completed bars to retain prior depth after unfinished candle exclusion",()=>{
+ assert.equal(studyRepairDepth("NVDA",1005),1010);
+ assert.equal(studyRepairDepth("MSFT",1005),1010);
+ assert.equal(studyRepairDepth("XLK",1005),1010);
+ assert.equal(studyRepairDepth("NVDA",0),COMPACT_HISTORY_BARS);
+ assert.equal(studyRepairDepth("SPY",2500),DEEP_HISTORY_BARS);
+ assert.equal(studyRepairDepth("NVDA",5000),DEEP_HISTORY_BARS);
+});
