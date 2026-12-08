@@ -26,6 +26,11 @@ on:
     - cron: '0 23 * * *'
     - cron: '30 4 * * *'
     - cron: '30 10 * * *'
+    # Conditional checks 103 minutes later: 08:43, 14:13, 20:13 MYT.
+    # The worker reads a private receipt and skips without provider calls when covered.
+    - cron: '43 0 * * *'
+    - cron: '13 6 * * *'
+    - cron: '13 12 * * *'
   push:
     branches: [main]
     # Push checks apply an explicitly staged maintenance seed only; no collection.
@@ -77,14 +82,14 @@ jobs:
           BLS_API_KEY: ${{ secrets.BLS_API_KEY }}
       - name: Collect public creator upload metadata
         continue-on-error: true
-        if: always() && !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'collect' && inputs.approve))
+        if: always() && !cancelled() && ((github.event_name == 'schedule' && github.event.schedule != '43 0 * * *' && github.event.schedule != '13 6 * * *' && github.event.schedule != '13 12 * * *') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'collect' && inputs.approve))
         timeout-minutes: 2
         # Discovery only; never blocks the core private collector.
         run: python3 jobs/creator-discovery.py
         env:
           YOUTUBE_DATA_API_KEY: ${{ secrets.YOUTUBE_DATA_API_KEY }}
       - name: Retain bounded public discovery receipt
-        if: always() && !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'collect' && inputs.approve))
+        if: always() && !cancelled() && ((github.event_name == 'schedule' && github.event.schedule != '43 0 * * *' && github.event.schedule != '13 6 * * *' && github.event.schedule != '13 12 * * *') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'collect' && inputs.approve))
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
