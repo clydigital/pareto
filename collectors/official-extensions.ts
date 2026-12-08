@@ -144,10 +144,17 @@ export function parseImfGold(raw:string,now:Date){
 
 // The IMF endpoint returns structure-specific XML by default. The explicit
 // SDMX 3.0 vendor Accept header returned HTTP 500 on the hosted runner.
-export async function fetchImfGold(transport:typeof fetch,now:Date){
+export async function fetchImfGold(transport:typeof fetch,now:Date,diagnose?:(representation:string,raw:string)=>void){
  const u=new URL(IMF_GOLD);u.searchParams.set("startPeriod",String(now.getUTCFullYear()-2)+"-01");u.searchParams.set("endPeriod",now.toISOString().slice(0,7));
  const raw=await boundedText(u,transport,{},2000000,undefined,20000);
- return parseImfGold(raw,now);
+ diagnose?.("DEFAULT",raw);
+ try{return parseImfGold(raw,now);}catch(e){
+  if(!(e instanceof Error)||e.message!=="Invalid IMF XML")throw e;
+  // One bounded same-publisher representation fallback; no retry of denied requests.
+  const xml=await boundedText(u,transport,{accept:"application/xml"},2000000,undefined,20000);
+  diagnose?.("XML",xml);
+  return parseImfGold(xml,now);
+ }
 }
 
 const specs={imfgold:{source:"IMF International Liquidity",url:"https://data.imf.org/Datasets/IL",hours:72},mof:{source:"Japan Ministry of Finance",url:MOF,hours:23},jodi:{source:"JODI-Oil World Database",url:JODI,hours:72},boe:{source:"Bank of England",url:BOE,hours:12},gold:{source:"US Treasury Fiscal Data",url:GOLD,hours:72},nport:{source:"SEC N-PORT",url:NPORT,hours:168}} as const;

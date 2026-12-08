@@ -48,8 +48,10 @@ export function parseEcbXml(raw:string,expected:string):Point[]{
  const attr=(s:string,k:string)=>s.match(new RegExp("(?:^|\\s)"+k+"\\s*=\\s*['\"]([^'\"]*)['\"]"))?.[1]??"";
  const seen=new Set<string>(),points:Point[]=[];
  for(const m of raw.matchAll(/<Cube\b([^>]*\btime\s*=\s*['"][^'"]+['"][^>]*)>([\s\S]*?)<\/Cube>/g)){
-  const date=attr(m[1],"time");if(!valid(date)||seen.has(date))throw Error("Invalid ECB XML date");seen.add(date);
-  if(date>expected)continue;
+  const date=attr(m[1],"time");if(!/^(?:1999|20\d{2})-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||day(Date.parse(date))!==date||seen.has(date))throw Error("Invalid ECB XML date");seen.add(date);
+  // Full archive starts in 1999. Only validate the fixing calendar and
+  // store matched legs inside the six-year rolling history window.
+  if(date>expected||date<day(Date.parse(expected)-6*366*D))continue;
   const r=new Map<string,number>();
   for(const c of m[2].matchAll(/<Cube\b([^>]*)\/>/g)){const code=attr(c[1],"currency");if(!(codes as readonly string[]).includes(code))continue;
    const value=Number(attr(c[1],"rate"));if(!positive(value)||r.has(code))throw Error("Invalid ECB XML rate");r.set(code,value);
@@ -95,11 +97,11 @@ export async function collectEcbReference(cache:any,transport:typeof fetch,now:D
   const fresh=parseEcbReference(raw,expected);
   if(fresh.length){const merged=new Map(old.map(p=>[p.date,p]));for(const p of fresh)merged.set(p.date,p);points=[...merged.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-1300);status=points.at(-1)?.date===expected?"ACQUIRED":"STALE_RETAINED";}
  }catch(e){failure=officialFailure(e);}
- if(points.at(-1)?.date!==expected){
-  const full=points.length<1000;
+ if(points.at(-1)?.date!==expected||contiguous(points,expected).length<1000){
+  const full=contiguous(points,expected).length<1000;
   for(const suffix of full?["","-90d"]:["-90d"]){
    const url=new URL("https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist"+suffix+".xml");
-   try{const fresh=parseEcbXml(await boundedText(url,transport,{accept:"application/xml,text/xml"},12000000,undefined,suffix?12000:25000),expected);const merged=new Map(points.map(p=>[p.date,p]));for(const p of fresh)merged.set(p.date,p);points=[...merged.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-1300);route=suffix?"ECB_90D_XML":"ECB_HISTORY_XML";status=points.at(-1)?.date===expected?"ACQUIRED":"STALE_RETAINED";failure=null;if(points.at(-1)?.date===expected)break;}catch(e){failure=officialFailure(e);if(/^HTTP_(401|403|429)$/.test(failure))break;}
+   try{const fresh=parseEcbXml(await boundedText(url,transport,{accept:"application/xml,text/xml"},12000000,undefined,suffix?12000:25000),expected);const merged=new Map(points.map(p=>[p.date,p]));for(const p of fresh)merged.set(p.date,p);points=[...merged.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-1300);route=suffix?"ECB_90D_XML":"ECB_HISTORY_XML";status=points.at(-1)?.date===expected?"ACQUIRED":"STALE_RETAINED";failure=null;if(points.at(-1)?.date===expected&&(!full||contiguous(points,expected).length>=1000||suffix===""))break;}catch(e){failure=officialFailure(e);if(/^HTTP_(401|403|429)$/.test(failure))break;}
   }
  }
  const next={...cache,ecbReference:{version:1,attemptAt:now.toISOString(),points,route,failure}};
