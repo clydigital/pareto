@@ -23,7 +23,11 @@ async function ecb(full=false){
  catch(e){report(full?"ECB_FULL":"ECB_90D",{status:"FAILED",failure:safe(e,["Unexpected ECB XML","Invalid ECB XML date","Invalid ECB XML rate","Unexpected ECB fixing day","Empty ECB XML"])});}
 }
 async function imf(){
- try{const r=await fetchImfGold(fetch,now);report("IMF",{status:"PARSED",asOf:r.asOf,countries:r.rows.map(x=>({country:x.country,asOf:x.asOf,count:x.rows.length}))});}
+ try{const r=await fetchImfGold(fetch,now,(representation,raw)=>{
+  const shape:any={representation,bytes:Buffer.byteLength(raw),xml:/^\s*(?:<\?xml|<[\w:]+)/i.test(raw),html:/^\s*(?:<!doctype|<html)/i.test(raw),structureSpecific:/StructureSpecificData\b/.test(raw),series:/<Series\b/.test(raw),observations:/<Obs\b/.test(raw),expectedDsd:raw.includes("DSD_IL.13.0.0"),ilStructure:raw.includes("DSD_IL"),goldIndicator:raw.includes("RGV_REVS")};
+  try{const j=JSON.parse(raw);const fields=["data","dataSets","structures","structure","meta","header","errors","message","status","code"];shape.json=true;shape.rootFields=fields.filter(k=>Object.hasOwn(j??{},k));shape.dataFields=fields.filter(k=>Object.hasOwn(j?.data??{},k));shape.datasetCount=Array.isArray(j?.data?.dataSets)?j.data.dataSets.length:Array.isArray(j?.dataSets)?j.dataSets.length:null;shape.structureCount=Array.isArray(j?.data?.structures)?j.data.structures.length:null;}catch{shape.json=false;}
+  report("IMF_REPRESENTATION",shape);
+ });report("IMF",{status:"PARSED",asOf:r.asOf,countries:r.rows.map(x=>({country:x.country,asOf:x.asOf,count:x.rows.length}))});}
  catch(e){report("IMF",{status:"FAILED",failure:safe(e,["Invalid IMF XML","Unexpected IMF series","Invalid IMF gold value","Invalid IMF observation period","No IMF gold observations"])});}
 }
 const selection=process.env.PARETO_PROBE_SOURCE??"all";
