@@ -16,15 +16,15 @@ on:
         type: boolean
         default: false
   schedule:
-    # 09:47, 16:47 and 23:47 Asia/Kuala_Lumpur (UTC+8), seven days a week.
+    # 07:00, 12:30 and 18:30 Asia/Kuala_Lumpur (UTC+8), seven days a week.
     # Distinct trigger identities let a late job be attributed to its actual scheduled hour.
-    - cron: '47 1 * * *'
-    - cron: '47 8 * * *'
-    - cron: '47 15 * * *'
+    - cron: '0 23 * * *'
+    - cron: '30 4 * * *'
+    - cron: '30 10 * * *'
   push:
     branches: [main]
     # Push checks apply an explicitly staged maintenance seed only; no collection.
-    paths: ['.github/workflows/persistent-official.yml', 'jobs/market-seed.ts', 'jobs/creator-discovery.py', 'jobs/private-cache-repack.ts', 'jobs/persistent-official-oidc.ts', 'jobs/hosted-market-pilot.ts', 'collectors/four-hour.ts', 'collectors/twelve-data-history.ts', 'collectors/massive-bulk-market.ts', 'collectors/incremental-history.ts', 'research/collection-watchdog.ts']
+    paths: ['.github/workflows/persistent-official.yml', 'jobs/market-seed.ts', 'jobs/creator-discovery.py', 'jobs/private-cache-repack.ts', 'jobs/persistent-official-oidc.ts', 'jobs/hosted-market-pilot.ts', 'collectors/four-hour.ts', 'collectors/twelve-data-history.ts', 'collectors/massive-bulk-market.ts', 'collectors/incremental-history.ts', 'research/collection-watchdog.ts', 'web/collection-schedule.js']
 permissions:
   contents: read
   id-token: write
