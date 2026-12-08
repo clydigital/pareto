@@ -2,6 +2,7 @@
 // owner session automatically adds market observations without a mode switch.
 // Existing Supabase RLS/Google PKCE remain the authorization boundary.
 import {PROJECT,PUBLIC_KEY} from "./hosted-config.js";
+import {expectedCollectionSlot,isCollectionSlot} from "./collection-schedule.js";
 import {SHARED_US_SYMBOLS,sharedMarket,readPowerTape,needsSharedFallback} from "./shared-market.js";
 import {CALLBACK,STORAGE_KEY,createFlow,consumeCallback,isDeskEntry,safeDeskHash} from "./hosted-pkce.js";
 const marketKeys=["rows","bulkMarket","fourHour","coverage","priceCoverage","quoteCoverage","compassQuotes","compassQuoteCoverage","technicalChanges","quantReadiness","radar","bulkReceipt","marketReceipt","sharedMarket","sharedHistoryRows","sharedBridgeRows","universeDaily","ecbReference"];
@@ -10,11 +11,10 @@ const date=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinit
 // is from a prior session. Never certify a manual import as a schedule.
 export function refreshCollectionWatchdog(receipt,now=Date.now()){
  if(!receipt||typeof receipt!=="object"||Array.isArray(receipt))return null;
- const midnight=Date.parse(new Date(now).toISOString().slice(0,10)+"T00:00:00Z");
- const due=Math.max(...[-1,0].flatMap(d=>[1,8,15].map(h=>midnight+d*86400000+h*3600000+47*60000)).filter(t=>t+90*60000<=now));
+ const due=expectedCollectionSlot(now);
  const stamp=x=>typeof x==="string"&&Number.isFinite(Date.parse(x))&&Date.parse(x)<=now?new Date(x).toISOString():null;
  const last=stamp(receipt.lastScheduledCommitAt),slot=stamp(receipt.lastScheduledSlot),allowed=new Set(["ACQUIRED","UPDATED","UNCHANGED","CACHED","NOT_DUE","NO_NEW_DATA","FAILED","SIZE_LIMIT_RETAINED","NOT_APPROVED","NO_CREDENTIAL","UNAVAILABLE","NOT_RUN","CONFIGURED","UNVERIFIED"]);
- return {status:!last?"UNVERIFIED":!slot||Date.parse(slot)<due||Date.parse(slot)>Date.parse(last)?"MISSED_OR_DELAYED":"SCHEDULE_COMMIT_VERIFIED",lastScheduledSlot:slot,lastSlotDelayMinutes:Number.isSafeInteger(receipt.lastSlotDelayMinutes)&&receipt.lastSlotDelayMinutes>=0&&receipt.lastSlotDelayMinutes<=360?receipt.lastSlotDelayMinutes:null,lastRunStartedAt:stamp(receipt.lastRunStartedAt),lastRunId:typeof receipt.lastRunId==="string"&&/^\d{1,20}$/.test(receipt.lastRunId)?receipt.lastRunId:null,expectedSlot:new Date(due).toISOString(),lastScheduledCommitAt:last,lastAcquiredMarketAt:stamp(receipt.lastAcquiredMarketAt),lastUsableOfficialAt:stamp(receipt.lastUsableOfficialAt),marketOutcome:allowed.has(receipt.marketOutcome)?receipt.marketOutcome:"UNVERIFIED",bulkOutcome:allowed.has(receipt.bulkOutcome)?receipt.bulkOutcome:"UNVERIFIED"};
+ return {status:!last?"UNVERIFIED":!slot||!isCollectionSlot(Date.parse(slot))||Date.parse(slot)<due||Date.parse(slot)>Date.parse(last)?"MISSED_OR_DELAYED":"SCHEDULE_COMMIT_VERIFIED",lastScheduledSlot:slot,lastSlotDelayMinutes:Number.isSafeInteger(receipt.lastSlotDelayMinutes)&&receipt.lastSlotDelayMinutes>=0&&receipt.lastSlotDelayMinutes<=360?receipt.lastSlotDelayMinutes:null,lastRunStartedAt:stamp(receipt.lastRunStartedAt),lastRunId:typeof receipt.lastRunId==="string"&&/^\d{1,20}$/.test(receipt.lastRunId)?receipt.lastRunId:null,expectedSlot:new Date(due).toISOString(),lastScheduledCommitAt:last,lastAcquiredMarketAt:stamp(receipt.lastAcquiredMarketAt),lastUsableOfficialAt:stamp(receipt.lastUsableOfficialAt),marketOutcome:allowed.has(receipt.marketOutcome)?receipt.marketOutcome:"UNVERIFIED",bulkOutcome:allowed.has(receipt.bulkOutcome)?receipt.bulkOutcome:"UNVERIFIED"};
 }
 export function overlayOwnerMarket(base,row,now=Date.now()){
  const s=row?.snapshot;
