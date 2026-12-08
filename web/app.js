@@ -1072,11 +1072,20 @@ function hpTechnicalModel(s,i,retained=false){
  const symbol=i.instrument.slice(3),rows=(s.rows??[]).filter(r=>r.symbol===symbol),session=s.expectedSession;
  const qualified=r=>r&&session&&r.status==="INDICATIVE"&&r.session===session&&r.scan?.asOf===session&&r.scan?.recentSessionQuality?.status==="VERIFIED"&&r.scan.recentSessionQuality.expectedSession===session&&!r.scan.recentSessionQuality.missingSessions?.length&&!r.scan.recentSessionQuality.unexpectedSessions?.length&&Number.isFinite(r.price)&&r.price>0;
  if(rows.length>1)return {state:"UNAVAILABLE",symbol};
- let r=rows[0],shared=false;
+ let r=rows[0],shared=false,provisional=false;
  if(!qualified(r)){
   const a=(s.sharedMarket?.rows??[]).filter(x=>x.symbol===symbol),h=a.length===1?a[0]:null,t=h?.technical;
-  if(!session||!h||h.session!==session||h.disagree!==false||t?.contractVersion!=="pareto-native-technicals/1"||t.asOf!==session||!Number.isFinite(h.technicalClose)||h.technicalClose<=0)return {state:"UNAVAILABLE",symbol};
-  shared=true;r={symbol,price:h.technicalClose,scan:{observations:Object.entries(t.frames??{}).flatMap(([frame,entries])=>Object.entries(entries??{}).map(([n,b])=>({frame,period:Number(n),multiplier:Number(n)<=50?1:Number(n)===100?0.5:0.25,asOf:session,ema:b.basis,lower:b.lower,upper:b.upper,warmup:b.warmup})))},momentum:Number.isFinite(t.stochRsiD)?[{frame:"D",d:t.stochRsiD,status:"INDICATIVE",asOf:session}]:[]};
+  const matched=session&&h&&h.session===session&&h.disagree===false&&t?.asOf===session&&Number.isFinite(h.technicalClose)&&h.technicalClose>0;
+  const native=matched&&t.contractVersion==="pareto-native-technicals/1";
+  const bridge=matched&&t.contractVersion==="pareto-close-bridge/1"&&typeof t.baselineSession==="string"&&t.baselineSession<session&&Number.isSafeInteger(t.appendedSessions)&&t.appendedSessions>=1&&t.appendedSessions<=7&&t.overlapSessions===3&&Object.keys(t.emaBands??{}).length>0;
+  if(!native&&!bridge){
+   const bulk=s.bulkMarket,closes=(bulk?.rows??[]).filter(b=>b.symbol===symbol&&b.session===session&&b.status==="COMPLETED_CLOSE"&&Number.isFinite(b.close)&&b.close>0);
+   if(session&&bulk?.session===session&&closes.length===1)return {state:"CLOSE_ONLY",symbol,session,close:closes[0].close,dated:retained||!!s.privateMarket?.stale};
+   return {state:"UNAVAILABLE",symbol};
+  }
+  shared=true;provisional=!!bridge;
+  const frames=bridge?{D:t.emaBands}:t.frames??{};
+  r={symbol,price:h.technicalClose,scan:{observations:Object.entries(frames).flatMap(([frame,entries])=>Object.entries(entries??{}).map(([n,b])=>({frame,period:Number(n),multiplier:Number(n)<=50?1:Number(n)===100?0.5:0.25,asOf:session,ema:b.basis,lower:b.lower,upper:b.upper,warmup:b.warmup})))},momentum:Number.isFinite(t.stochRsiD)?[{frame:"D",d:t.stochRsiD,status:"INDICATIVE",asOf:session}]:[]};
  }
  const bands=[],momentum=[];
  const periods={20:1,50:1,100:0.5,200:0.25};
@@ -1095,15 +1104,16 @@ function hpTechnicalModel(s,i,retained=false){
   if(h.crossedOn!==session||!["up","down"].includes(h.direction)||!["upper","lower","ema"].includes(h.boundary)||!Number.isSafeInteger(h.consecutiveCloses)||h.consecutiveCloses<1)continue;
   signals.push({frame:b.frame,period:b.period,label:h.boundary+" "+(h.direction==="up"?"cross up":"cross down"),state:String(h.status??"OBSERVED"),count:h.consecutiveCloses});
  }
- const changes=(s.technicalChanges?.items??[]).filter(e=>e.symbol===symbol&&e.asOf===session).slice(0,4);
+ const changes=provisional?[]:(s.technicalChanges?.items??[]).filter(e=>e.symbol===symbol&&e.asOf===session).slice(0,4);
  const levels=bands.flatMap(b=>["lower","ema","upper"].map(k=>({frame:b.frame,period:b.period,key:k,value:b[k]})));
  const nearest=(side)=>levels.filter(l=>side==="above"?l.value>r.price:l.value<r.price).sort((a,b)=>Math.abs(a.value-r.price)-Math.abs(b.value-r.price)||a.period-b.period)[0]??null;
- return {state:retained||s.privateMarket?.stale?"DATED":"COMPLETED",symbol,session,close:r.price,bands,momentum,signals:signals.slice(0,8),changes,above:nearest("above"),below:nearest("below"),shared};
+ return {state:provisional?"PROVISIONAL":retained||s.privateMarket?.stale?"DATED":"COMPLETED",dated:retained||!!s.privateMarket?.stale,symbol,session,close:r.price,bands,momentum,signals:provisional?[]:signals.slice(0,8),changes,above:nearest("above"),below:nearest("below"),shared};
 }
 function hpTechnicalCard(i){
  const t=hpTechnicalModel(snapshot,i,!!retainedRefreshAt);
  const title='<div class="hp-tech-title"><b>Technical card · levels &amp; signals</b><span class="small">Completed bars only</span></div>';
- if(!["COMPLETED","DATED"].includes(t.state)){
+ if(t.state==="CLOSE_ONLY")return '<section class="hp-tech">'+title+'<div class="hp-tech-head"><span class="price">'+fmt(t.close)+'</span><span class="small">'+esc(t.dated?"Dated completed close":"Completed close · not live")+' · '+esc(t.session)+'</span></div><p class="small">EMA/SD and Stoch RSI history unavailable for this exact instrument. No signals inferred.</p></section>';
+ if(!["COMPLETED","DATED","PROVISIONAL"].includes(t.state)){
  const msg=t.state==="OWNER_ACCESS"?"Connect authorized market data to see exact technical levels.":t.state==="NO_EXACT_SERIES"?"No exact validated market series; no proxy levels substituted.":"No matched, ready technical history for this instrument.";
  return '<section class="hp-tech">'+title+'<p class="small">'+esc(msg)+'</p>'+(snapshot&&t.state==="OWNER_ACCESS"&&["SIGNED_OUT","AUTH_FAILED"].includes(snapshot.marketAccess??"SIGNED_OUT")?btn("Connect exchange data","exchangeaccess","yes"):"")+'</section>';
  }
@@ -1115,7 +1125,7 @@ function hpTechnicalCard(i){
  const events=t.signals.map(x=>'<div class="small">'+esc(x.frame+" "+x.period+" · "+x.label+" · "+x.state.replaceAll("_"," ")+" · "+x.count+" close(s)")+'</div>').join("");
  const changes=t.changes.map(x=>'<div class="small">'+esc(x.frame+" · "+x.title)+" · "+esc(x.detail)+'</div>').join("");
  const crosses=t.momentum.filter(m=>["BULLISH","BEARISH"].includes(m.cross)).map(m=>'<div class="small">'+esc(m.frame+" Stoch RSI "+m.cross.toLowerCase()+" crossover · D "+fmt(m.d))+'</div>').join("");
- return '<section class="hp-tech">'+title+'<div class="hp-tech-head"><span class="price">'+price+'</span><span class="small">'+esc(t.state==="DATED"?"Dated snapshot · recheck":"Completed reference · not live")+' · '+esc(t.session)+(t.shared?" · shared native history":" · core scanner")+'</span></div>'+visuals+'<div class="hp-conditions"><div><b>Nearest band level above</b><p>'+level(t.above)+'</p></div><div><b>Nearest band level below</b><p>'+level(t.below)+'</p></div></div><div class="hp-tech-signals"><b>Observed scanner signals</b>'+ (events+changes+crosses||'<p class="small">No qualifying event in available observations.</p>')+'</div><details><summary>All D/W/M EMA levels &amp; momentum</summary>'+frames+'<div class="vertical-frames">'+["D","W","M"].map(f=>verticalMomentum(t.momentum.find(m=>m.frame===f),f)).join("")+'</div>'+(t.shared?"":btn("Full instrument","instrument",t.symbol))+'</details><p class="small">Band boundaries are reference levels, not validated support/resistance or entry targets. Indicator seed/chart parity and live trigger are not certified.</p></section>';
+ return '<section class="hp-tech">'+title+'<div class="hp-tech-head"><span class="price">'+price+'</span><span class="small">'+esc(t.state==="PROVISIONAL"?(t.dated?"Dated provisional projection":"Provisional daily projection · not verified"):t.state==="DATED"?"Dated snapshot · recheck":"Completed reference · not live")+' · '+esc(t.session)+(t.state==="PROVISIONAL"?" · close bridge":t.shared?" · shared native history":" · core scanner")+'</span></div>'+visuals+'<div class="hp-conditions"><div><b>Nearest band level above</b><p>'+level(t.above)+'</p></div><div><b>Nearest band level below</b><p>'+level(t.below)+'</p></div></div><div class="hp-tech-signals"><b>Observed scanner signals</b>'+ (t.state==="PROVISIONAL"?'<p class="small">Research-only projection; no native scanner or retest signals. Price adjustment parity is unverified. Weekly/monthly technicals unavailable.</p>':events+changes+crosses||'<p class="small">No qualifying event in available observations.</p>')+'</div><details><summary>'+(t.state==="PROVISIONAL"?"Daily projected EMA levels &amp; momentum":"All D/W/M EMA levels &amp; momentum")+'</summary>'+frames+'<div class="vertical-frames">'+["D","W","M"].map(f=>verticalMomentum(t.momentum.find(m=>m.frame===f),f)).join("")+'</div>'+(t.shared?"":btn("Full instrument","instrument",t.symbol))+'</details><p class="small">Band boundaries are reference levels, not validated support/resistance or entry targets. Indicator seed/chart parity and live trigger are not certified.</p></section>';
 }
 function hpFundamentalCard(i){
  const evidence=(i.evidence??[]).filter(e=>["ISSUER","OFFICIAL_MACRO","OTHER_PRIMARY","EVENT"].includes(e.family));
