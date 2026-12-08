@@ -96,8 +96,11 @@ export async function collectEcbReference(cache:any,transport:typeof fetch,now:D
   if(fresh.length){const merged=new Map(old.map(p=>[p.date,p]));for(const p of fresh)merged.set(p.date,p);points=[...merged.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-1300);status=points.at(-1)?.date===expected?"ACQUIRED":"STALE_RETAINED";}
  }catch(e){failure=officialFailure(e);}
  if(points.at(-1)?.date!==expected){
-  const full=points.length<1000, url=new URL("https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist"+(full?"":"-90d")+".xml");
-  try{const fresh=parseEcbXml(await boundedText(url,transport,{accept:"application/xml,text/xml"},12000000,undefined,25000),expected);const merged=new Map(points.map(p=>[p.date,p]));for(const p of fresh)merged.set(p.date,p);points=[...merged.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-1300);route=full?"ECB_HISTORY_XML":"ECB_90D_XML";status=points.at(-1)?.date===expected?"ACQUIRED":"STALE_RETAINED";failure=null;}catch(e){failure=officialFailure(e);}
+  const full=points.length<1000;
+  for(const suffix of full?["","-90d"]:["-90d"]){
+   const url=new URL("https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist"+suffix+".xml");
+   try{const fresh=parseEcbXml(await boundedText(url,transport,{accept:"application/xml,text/xml"},12000000,undefined,suffix?12000:25000),expected);const merged=new Map(points.map(p=>[p.date,p]));for(const p of fresh)merged.set(p.date,p);points=[...merged.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-1300);route=suffix?"ECB_90D_XML":"ECB_HISTORY_XML";status=points.at(-1)?.date===expected?"ACQUIRED":"STALE_RETAINED";failure=null;if(points.at(-1)?.date===expected)break;}catch(e){failure=officialFailure(e);if(/^HTTP_(401|403|429)$/.test(failure))break;}
+  }
  }
  const next={...cache,ecbReference:{version:1,attemptAt:now.toISOString(),points,route,failure}};
  if(Buffer.byteLength(JSON.stringify(next))>4900000)return {cache,status:"CACHE_CAPACITY"};

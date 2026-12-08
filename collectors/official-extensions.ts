@@ -146,7 +146,7 @@ const specs={imfgold:{source:"IMF International Liquidity",url:"https://data.imf
 type Id=keyof typeof specs;
 export async function collectOfficialExtensions(cache:any,transport:typeof fetch,now:Date,secAgent?:string){
  const store={...(cache?.officialExtensions??{})},statuses:Record<string,string>={};
- const due=(Object.keys(specs) as Id[]).filter(id=>{const age=+now-Date.parse(store[id]?.attemptAt??"");if(Number.isFinite(age)&&age>=0&&age<specs[id].hours*3600000){statuses[id]="COOLDOWN";return false;}if(id==="nport"&&!secAgent?.trim()){statuses[id]="SEC_USER_AGENT_REQUIRED";return false;}return true;});
+ const due=(Object.keys(specs) as Id[]).filter(id=>{const prior=store[id],age=+now-Date.parse(prior?.attemptAt??"");const retryHours=prior?.status==="ACQUIRED"?specs[id].hours:/^HTTP_(401|403|429)$/.test(prior?.status??"")?specs[id].hours:Math.min(specs[id].hours,6);if(Number.isFinite(age)&&age>=0&&age<retryHours*3600000){statuses[id]="COOLDOWN";return false;}if(id==="nport"&&!secAgent?.trim()){statuses[id]="SEC_USER_AGENT_REQUIRED";return false;}return true;});
  const results=await Promise.all(due.map(async id=>{
   try{let value:any;
    if(id==="mof")value=await fetchMof(transport,now);
