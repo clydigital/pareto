@@ -253,13 +253,69 @@ export function readHotpicksV2(reports,expectedSession,now=Date.now(),readState=
  };
  return {state:latest.hotpicks_validation==="VALID"?"PUBLISHED":"LATEST_INVALID",watches:resolve("watches"),leads:resolve("leads"),stories:resolve("stories")};
 }
+
+// Gap dispositions reuse the delivered research packet, not a second writer.
+// Only an explicit, source-dated transition can count as a reported closure.
+const gapCauses=["ACQUISITION","FRESHNESS","CALCULATION","QUALIFICATION","PUBLICATION","ACCESS","GENUINE_UNCERTAINTY"];
+const gapStates=["OPEN","IN_PROGRESS","RESOLVED","DEFERRED","NOT_DUE","ACCESS_REQUIRED","UNVERIFIED"];
+const gapOwners=["MACRO","COLLECTOR","AI16","EVENTS","CREATOR","INVESTIGATION","POWERSTACK","PUBLICATION","OWNER"];
+const gapChecks=["NOT_VERIFIED","SOURCE_CHECKED","QUALIFICATION_CHECKED","READBACK_CHECKED"];
+const gapKey=x=>typeof x==="string"&&/^[a-z0-9][a-z0-9_.:-]{0,79}$/.test(x);
+function parseGapReview(p,now){
+ if(!p||p.version!==1||!Number.isFinite(date(p.asOf))||date(p.asOf)>now||!Array.isArray(p.rows)||p.rows.length>3)return null;
+ const keys=new Set(),rows=[];
+ for(const x of p.rows){
+  if(!x||!gapKey(x.key)||keys.has(x.key)||!["PARETO","POWERSTACK","SHARED"].includes(x.product)||!["P0","P1","P2","P3"].includes(x.priority)||!gapCauses.includes(x.cause)||!gapStates.includes(x.status)||!gapOwners.includes(x.owner)||!gapChecks.includes(x.verification)||!text(x.area,100)||!text(x.impact,220)||!text(x.closureTest,220)||!text(x.evidence,300)||!(x.sourceDate===null||sourceDay(x.sourceDate)&&Date.parse(x.sourceDate)<=date(p.asOf))||!(x.priorMarker===null||marker(x.priorMarker))||!Array.isArray(x.sourceLinks)||x.sourceLinks.length>3||!x.sourceLinks.every(safeLink)||new Set(x.sourceLinks).size!==x.sourceLinks.length)return null;
+  if(x.status==="RESOLVED"){
+   if(!x.priorMarker||!x.sourceDate||x.verification==="NOT_VERIFIED"||x.reviewBy!==null||x.verification==="SOURCE_CHECKED"&&!x.sourceLinks.length)return null;
+   if(["PUBLICATION","ACCESS"].includes(x.cause)&&x.verification!=="READBACK_CHECKED"||["QUALIFICATION","CALCULATION"].includes(x.cause)&&x.verification!=="QUALIFICATION_CHECKED")return null;
+  }else if(!Number.isFinite(date(x.reviewBy))||date(x.reviewBy)<=date(p.asOf)||date(x.reviewBy)-date(p.asOf)>7*DAY)return null;
+  const r={key:x.key,product:x.product,area:x.area,priority:x.priority,cause:x.cause,owner:x.owner,status:x.status,impact:x.impact,closureTest:x.closureTest,evidence:x.evidence,sourceDate:x.sourceDate,priorMarker:x.priorMarker,reviewBy:x.reviewBy,verification:x.verification,sourceLinks:x.sourceLinks};
+  if(sensitive.test(JSON.stringify(r)))return null;
+  keys.add(r.key);rows.push(r);
+ }
+ return {version:1,asOf:p.asOf,rows};
+}
+export function gapHistory(reports,now=Date.now()){
+ const result={status:"NO_REVIEW_RECEIPTS",rows:[],receipts:0,invalid:0,conflicts:0,reportedResolved:0,unlinked:0,open:0,reviewDue:0};
+ const byKey=new Map(),seen=new Map(),bad=new Set();
+ for(const r of (Array.isArray(reports)?reports:[]).slice(0,150)){
+  if(!r||r.lane!=="INVESTIGATION"||!marker(r.marker)||r.status==="UNAVAILABLE")continue;
+  if(r.gap_validation==="INVALID"){result.invalid++;continue;}
+  if(r.gap_validation!=="VALID")continue;
+  const p=parseGapReview(r.gap_review,now);
+  if(!p){result.invalid++;continue;}
+  const sig=JSON.stringify(p);
+  if(seen.has(r.marker)){if(seen.get(r.marker).sig!==sig)bad.add(r.marker);continue;}
+  seen.set(r.marker,{sig,p});
+ }
+ for(const [m,{p}] of seen){if(bad.has(m)){result.conflicts++;continue;}result.receipts++;
+  for(const row of p.rows){const g=byKey.get(row.key)??[];g.push({...row,marker:m,asOf:p.asOf});byKey.set(row.key,g);}
+ }
+ for(const rows of byKey.values()){
+  rows.sort((a,b)=>date(b.asOf)-date(a.asOf)||a.marker.localeCompare(b.marker));
+  const latest=rows[0],sig=x=>{const {marker,...rest}=x;return JSON.stringify(rest);};
+  if(rows.some(x=>date(x.asOf)===date(latest.asOf)&&sig(x)!==sig(latest))){result.conflicts++;continue;}
+  const prior=rows.find(x=>x.marker===latest.priorMarker&&date(x.asOf)<date(latest.asOf)&&x.product===latest.product&&x.cause===latest.cause);
+  const linked=!!prior,closure=latest.status==="RESOLVED"&&linked&&prior.status!=="RESOLVED"&&prior.status!=="NOT_DUE";
+  const state=latest.status==="RESOLVED"?(closure?"REPORTED_RESOLVED":"UNLINKED_CLOSURE"):latest.status;
+  if(closure)result.reportedResolved++;else if(state==="UNLINKED_CLOSURE")result.unlinked++;else if(!["NOT_DUE","ACCESS_REQUIRED"].includes(state))result.open++;
+  const due=state!=="REPORTED_RESOLVED"&&Number.isFinite(date(latest.reviewBy))&&date(latest.reviewBy)<=now;if(due)result.reviewDue++;
+  result.rows.push({...latest,state,linked,due,history:rows.slice(0,8).map(x=>({marker:x.marker,asOf:x.asOf,status:x.status,verification:x.verification}))});
+ }
+ result.rows.sort((a,b)=>a.priority.localeCompare(b.priority)||date(b.asOf)-date(a.asOf)||a.key.localeCompare(b.key));
+ if(result.receipts)result.status="BOUNDED_REPORT_HISTORY";
+ return result;
+}
+
 function parseAttentionBlock(raw,now){
  try{if(typeof raw!=="string"||raw.length>22000)throw Error();const p=JSON.parse(raw);if(p?.version!==1||!Array.isArray(p.findings)||p.findings.length>4)throw Error();
  const findings=p.findings.map(x=>parseFinding(x,now));
  if(findings.some(x=>!x)||new Set(findings.map(x=>x.eventKey)).size!==findings.length)throw Error();
  const ideas=p.ideasToday===undefined?null:parseIdeasEdition(p.ideasToday,now);
  const hotpicks=p.hotpicksV3!==undefined?parseHotpicksV3(p.hotpicksV3,now):p.hotpicksV2===undefined?null:parseHotpicksV2(p.hotpicksV2,now);
- return {findings,validation:"VALID",ideas_today:ideas,ideas_validation:p.ideasToday===undefined?"ABSENT":ideas?"VALID":"INVALID",hotpicks_v2:hotpicks,hotpicks_validation:p.hotpicksV3===undefined&&p.hotpicksV2===undefined?"ABSENT":hotpicks?"VALID":"INVALID"};
+ const gaps=p.gapReview===undefined?null:parseGapReview(p.gapReview,now);
+ return {findings,validation:"VALID",gap_review:gaps,gap_validation:p.gapReview===undefined?"ABSENT":gaps?"VALID":"INVALID",ideas_today:ideas,ideas_validation:p.ideasToday===undefined?"ABSENT":ideas?"VALID":"INVALID",hotpicks_v2:hotpicks,hotpicks_validation:p.hotpicksV3===undefined&&p.hotpicksV2===undefined?"ABSENT":hotpicks?"VALID":"INVALID"};
  }catch{return {findings:[],validation:"INVALID"};}
 }
 // Existing public context response includes only excerpts of real report
@@ -270,7 +326,7 @@ export function readAttentionArchive(input,now=Date.now()){
  for(const r of input.reports){
   if(!r||!marker(r.marker)||r.key!=="report:"+r.marker||seen.has(r.marker)||!["INVESTIGATION","MACRO","AI16","EVENTS","CREATOR"].includes(r.lane)||!["PARTIAL","LIMITED","RECOVERED","COMPLETE"].includes(r.status)||!sourceDay(r.report_day))continue;
   seen.add(r.marker);const a=parseAttentionBlock(r.handoff,now);
-  out.push({marker:r.marker,lane:r.lane,status:r.status,report_day:r.report_day,archivedAttention:true,attention_findings:a.findings,attention_validation:a.validation});
+  out.push({marker:r.marker,lane:r.lane,status:r.status,report_day:r.report_day,archivedAttention:true,attention_findings:a.findings,attention_validation:a.validation,gap_review:a.gap_review??null,gap_validation:a.gap_validation??"ABSENT"});
  }
  return out;
 }
