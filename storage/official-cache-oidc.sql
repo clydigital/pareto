@@ -5,7 +5,14 @@ grant select on pareto_research_private.official_cache to service_role;
 grant update(revision,payload,last_attempt_at,committed_at,lease,lease_until) on pareto_research_private.official_cache to service_role;
 create function public.pareto_cache_check() returns jsonb
 language sql stable security invoker set search_path='' as $$
- select jsonb_build_object('status','CONNECTED','revision',revision,'committedAt',committed_at)
+ select jsonb_build_object('status','CONNECTED','revision',revision,'committedAt',committed_at,
+ 'recovery',jsonb_build_object(
+  'version',1,
+  'marketAcquiredAt',case when payload->'marketReceipt'->>'status'='ACQUIRED' then payload->'marketReceipt'->>'asOf' end,
+  'bulkAcquiredAt',case when payload->'bulkReceipt'->>'status'='ACQUIRED' then payload->'bulkReceipt'->>'asOf' end,
+  'lastAcquiredMarketAt',payload->'scheduledCollection'->>'lastAcquiredMarketAt',
+  'lastRecoveryTarget',payload->'scheduledCollection'->>'lastRecoveryTarget'
+ ))
  from pareto_research_private.official_cache where singleton
 $$;
 create function public.pareto_cache_acquire() returns jsonb
