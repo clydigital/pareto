@@ -74,3 +74,21 @@ test("established cache repairs nine legacy study histories in bounded rotating 
  assert.equal(repaired.size,9);
  assert.equal(quantReadiness(histories,now).readyForReview,9);
 });
+
+import {quantCacheMeasurement} from "../core/quant-cache-measurement.ts";
+import {measureFrozenReentry} from "../core/quant-frozen-measurement.ts";
+import {parseTwelveHistory} from "../collectors/twelve-data-history.ts";
+test("automatic cached measurement executes the actual kernel but never qualifies or writes signals",()=>{
+ const raw=packTwelveHistory("SPY",make("SPY"),now);
+ const hist={SPY:raw,QQQ:make("QQQ",1001),SMH:{...make("SMH"),provenance:"CONNECTOR_CSV_PLUS_EXACT_REFERENCE"}};
+ const r=quantCacheMeasurement(hist,now);
+ assert.equal(r.total,9);assert.equal(r.measured,1);assert.equal(r.qualified,0);assert.equal(r.signalPresence,"UNKNOWN");assert.equal(r.ledgerMutated,false);
+ const row=r.rows.find(x=>x.symbol==="SPY");
+ assert.equal(row?.status,"MEASURED_UNQUALIFIED");
+ assert.deepEqual(row?.measurement,measureFrozenReentry(parseTwelveHistory("SPY",raw,now).bars.map(b=>b.close)));
+ assert.ok(row?.blockers.includes("CANONICAL_SEED_NOT_INDEPENDENTLY_VERIFIED"));
+ assert.ok(row?.blockers.includes("CORPORATE_ACTION_PARITY_NOT_INDEPENDENTLY_VERIFIED"));
+ assert.equal(r.rows.find(x=>x.symbol==="QQQ")?.measurement,null);
+ assert.equal(r.rows.find(x=>x.symbol==="SMH")?.measurement,null);
+ assert.ok(!JSON.stringify(r).includes("compressedValues"));
+});
