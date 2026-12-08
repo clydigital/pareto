@@ -31,3 +31,28 @@ export function identifyCollectionSlot(startedAt,attempt,now,cron){
  const found=[-1,0].flatMap(n=>candidates.map(([h,m])=>slot(d+n*day,h,m))).filter(s=>valid(s,legacy)&&s<=t&&t-s<=maxAge);
  return found.length?new Date(Math.max(...found)).toISOString():null;
 }
+
+// Three conditional recovery checks, deliberately off the hour. A recovery
+// commit is never credited as a primary scheduled occurrence.
+export const COLLECTION_RECOVERY_MYT=Object.freeze(["08:43","14:13","20:13"]);
+const RECOVERY={"43 0 * * *":[0,43],"13 6 * * *":[6,13],"13 12 * * *":[12,13]};
+export function isRecoveryCron(cron){return typeof cron==="string"&&Object.hasOwn(RECOVERY,cron);}
+export function recoveryTargetSlot(startedAt,attempt,now,cron){
+ const t=typeof startedAt==="string"?Date.parse(startedAt):NaN;
+ if(!isRecoveryCron(cron)||attempt!==1||!Number.isFinite(t)||!Number.isFinite(now)||t>now)return null;
+ const [h,m]=RECOVERY[cron],d=midnight(t);
+ const candidates=[-1,0].map(n=>slot(d+n*day,h,m)).filter(x=>x<=t&&t-x<=120*minute);
+ if(!candidates.length)return null;
+ const target=Math.max(...candidates)-103*minute;
+ return target>=CUTOVER&&isCollectionSlot(target)?new Date(target).toISOString():null;
+}
+export function collectionRecoveryDecision(check,target,now){
+ const t=typeof target==="string"?Date.parse(target):NaN,r=check?.recovery;
+ if(!isCollectionSlot(t)||!Number.isFinite(now)||t>now||check?.status!=="CONNECTED"||r?.version!==1)return "UNVERIFIED";
+ const dates=[r.marketAcquiredAt,r.bulkAcquiredAt,r.lastAcquiredMarketAt,r.lastRecoveryTarget];
+ // Invalid or future provenance must fail closed; null means no receipt.
+ if(dates.some(x=>x!==null&&x!==undefined&&(typeof x!=="string"||!Number.isFinite(Date.parse(x))||Date.parse(x)>now)))return "UNVERIFIED";
+ if(dates.slice(0,3).some(x=>typeof x==="string"&&Date.parse(x)>=t))return "ACQUISITION_ALREADY_RECORDED";
+ if(typeof r.lastRecoveryTarget==="string"&&Date.parse(r.lastRecoveryTarget)>=t)return "RECOVERY_ALREADY_COMMITTED";
+ return "RECOVER";
+}

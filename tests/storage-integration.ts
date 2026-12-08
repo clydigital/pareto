@@ -47,6 +47,15 @@ console.log("Persistent official cache: cooldown, fenced commit, readback, read-
 
 sql("create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls; create schema auth; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$; grant usage on schema auth to authenticated; insert into auth.users values('11111111-1111-4111-8111-111111111111');");
 sql(readFileSync(new URL("../storage/official-cache-oidc.sql",import.meta.url),"utf8"));
+sql(readFileSync(new URL("../storage/collection-recovery-check.sql",import.meta.url),"utf8"));
+const recoveryCheck=JSON.parse(sql("set role service_role;select public.pareto_cache_check();"));
+assert.equal(recoveryCheck.status,"CONNECTED");
+assert.equal(recoveryCheck.recovery.version,1);
+assert.equal(recoveryCheck.recovery.marketAcquiredAt,null);
+assert.equal(recoveryCheck.recovery.lastRecoveryTarget,null);
+sql("set role anon;select public.pareto_cache_check();",admin,false);
+sql("set role authenticated;select public.pareto_cache_check();",admin,false);
+
 sql(readFileSync(new URL("../storage/dashboard-snapshot.sql",import.meta.url),"utf8"));
 assert.equal(sql("set role authenticated;select count(*) from public.pareto_dashboard_snapshot;"),"0");
 sql("set role anon;select * from public.pareto_dashboard_snapshot;",admin,false);
