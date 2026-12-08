@@ -888,7 +888,7 @@ function decisionGapRows(s,now=Date.now()){
  else if(!c&&s.publicResearch&&!s.privateMarket)add("Market collection","P1","ACCESS","UNKNOWN","Private collection metadata unavailable","Check Data Health; no assumption of stale exchange data","data-health");
  else if(c&&c.session!==expected)add("Market collection","P0","FRESHNESS","REVIEW DUE","Stored "+c.session+"; expected "+expected,"Refresh existing completed-session collector","data-health");
  else if(c&&Number.isSafeInteger(c.prices)&&Number.isSafeInteger(c.priceTotal)&&c.prices<c.priceTotal)add("Market collection","P1","ACQUISITION","PARTIAL",c.prices+"/"+c.priceTotal+" completed closes","Investigate uncovered instruments only","data-health");
- if(s.publicResearch&&!s.privateMarket)add("Exchange technicals","P0","ACCESS",s.marketAccess==="READ_FAILED"?"READ FAILED":"OWNER ACCESS REQUIRED","Public coverage is not evidence of missing private history","Connect authorized data or retry existing reader","ema-scanner");
+ if(s.publicResearch&&!s.privateMarket)add("Exchange technicals","P1","ACCESS",s.marketAccess==="READ_FAILED"?"READ FAILED":"OWNER ACCESS REQUIRED","Public coverage is not evidence of missing private history","Connect authorized data or retry existing reader","ema-scanner");
  const horizonRows=list(s.biases).flatMap(b=>list(b.horizons).map(h=>({b,h})));
  const gaps=horizonRows.filter(({h})=>h.status!=="CURRENT"||!h.assessment||(h.assessment.reviewBy&&(!(Number.isFinite(Date.parse(h.assessment.reviewBy)))||Date.parse(h.assessment.reviewBy)<=now)));
  if(gaps.length||!horizonRows.length)add("Market Compass","P1","QUALIFICATION","REVIEW DUE",gaps.length+"/"+horizonRows.length+" horizons lack current approved judgment"+(gaps.length?" · "+gaps.map(({b,h})=>b.label+" "+h.label).join(", "):""),"Review only unapproved or expired horizons; retain qualitative countercases","overview");
@@ -900,15 +900,20 @@ function decisionGapRows(s,now=Date.now()){
    const state=s.delivery?.["report:"+lane]?.state;
    if(state==="RETAINED"||state==="UNAVAILABLE")add(label,"P1","PUBLICATION","READ DEGRADED","Reader "+state+"; report date "+(latest?.report_day??"unknown"),"Retry existing report read; do not rerun research blindly","data-health");
    else if(!latest)add(label,"P1","ACQUISITION","UNKNOWN","No readable report date","Check existing research lane and publication receipt","intelligence");
-   else if(today-Date.parse(latest.report_day)>=maxDays*day)add(label,"P1","FRESHNESS","REVIEW DUE","Report day "+latest.report_day+" (not observation timestamp)","Review changed evidence in this lane","intelligence");
+   else if(now-(clock(latest.loggedAt)??(Date.parse(latest.report_day)+day-8*3600000))>=maxDays*day)add(label,"P1","FRESHNESS","REVIEW DUE","Report day "+latest.report_day+"; archive age only, not observation or missed slot","Review material evidence; verify actual eligible schedule separately","intelligence");
    else if(latest.status!=="COMPLETE")add(label,"P2","QUALIFICATION","PARTIAL","Latest "+latest.status+" report · "+latest.report_day,"Read limitations; elevate only decision-changing gaps","intelligence");
   }
  }
+ const metrics=list(s.macro?.metrics),critical=["US_HY_OAS","US_CCC_OAS","US10Y_REAL","US10Y"],missingCritical=critical.filter(id=>{const m=metrics.find(x=>x.id===id);return !m||!Number.isFinite(m.value)||["UNAVAILABLE","STALE_OR_LAGGED"].includes(m.status);});
+ if(metrics.length&&missingCritical.length)add("Recovery confirmation","P1","ACQUISITION","PARTIAL",missingCritical.join(", ")+" unavailable or lagged","Check official release vintage and lawful credit/rate sources; retain proxy distinction","market-conditions");
+ if(metrics.length){const gaps=metrics.filter(m=>!Number.isFinite(m.value)||["UNAVAILABLE","STALE_OR_LAGGED"].includes(m.status));if(gaps.length)add("Macro metric breadth","P2","ACQUISITION","PARTIAL",gaps.length+"/"+metrics.length+" missing or lagged; not all decision-critical","Prioritize only metrics tied to active theses; do not blindly refill all","market-conditions");}
+ const creators=list(s.intelligence?.records).filter(r=>r.kind==="CREATOR"&&clock(r.publishedAt)!==null),pending=creators.filter(r=>!["FULL","PARTIAL"].includes(r.transcriptStatus));
+ if(pending.length)add("Creator transcript backlog","P2","ACQUISITION","PENDING",pending.length+" discovered videos without usable transcript","Creator lane: prioritize eligible new material videos under existing caps","creator-intelligence");
  const hp=s.hotpicksV2?.watches;
  if(hp){const rows=list(hp.rows),due=rows.filter(r=>r.displayState==="REVIEW_DUE"||Date.parse(r.reviewBy)<=now);
   if(hp.state==="REVIEW_DUE"||Date.parse(hp.validUntil)<=now||due.length)add("Hotpicks","P1","FRESHNESS","REVIEW DUE",due.length+" watches due; edition "+(hp.asOf??"unknown"),"Recheck dated watches and invalidations","hotpicks");
   else if(hp.state==="CONFLICT")add("Hotpicks","P0","QUALIFICATION","CONFLICT","Conflicting research editions","Resolve source conflict before using rankings","hotpicks");
-  else if(rows.length&&!rows.some(r=>r.displayState==="CONDITIONAL_SETUP"))add("Hotpicks","P0","QUALIFICATION","NO QUALIFIED SETUP",rows.length+" watches; no qualified conditional setup","Confirm exact current tape, trigger, risk and tradability before qualification","hotpicks");
+  else if(rows.length&&!rows.some(r=>r.displayState==="CONDITIONAL_SETUP"))add("Hotpicks","P2","QUALIFICATION","NO QUALIFIED SETUP",rows.length+" watches; no qualified conditional setup (valid outcome)","Check specific promising candidates only; never force a setup","hotpicks");
  }else if(s.publicResearch)add("Hotpicks","P1","PUBLICATION","UNKNOWN","No validated watch edition loaded","Check existing investigation output and reader","hotpicks");
  const q=s.quantReadiness;
  if(q&&Array.isArray(q.rows)){
@@ -922,7 +927,7 @@ function decisionGapRows(s,now=Date.now()){
 /* End freshness triage v1 */
 function decisionGapPanel(s,expanded=false){
  const rows=decisionGapRows(s),p0=rows.filter(x=>x.priority==="P0").length,p1=rows.filter(x=>x.priority==="P1").length;
- const body='<p class="small">Decision-specific blockers are not system failures. A recent report does not refresh its underlying observations. Review thresholds are advisory; no acquisition or qualification is triggered.</p>'+table(["Priority / cause","Area / state","Observed gap","Next action"],rows.map(x=>[esc(x.priority+" · "+x.cause),esc(x.area+" · "+x.state),esc(x.evidence),esc(x.action)+" "+btn("Open","page",x.page)]));
+ const body='<p class="small">Decision-specific blockers are not system failures. A recent report does not refresh its underlying observations. Review thresholds are advisory, not missed-slot judgments; no acquisition or qualification is triggered.</p>'+table(["Priority / cause","Area / state","Observed gap","Next action"],rows.map(x=>[esc(x.priority+" · "+x.cause),esc(x.area+" · "+x.state),esc(x.evidence),esc(x.action)+" "+btn("Open","page",x.page)]));
  return card("Freshness & decision gaps",'<div class="inside"><p><b>'+p0+' decision blockers · '+p1+' material review items</b> · '+rows.length+' total detected</p>'+(expanded?body:'<details><summary>What needs updating?</summary>'+body+'</details>')+'</div>',"Detection only · existing data, no new provider calls");
 }
 
