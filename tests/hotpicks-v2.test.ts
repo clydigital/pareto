@@ -118,6 +118,10 @@ test("Hotpicks exact technical card respects owner boundary, session and native 
  const t=read({...s,rows:[],sharedMarket:{rows:[shared]}});assert.equal(t.shared,true);assert.equal(t.bands.length,1);assert.equal(t.signals.length,0);
  assert.equal(read({...s,rows:[],sharedMarket:{rows:[{...shared,disagree:true}]}}).state,"UNAVAILABLE");
  assert.equal(read({...s,rows:[],sharedMarket:{rows:[{...shared,technical:{...shared.technical,contractVersion:"pareto-close-bridge/1"}}]}}).state,"UNAVAILABLE");
+ const bridge={...shared,technical:{contractVersion:"pareto-close-bridge/1",asOf:session,baselineSession:"2026-12-03",appendedSessions:1,overlapSessions:3,emaBands:{20:{basis:100,lower:95,upper:105,warmup:"READY"}},stochRsiD:85}};
+ const p=read({...s,rows:[],sharedMarket:{rows:[bridge]},technicalChanges:{items:[{symbol:"UNSEEN",asOf:session}]}});assert.equal(p.state,"PROVISIONAL");assert.equal(p.bands.length,1);assert.equal(p.momentum.length,1);assert.equal(p.signals.length,0);assert.equal(p.changes.length,0);
+ assert.equal(read({...s,rows:[],sharedMarket:{rows:[{...bridge,disagree:true}]}}).state,"UNAVAILABLE");
+ assert.equal(read({...s,rows:[],bulkMarket:{session,rows:[{symbol:"UNSEEN",session,status:"COMPLETED_CLOSE",close:102}]}}).state,"CLOSE_ONLY");
  assert.match(app,/hpTechnicalCard\(i\)\+hpFundamentalCard\(i\)/);assert.match(app,/Trade reasoning/);
 });
 
