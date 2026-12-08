@@ -36,7 +36,7 @@ export function planHostedMarket(cache:unknown,now:Date){
  const add=(lane:Lane,symbol:string,due:boolean)=>{const key=lane+"|"+symbol,attempt=Date.parse(String(p.lastTried[key]??""));if(due&&(!Number.isFinite(attempt)||+now-attempt>=30*60000))jobs.push({lane,symbol,key});};
  const studySet=new Set<string>(QUANT_UNIVERSE),studyRepairs=new Set<string>();
  // New baseline seeds must not exhaust headroom reserved for existing histories and official data.
- const newUniverse=new Set<string>(BULK_HISTORY_ADDITIONS),canSeedNew=Buffer.byteLength(JSON.stringify(cache??{}))<=2450000;
+ const newUniverse=new Set<string>(BULK_HISTORY_ADDITIONS),canSeedNew=Buffer.byteLength(JSON.stringify(cache??{}))<=4700000;
  const newSeed=(j:Job)=>newUniverse.has(j.symbol)&&!p.history[j.symbol];
  for(const s of HISTORY){
   if(newUniverse.has(s)&&!p.history[s]&&!canSeedNew)continue;
@@ -131,7 +131,7 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  if(merged.status!=="ACQUIRED"){p.history[s]=merged.record;results.push({id:s,status:merged.status});continue;}
  p.history[s]=merged.record;
  const candidate={...c,entries:{...c.entries,"market-pilot":cacheEntry(p,clock(),c.entries["market-pilot"])}};
- if(Buffer.byteLength(JSON.stringify(candidate))>2570000){p.history[s]=priorRaw;results.push({id:s,status:"CACHE_LIMIT_RETAINED"});continue;}
+ if(Buffer.byteLength(JSON.stringify(candidate))>4900000){p.history[s]=priorRaw;results.push({id:s,status:"CACHE_LIMIT_RETAINED"});continue;}
  results.push({id:s,status:"ACQUIRED"});continue;
  }
  const h=parseTwelveHistory(sym,next,clock());
@@ -141,7 +141,7 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  const packed=packTwelveHistory(sym,{...next,fullReconciledAt:next.retrievedAt},clock());p.history[s]=packed;
  // Do not lose other successful acquisitions if this symbol exceeds capacity.
  const candidate={...c,entries:{...c.entries,"market-pilot":cacheEntry(p,clock(),c.entries["market-pilot"])} };
- if(Buffer.byteLength(JSON.stringify(candidate))>2570000){if(priorRaw===undefined)delete p.history[s];else p.history[s]=priorRaw;results.push({id:s,status:"CACHE_LIMIT_RETAINED"});continue;}
+ if(Buffer.byteLength(JSON.stringify(candidate))>4900000){if(priorRaw===undefined)delete p.history[s];else p.history[s]=priorRaw;results.push({id:s,status:"CACHE_LIMIT_RETAINED"});continue;}
  }else if(lane==="compass"){
  const id=s as CompassId,next=await fetchCompassQuote(id,key,bounded,clock),q=parseCompassQuote(id,next,clock()),old=parseCompassQuote(id,p.compass[id],clock());
  if(q.price===null||old.observedAt&&q.observedAt!<old.observedAt)throw Error("Quote not newer");
@@ -158,6 +158,6 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  }
  
  const next={...c,entries:{...c.entries,"market-pilot":cacheEntry(p,clock(),c.entries["market-pilot"])}};
- if(Buffer.byteLength(JSON.stringify(next))>2600000)return {cache,receipt:{status:"SIZE_LIMIT_RETAINED",attempts,results:results.map(r=>r.status==="ACQUIRED"?{...r,status:"CACHE_LIMIT_RETAINED"}:r)}};
+ if(Buffer.byteLength(JSON.stringify(next))>5000000)return {cache,receipt:{status:"SIZE_LIMIT_RETAINED",attempts,results:results.map(r=>r.status==="ACQUIRED"?{...r,status:"CACHE_LIMIT_RETAINED"}:r)}};
  return {cache:next,receipt:{status:!plan.length?"NOT_DUE":results.some(r=>r.status==="ACQUIRED")?"ACQUIRED":"NO_NEW_DATA",attempts,results}};
 }

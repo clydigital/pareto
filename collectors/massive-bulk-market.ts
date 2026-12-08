@@ -83,7 +83,7 @@ export async function collectBulkMarket(cache:unknown,env:NodeJS.ProcessEnv,tran
   p.days[session]={...next,closes:{...p.days[session]?.closes,...next.closes}};status="ACQUIRED";
  }catch{}
  const entries=obj(c.entries),next={...c,entries:{...entries,"bulk-market":cacheEntry(p,clock(),entries["bulk-market"])}};
- if(Buffer.byteLength(JSON.stringify(next))>2600000)return {cache,status:"SIZE_LIMIT_RETAINED"};
+ if(Buffer.byteLength(JSON.stringify(next))>5000000)return {cache,status:"SIZE_LIMIT_RETAINED"};
  return {cache:next,status};
 }
 
@@ -105,6 +105,6 @@ export function importBulkMarketSeed(cache:unknown,raw:unknown,now:Date){
   results.push({id:session,status:"ACQUIRED"});
  }
  const entries=obj(c.entries),next={...c,connectorSeedId:s.id,entries:{...entries,"bulk-market":cacheEntry(p,now,entries["bulk-market"])},bulkReceipt:{status:results.some(r=>r.status==="ACQUIRED")?"CONNECTOR_SEED":"EXPIRED_SEED",asOf:retrieved.toISOString()}};
- if(Buffer.byteLength(JSON.stringify(next))>2600000)throw Error("Bulk seed exceeds cache bound");
+ if(Buffer.byteLength(JSON.stringify(next))>5000000)throw Error("Bulk seed exceeds cache bound");
  return {payload:next,results};
 }

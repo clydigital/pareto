@@ -40,12 +40,12 @@ export function importMarketSeed(cache:unknown,raw:unknown,now:Date){
  const prior=p.history[symbol];
  p.history[symbol]=packTwelveHistory(symbol,next,now);
  const candidate={...c,entries:{...c.entries,"market-pilot":cacheEntry(p,now,c.entries?.["market-pilot"])}};
- if(Buffer.byteLength(JSON.stringify(candidate))>2570000){if(prior===undefined)delete p.history[symbol];else p.history[symbol]=prior;results.push({id:symbol,status:"CACHE_LIMIT_RETAINED"});continue;}
+ if(Buffer.byteLength(JSON.stringify(candidate))>4900000){if(prior===undefined)delete p.history[symbol];else p.history[symbol]=prior;results.push({id:symbol,status:"CACHE_LIMIT_RETAINED"});continue;}
  results.push({id:symbol,status:"ACQUIRED"});
  }catch{results.push({id:symbol,status:"UNAVAILABLE"});}
  }
  if(!results.some(r=>r.status==="ACQUIRED"||r.status==="RETAINED_NEWER"))throw Error("No validated seed histories");
  const payload={...c,connectorSeedId:s.id,entries:{...c.entries,"market-pilot":cacheEntry(p,now,c.entries?.["market-pilot"])},marketReceipt:{status:"CONNECTOR_SEED",asOf:new Date(s.retrievedAt).toISOString(),attempts:0,results}};
- if(Buffer.byteLength(JSON.stringify(payload))>2600000)throw Error("Seed exceeds cache bound");
+ if(Buffer.byteLength(JSON.stringify(payload))>5000000)throw Error("Seed exceeds cache bound");
  return {payload,results};
 }

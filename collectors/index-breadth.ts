@@ -48,7 +48,7 @@ export async function collectIndexBreadth(cache:any,transport:typeof fetch,now:D
   }
  }catch{}
  const next={...cache,indexBreadth:{version:1,attemptAt:now.toISOString(),attemptSession:expected,status,series}};
- if(Buffer.byteLength(JSON.stringify(next))>2650000)return {cache,status:"CACHE_CAPACITY"};
+ if(Buffer.byteLength(JSON.stringify(next))>5000000)return {cache,status:"CACHE_CAPACITY"};
  return {cache:next,status};
 }
 export function mergeIndexBreadthRadar<T extends ReturnType<typeof buildDivergenceRadar>>(radar:T,cache:unknown,now:Date):T{

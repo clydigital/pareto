@@ -35,12 +35,12 @@ export function importFourHourSeed(cache:unknown,raw:unknown,now:Date){
  if(h.status!=="INDICATIVE"||h.gapCount!==0||h.sampleCount<100)throw Error("4H not current or has recent gaps");
  if(old.asOf&&h.asOf&&old.asOf>h.asOf||old.asOf===h.asOf&&old.sampleCount>=h.sampleCount){results.push({id:symbol,status:"RETAINED_NEWER"});continue;}
  const prior=p.fourHour[symbol];p.fourHour[symbol]=packFourHour(symbol,next,now);
- if(Buffer.byteLength(JSON.stringify({...c,entries:{...c.entries,"market-pilot":cacheEntry(p,now,c.entries?.["market-pilot"])}}))>2570000){if(prior===undefined)delete p.fourHour[symbol];else p.fourHour[symbol]=prior;results.push({id:symbol,status:"CACHE_LIMIT_RETAINED"});continue;}
+ if(Buffer.byteLength(JSON.stringify({...c,entries:{...c.entries,"market-pilot":cacheEntry(p,now,c.entries?.["market-pilot"])}}))>4900000){if(prior===undefined)delete p.fourHour[symbol];else p.fourHour[symbol]=prior;results.push({id:symbol,status:"CACHE_LIMIT_RETAINED"});continue;}
  results.push({id:symbol,status:"ACQUIRED"});
  }catch{results.push({id:symbol,status:"UNAVAILABLE"});}
  }
  if(!results.some(r=>["ACQUIRED","RETAINED_NEWER"].includes(r.status)))throw Error("No validated 4H seeds");
  const payload={...c,connectorSeedId:s.id,entries:{...c.entries,"market-pilot":cacheEntry(p,now,c.entries?.["market-pilot"])},marketReceipt:{status:"CONNECTOR_SEED",asOf:new Date(capture).toISOString(),attempts:0,results}};
- if(Buffer.byteLength(JSON.stringify(payload))>2600000)throw Error("Seed exceeds bound");
+ if(Buffer.byteLength(JSON.stringify(payload))>5000000)throw Error("Seed exceeds bound");
  return {payload,results};
 }
