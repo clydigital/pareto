@@ -41,3 +41,35 @@ test("new schedule preserves historical attribution and uses exact distinct UTC 
  assert.equal(morning.lastSlotDelayMinutes,80);
  assert.equal(collectionWatchdog(morning,new Date("2026-12-09T00:31:00Z")).status,"SCHEDULE_COMMIT_VERIFIED");
 });
+
+import {recoveryTargetSlot,collectionRecoveryDecision,isRecoveryCron} from "../web/collection-schedule.js";
+import {recordRecoveryCollection} from "../research/collection-watchdog.ts";
+test("recovery has bounded exact trigger identity and does not masquerade as primary",()=>{
+ const now=new Date("2026-12-09T00:44:00Z"),target="2026-12-08T23:00:00.000Z";
+ assert.equal(recoveryTargetSlot(now.toISOString(),1,+now,"43 0 * * *"),target);
+ assert.equal(recoveryTargetSlot(now.toISOString(),2,+now,"43 0 * * *"),null);
+ assert.equal(recoveryTargetSlot("2026-12-09T03:01:00Z",1,Date.parse("2026-12-09T03:01:00Z"),"43 0 * * *"),null);
+ assert.equal(isRecoveryCron("0 23 * * *"),false);
+ assert.equal(recoveryTargetSlot(now.toISOString(),1,+now,"0 23 * * *"),null);
+ assert.equal(recoveryTargetSlot("2026-12-09T06:13:00Z",1,Date.parse("2026-12-09T06:13:00Z"),"13 6 * * *"),"2026-12-09T04:30:00.000Z");
+ const base=recordScheduledCollection({},"schedule",at,true,true,official,market,"NOT_DUE",{startedAt:at.toISOString(),attempt:1,runId:"123"});
+ const r=recordRecoveryCollection(base,target,now,{status:"ACQUIRED"},"NOT_DUE","124");
+ assert.equal(r.lastScheduledSlot,base.lastScheduledSlot);
+ assert.equal(r.lastScheduledCommitAt,base.lastScheduledCommitAt);
+ assert.equal(r.lastRecoveryTarget,target);
+ assert.equal(collectionWatchdog(r,now).status,"MISSED_OR_DELAYED");
+ assert.equal(collectionWatchdog(r,now).lastRecoveryTarget,target);
+ const next=recordScheduledCollection(r,"schedule",new Date("2026-12-09T04:32:00Z"),true,true,official,market,"NOT_DUE",{startedAt:"2026-12-09T04:32:00Z",attempt:1,cron:"30 4 * * *",runId:"125"});
+ assert.equal(next.lastRecoveryTarget,target);
+});
+test("recovery preflight fails closed and avoids duplicate acquisitions",()=>{
+ const target="2026-12-08T23:00:00.000Z",now=Date.parse("2026-12-09T00:44:00Z");
+ const r={status:"CONNECTED",recovery:{version:1,marketAcquiredAt:null,bulkAcquiredAt:null,lastAcquiredMarketAt:"2026-12-08T15:46:44.515Z",lastRecoveryTarget:null}};
+ assert.equal(collectionRecoveryDecision(r,target,now),"RECOVER");
+ assert.equal(collectionRecoveryDecision({status:"CONNECTED"},target,now),"UNVERIFIED");
+ assert.equal(collectionRecoveryDecision({...r,recovery:{...r.recovery,marketAcquiredAt:"2026-12-08T23:05:00Z"}},target,now),"ACQUISITION_ALREADY_RECORDED");
+ assert.equal(collectionRecoveryDecision({...r,recovery:{...r.recovery,bulkAcquiredAt:"2026-12-08T23:05:00Z"}},target,now),"ACQUISITION_ALREADY_RECORDED");
+ assert.equal(collectionRecoveryDecision({...r,recovery:{...r.recovery,lastRecoveryTarget:target}},target,now),"RECOVERY_ALREADY_COMMITTED");
+ assert.equal(collectionRecoveryDecision({...r,recovery:{...r.recovery,marketAcquiredAt:"2026-12-09T01:00:00Z"}},target,now),"UNVERIFIED");
+ assert.equal(collectionRecoveryDecision({...r,recovery:{...r.recovery,marketAcquiredAt:"invalid"}},target,now),"UNVERIFIED");
+});
