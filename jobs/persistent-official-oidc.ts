@@ -1,3 +1,4 @@
+import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
 import {collectStocktwitsNews} from "../collectors/stocktwits-news.ts";
 import {collectOfficialExtensions} from "../collectors/official-extensions.ts";
 import {collectPublicOpportunities} from "../collectors/public-opportunities.ts";
@@ -45,6 +46,8 @@ async function call(op:string,args:Record<string,unknown>={}){
 }
 async function publish(l:any,payload:any,now:Date){
  const snapshot=officialDashboard(payload,now);
+ const u=snapshot.universeDaily,core=["SPY","QQQ","GLD","SMH"];
+ payload.technicalHealth={version:1,session:u.session,asOf:now.toISOString(),revision:l.revision+1,stored:u.coverage.stored,total:u.coverage.total,coreReady:core.filter(symbol=>u.rows.some(r=>r.symbol===symbol&&r.basis==="NATIVE_HISTORY"&&r.bands.some(b=>b.period===50&&b.warmup==="READY"))).length,coreTotal:core.length};
  const native=sharedMarket(snapshot,[],null,+now);Object.assign(snapshot,{sharedMarket:native});
  let preparation:any={status:"UNAVAILABLE"};
  try{
@@ -91,7 +94,7 @@ try{
   // Fail closed when the exact recovery trigger, approvals or private readback are unavailable.
   let decision="UNVERIFIED";
   if(recoveryTarget&&mode==="collect"&&process.env.PARETO_OFFICIAL_APPROVED==="yes"&&(activation.eligible||bulkActivation.eligible)){
-   decision=collectionRecoveryDecision(await call("check"),recoveryTarget,Date.now());
+   decision=collectionRecoveryDecision(await call("check"),recoveryTarget,Date.now(),expectedHomeEtfSession(new Date()));
   }
   await stage("RECOVERY",decision,recoveryTarget??"unknown slot");
   if(decision!=="RECOVER")mode="recovery_skip";
