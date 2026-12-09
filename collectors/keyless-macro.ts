@@ -46,9 +46,9 @@ export function parseFinancialStress(raw:string,now:Date){
 }
 const hours:Record<Source,number>={tic:24,tff:24,fedPolicy:6,fedSpeech:6,financialStress:24,secPress:6,secSuspensions:6};
 const safeClock=(v:any,now:Date)=>typeof v==="string"&&Number.isFinite(Date.parse(v))&&Date.parse(v)<=+now+60000?v:null;
-export async function collectKeylessMacro(cache:any,transport:typeof fetch,now:Date,secAgent?:string){
+export async function collectKeylessMacro(cache:any,transport:typeof fetch,now:Date,secAgent?:string,onlyStress=false){
  const store={...(cache.keylessMacro?.version===1?cache.keylessMacro.sources:{})},statuses:Record<string,string>={};
- const results=await Promise.all((Object.keys(MACRO_KEYLESS_URLS) as Source[]).map(async id=>{
+ const results=await Promise.all((onlyStress?["financialStress"] as Source[]:Object.keys(MACRO_KEYLESS_URLS) as Source[]).map(async id=>{
  const prev=store[id]??{},isSec=id==="secPress"||id==="secSuspensions";if(isSec&&(!secAgent||!/@/.test(secAgent)||secAgent.length>=200))return {id,status:"CONTACT_REQUIRED",next:{...prev,status:"CONTACT_REQUIRED"}};const last=safeClock(prev.attemptedAt,now);if(last&&+now-Date.parse(last)<hours[id]*H||Number.isFinite(Date.parse(prev.blockedUntil))&&Date.parse(prev.blockedUntil)>+now&&Date.parse(prev.blockedUntil)<=+now+7*D)return {id,status:"COOLDOWN",next:null};
  let next:any={...prev,attemptedAt:now.toISOString(),status:"FAILED",blockedUntil:null};
  try{const body=await boundedText(id==="tff"?tffUrl():id==="financialStress"?stressUrl(now):new URL(MACRO_KEYLESS_URLS[id]),transport,{Accept:id==="tff"?"application/json":id==="tic"?"text/plain":id==="financialStress"?"text/csv":"application/rss+xml, application/xml, text/xml","User-Agent":isSec?secAgent!:"Pareto research (+https://github.com/clydigital/pareto)"},id==="tff"?1800000:400000,undefined,10000);
