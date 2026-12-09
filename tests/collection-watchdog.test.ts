@@ -98,3 +98,14 @@ test("provider-aligned morning cutover preserves past slots and does not invent 
  const unchanged="2026-12-10T06:15:00Z";
  assert.equal(recoveryTargetSlot(unchanged,1,stamp(unchanged),"13 6 * * *"),"2026-12-10T04:30:00.000Z");
 });
+
+test("technical recovery cannot be skipped by unrelated quote acquisition",()=>{
+ const target="2026-12-09T04:30:00.000Z",now=Date.parse("2026-12-09T06:13:00Z");
+ const h={version:1,session:"2026-12-08",asOf:"2026-12-09T05:00:00Z",prices:113,total:113,stored:77,native:10,coreReady:0,coreTotal:4};
+ const r={version:1,marketAcquiredAt:h.asOf,bulkAcquiredAt:h.asOf,lastAcquiredMarketAt:h.asOf,lastRecoveryTarget:null,technicalRefresh:h};
+ const decision=(v:any)=>collectionRecoveryDecision({status:"CONNECTED",recovery:v},target,now,"2026-12-08");
+ assert.equal(decision(r),"RECOVER");assert.equal(decision({...r,technicalRefresh:null}),"RECOVER");
+ assert.equal(decision({...r,lastRecoveryTarget:target}),"RECOVERY_ALREADY_COMMITTED");
+ assert.equal(decision({...r,technicalRefresh:{...h,stored:113,native:113,coreReady:4}}),"ACQUISITION_ALREADY_RECORDED");
+ assert.equal(decision({...r,technicalRefresh:{...h,asOf:"2026-12-10T00:00:00Z"}}),"UNVERIFIED");
+});
