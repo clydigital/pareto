@@ -1,3 +1,5 @@
+import {collectKeylessSocial} from "../collectors/keyless-social.ts";
+import {collectKeylessMacro} from "../collectors/keyless-macro.ts";
 // Manual no-write diagnostic. Never prints raw observations, credentials, or content.
 import {boundedText,officialFailure} from "../collectors/official-sources.ts";
 import {csvRows,parseJodi,fetchImfGold} from "../collectors/official-extensions.ts";
@@ -30,8 +32,17 @@ async function imf(){
  });report("IMF",{status:"PARSED",asOf:r.asOf,countries:r.rows.map(x=>({country:x.country,asOf:x.asOf,count:x.rows.length}))});}
  catch(e){report("IMF",{status:"FAILED",failure:safe(e,["Invalid IMF XML","Unexpected IMF series","Invalid IMF gold value","Invalid IMF observation period","No IMF gold observations"])});}
 }
+async function keyless(){
+ // Explicit manual diagnostic only. No private data, credentials, storage writes,
+ // automatic retries or production cooldown changes. SEC contact-gated feeds excluded.
+ const [social,macro]=await Promise.all([collectKeylessSocial({},fetch,now),collectKeylessMacro({},fetch,now)]);
+ for(const [lane,r] of [["social",social],["macro",macro]] as const){
+  for(const [id,status] of Object.entries(r.statuses))report(id,{lane,status});
+ }
+}
 const selection=process.env.PARETO_PROBE_SOURCE??"all";
-if(selection==="imf-ecb-full")await Promise.all([imf(),ecb(true)]);
+if(selection==="keyless")await keyless();
+else if(selection==="imf-ecb-full")await Promise.all([imf(),ecb(true)]);
 else if(selection==="imf")await imf();
 else if(selection==="ecb-full")await ecb(true);
 else if(selection==="all")await Promise.all([jodi(),ecb(),imf()]);

@@ -18,7 +18,7 @@ on:
       probe_source:
         description: "Select keyless diagnostic source (probe mode only)"
         type: choice
-        options: [all, imf, ecb-full, imf-ecb-full]
+        options: [all, imf, ecb-full, imf-ecb-full, keyless]
         default: all
   schedule:
     # 09:35, 12:30 and 18:30 Asia/Kuala_Lumpur (UTC+8), seven days a week.
