@@ -16,11 +16,26 @@ export function refreshCollectionWatchdog(receipt,now=Date.now()){
  const last=stamp(receipt.lastScheduledCommitAt),slot=stamp(receipt.lastScheduledSlot),allowed=new Set(["ACQUIRED","UPDATED","UNCHANGED","CACHED","NOT_DUE","NO_NEW_DATA","FAILED","SIZE_LIMIT_RETAINED","NOT_APPROVED","NO_CREDENTIAL","UNAVAILABLE","NOT_RUN","CONFIGURED","UNVERIFIED"]);
  return {status:!last?"UNVERIFIED":!slot||!isCollectionSlot(Date.parse(slot))||Date.parse(slot)<due||Date.parse(slot)>Date.parse(last)?"MISSED_OR_DELAYED":"SCHEDULE_COMMIT_VERIFIED",lastScheduledSlot:slot,lastSlotDelayMinutes:Number.isSafeInteger(receipt.lastSlotDelayMinutes)&&receipt.lastSlotDelayMinutes>=0&&receipt.lastSlotDelayMinutes<=360?receipt.lastSlotDelayMinutes:null,lastRunStartedAt:stamp(receipt.lastRunStartedAt),lastRunId:typeof receipt.lastRunId==="string"&&/^\d{1,20}$/.test(receipt.lastRunId)?receipt.lastRunId:null,expectedSlot:new Date(due).toISOString(),lastScheduledCommitAt:last,lastAcquiredMarketAt:stamp(receipt.lastAcquiredMarketAt),lastUsableOfficialAt:stamp(receipt.lastUsableOfficialAt),marketOutcome:allowed.has(receipt.marketOutcome)?receipt.marketOutcome:"UNVERIFIED",bulkOutcome:allowed.has(receipt.bulkOutcome)?receipt.bulkOutcome:"UNVERIFIED"};
 }
+// News is private, but independent of the cash-market session. Project only
+// bounded metadata, never the raw provider payload or any credentials.
+export function ownerStocktwitsNews(value,now=Date.now()){
+ if(!value||typeof value!=="object"||Array.isArray(value))return null;
+ const stamp=x=>typeof x==="string"&&Number.isFinite(Date.parse(x))&&Date.parse(x)<=now+60000?new Date(x).toISOString():null;
+ const allowed=new Set(["UNAVAILABLE","UPDATED","EMPTY","STALE","FAILED","HTTP_FAILED","ACCESS_DENIED","RATE_LIMITED","SIZE_LIMIT","ACCESS_REQUIRED","NOT_APPROVED","COOLDOWN"]);
+ const successAt=stamp(value.successAt),attemptedAt=stamp(value.attemptedAt),status=successAt&&now-Date.parse(successAt)>86400000?"STALE":allowed.has(value.status)?value.status:"UNAVAILABLE";
+ const rows=[],seen=new Set();
+ for(const r of (Array.isArray(value.rows)?value.rows:[]).slice(0,40)){
+  if(!r||typeof r.id!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(r.id)||seen.has(r.id)||typeof r.title!=="string"||!r.title.trim()||r.title.length>500||typeof r.url!=="string"||r.url.length>600)continue;
+  const retrievedAt=stamp(r.retrievedAt);if(!retrievedAt||now-Date.parse(retrievedAt)>72*3600000)continue;
+  try{const u=new URL(r.url);if(u.protocol!=="https:"||u.username||u.password||!["stocktwits.com","www.stocktwits.com"].includes(u.hostname)||!u.pathname.startsWith("/news-articles/"))continue;seen.add(r.id);rows.push({id:r.id,title:r.title,url:u.origin+u.pathname,publishedAt:stamp(r.publishedAt),retrievedAt});}catch{}
+ }
+ return {status,successAt,attemptedAt,rows};
+}
 export function overlayOwnerMarket(base,row,now=Date.now()){
  const s=row?.snapshot;
  if(!s||s.version!==1||s.hostedScope!=="MARKET_AND_OFFICIAL"||!Number.isSafeInteger(row.revision)||row.revision<1||!Number.isFinite(Date.parse(s.generatedAt))||Date.parse(s.generatedAt)>now+60000||!date(s.expectedSession)||!Array.isArray(s.rows)||s.rows.length>100||s.rows.some(r=>!r||typeof r.symbol!=="string"||!Array.isArray(r.momentum)))return base;
- const watchdog=refreshCollectionWatchdog(s.collectionWatchdog,now);
- if(s.expectedSession!==base.expectedSession)return watchdog?{...base,collectionWatchdog:watchdog}:base;
+ const watchdog=refreshCollectionWatchdog(s.collectionWatchdog,now),news=ownerStocktwitsNews(s.stocktwitsNews,now),extra={...(watchdog?{collectionWatchdog:watchdog}:{}),...(news?{stocktwitsNews:news}:{})};
+ if(s.expectedSession!==base.expectedSession)return watchdog||news?{...base,...extra}:base;
  // Never copy private account state, full snapshot, raw feeds or auth tokens
  // into the public research model or persist it in public caches.
  const market=Object.fromEntries(marketKeys.filter(k=>Object.hasOwn(s,k)).map(k=>[k,s[k]]));
@@ -40,7 +55,7 @@ export function overlayOwnerMarket(base,row,now=Date.now()){
   });
   market.compassQuoteCoverage={available:market.compassQuotes.filter(q=>["RECENT","LAST_SESSION"].includes(q.status)).length,total:6};
  }
- return {...base,...market,...(watchdog?{collectionWatchdog:watchdog}:{}),privateMarket:{revision:row.revision,asOf:s.generatedAt,session:s.expectedSession,stale:now-Date.parse(s.generatedAt)>24*3600000},hostedNotice:base.hostedNotice+" Market snapshot · "+s.generatedAt+" · revision "+row.revision+"."};
+ return {...base,...market,...extra,privateMarket:{revision:row.revision,asOf:s.generatedAt,session:s.expectedSession,stale:now-Date.parse(s.generatedAt)>24*3600000},hostedNotice:base.hostedNotice+" Market snapshot · "+s.generatedAt+" · revision "+row.revision+"."};
 }
 export const REMEMBER_KEY="pareto-owner-refresh-v1";
 const REMEMBER_MS=30*86400000,LOCK_NAME="pareto-owner-session-v1";

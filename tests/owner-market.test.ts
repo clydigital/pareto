@@ -52,3 +52,14 @@ test("browser watchdog ages the same new schedule and rejects obsolete slot iden
  assert.equal(refreshCollectionWatchdog(r,Date.parse("2026-12-08T12:01:00Z"))?.status,"MISSED_OR_DELAYED");
  assert.equal(refreshCollectionWatchdog({...r,lastScheduledSlot:"2026-12-08T08:47:00Z",lastScheduledCommitAt:"2026-12-08T09:00:00Z"},Date.parse("2026-12-08T09:01:00Z"))?.status,"MISSED_OR_DELAYED");
 });
+
+test("Stocktwits metadata stays owner-only and does not depend on current market session",()=>{
+ const row={...owner,snapshot:{...owner.snapshot,expectedSession:"2026-12-03",stocktwitsNews:{status:"UPDATED",successAt:"2026-12-06T23:00:00Z",attemptedAt:"2026-12-06T23:00:00Z",raw:"not copied",rows:[
+ {id:"a",title:"Fixture",url:"https://stocktwits.com/news-articles/markets/equity/fixture?tracking=1",publishedAt:"2026-12-06T22:00:00Z",retrievedAt:"2026-12-06T23:00:00Z",content_html:"not copied"},
+ {id:"b",title:"Unsafe",url:"https://evil.example/news-articles/b",retrievedAt:"2026-12-06T23:00:00Z"},
+ {id:"c",title:"Expired",url:"https://stocktwits.com/news-articles/c",retrievedAt:"2026-12-01T00:00:00Z"}]}}};
+ const next=overlayOwnerMarket(base,row,now);
+ assert.equal(next.privateMarket,undefined);assert.equal(next.rows,base.rows);
+ assert.equal(next.stocktwitsNews.rows.length,1);assert.equal(next.stocktwitsNews.rows[0].url,"https://stocktwits.com/news-articles/markets/equity/fixture");
+ assert.equal(next.stocktwitsNews.raw,undefined);assert.equal(next.stocktwitsNews.rows[0].content_html,undefined);assert.equal(overlayOwnerMarket(base,null,now).stocktwitsNews,undefined);
+});
