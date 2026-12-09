@@ -1131,7 +1131,7 @@ function marketAccessLine(s,p){
 }
 /* Financial stress meter v1: no provider calls, no invented composite. */
 function financialStressModel(s,now=Date.now()){
- const ids=["STLFSI4","NFCI","ANFCI"],feed=s?.publicResearch?null:s?.keylessMacro?.financialStress,at=Date.parse(feed?.successAt??""),day=86400000;
+ const ids=["STLFSI4","NFCI","ANFCI"],ownerAccess=["CONNECTED","SESSION_MISMATCH"].includes(s?.marketAccess),feed=s?.publicResearch?(ownerAccess?s.ownerFinancialStress:null):s?.keylessMacro?.financialStress,at=Date.parse(feed?.successAt??""),day=86400000;
  const ready=feed?.status==="UPDATED"&&Number.isFinite(at)&&at<=now&&now-at<=10*day&&feed?.value?.basis==="WEEKLY_CURRENT_VINTAGE";
  const source=ready&&Array.isArray(feed.value.series)?feed.value.series:[];
  const valid=(p)=>{const t=Date.parse(p?.date??"");return typeof p?.date==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(p.date)&&Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===p.date&&new Date(t).getUTCDay()===5&&t<=at&&Number.isFinite(p.value)&&Math.abs(p.value)<=100;};
@@ -1144,7 +1144,7 @@ function financialStressModel(s,now=Date.now()){
   return {id,value:p.value,date:p.date,delta:prior.length===1?p.value-prior[0].value:null,history};
  });
  const main=rows[0],available=main.value!==null,trend=main.delta===null?"Trend unavailable":Math.abs(main.delta)<0.0005?"Steady":main.delta>0?"Rising":"Easing";
- return {rows,main,available,trend,coverage:rows.filter(x=>x.value!==null).length,label:!available?"Unavailable":main.value<0?"Below average":main.value>0?"Above average":"At average",reason:s?.publicResearch?"Sign in for private data":!ready?"Awaiting verified weekly data":"Current stress reading unavailable"};
+ return {rows,main,available,trend,coverage:rows.filter(x=>x.value!==null).length,label:!available?"Unavailable":main.value<0?"Below average":main.value>0?"Above average":"At average",reason:s?.publicResearch&&!ownerAccess?"Sign in for private data":!ready?"Awaiting verified weekly data":"Current stress reading unavailable"};
 }
 function stressNumber(v){return Number.isFinite(v)?(v>0?"+":"")+v.toFixed(2):"—";}
 function stressRail(v){
