@@ -49,6 +49,7 @@ async function publish(l:any,payload:any,now:Date){
  const u=snapshot.universeDaily,core=["SPY","QQQ","GLD","SMH"],coreReady=u.rows.filter(r=>core.includes(r.symbol)&&r.basis==="NATIVE_HISTORY"&&r.bands.some(b=>b.period===50&&b.warmup==="READY")).length;
  // Service-only receipt, atomically committed with the dashboard.
  payload.technicalRefresh={version:1,session:u.session,asOf:now.toISOString(),prices:u.coverage.prices,total:u.coverage.total,stored:u.coverage.stored,native:u.coverage.native,coreReady,coreTotal:core.length};
+ await stage("TECHNICAL_COVERAGE",coreReady===core.length&&u.coverage.native===u.coverage.total?"COMPLETE":"PARTIAL","native Compass "+coreReady+"/"+core.length+" · stored histories "+u.coverage.stored+"/"+u.coverage.total+" · session "+u.session);
  const native=sharedMarket(snapshot,[],null,+now);Object.assign(snapshot,{sharedMarket:native});
  let preparation:any={status:"UNAVAILABLE"};
  try{
