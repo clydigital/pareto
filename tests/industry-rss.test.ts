@@ -21,8 +21,24 @@ test("bounded rotation, cooldown, deduplication and expiry",async()=>{
  const a=await collectIndustryRss({version:1},transport,now);
  assert.equal(calls,7);assert.equal(readIndustryRss(a.cache,now).rows.length,1);
  const b=await collectIndustryRss(a.cache,transport,new Date(+now+1000));
- assert.equal(calls,14);assert.equal(readIndustryRss(b.cache,new Date(+now+1000)).rows.length,1);
+ assert.equal(calls,12);assert.equal(readIndustryRss(b.cache,new Date(+now+1000)).rows.length,1);
  assert.equal(readIndustryRss(b.cache,new Date(+now+80*3600000)).rows.length,0);
  const c=await collectIndustryRss(b.cache,async()=>new Response("",{status:429}),new Date(+now+7*3600000));
  assert.equal(readIndustryRss(c.cache,new Date(+now+7*3600000)).rows.length,1);
+});
+
+test("active registry uses verified direct endpoints and avoids denied or rate-limited publishers",()=>{
+ assert.equal(INDUSTRY_FEEDS.filter(f=>f.kind==="DIRECT").length,4);
+ assert.equal(INDUSTRY_FEEDS.filter(f=>f.kind==="SEARCH").length,13);
+ assert.ok(INDUSTRY_FEEDS.some(f=>f.id==="memory"&&f.url.endsWith("/feed/Semiconductors.html")));
+ assert.equal(INDUSTRY_FEEDS.find(f=>f.id==="asia-chip")?.region,"US");
+ assert.ok(!INDUSTRY_FEEDS.some(f=>["datacentres","mining","offshore"].includes(f.id)));
+});
+test("403 and 429 sources wait at least 24h before another attempt",async()=>{
+ const seen:string[]=[];
+ const denied:typeof fetch=async input=>{seen.push(String(input));return new Response("",{status:429});};
+ const a=await collectIndustryRss({version:1},denied,now);
+ const first=new Set(seen);seen.length=0;
+ await collectIndustryRss(a.cache,denied,new Date(+now+7*3600000));
+ assert.ok(seen.length>0);assert.ok(seen.every(u=>!first.has(u)));
 });

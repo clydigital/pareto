@@ -9,17 +9,14 @@ const search=(id:string,theme:string,q:string,region="US",language="en"):Feed=>{
 };
 export const INDUSTRY_FEEDS:readonly Feed[]=[
  direct("nuclear","World Nuclear News","Nuclear & uranium","https://www.world-nuclear-news.org/rss"),
- direct("datacentres","Data Center Dynamics","AI infrastructure & cooling","https://www.datacenterdynamics.com/rss/"),
  direct("utilities","Utility Dive","Power & grid","https://www.utilitydive.com/feeds/news/"),
- direct("memory","TrendForce","Semiconductors & memory","https://www.trendforce.com/news/feed_v2/"),
- direct("mining","MINING.COM","Critical minerals","https://www.mining.com/feed/"),
+ direct("memory","TrendForce","Semiconductors & memory","https://www.trendforce.com/feed/Semiconductors.html"),
  direct("robotics","The Robot Report","Robotics & automation","https://www.therobotreport.com/feed/"),
- direct("offshore","Offshore Energy","Oil, LNG & offshore","https://www.offshore-energy.biz/feed/"),
  search("nuclear-search","Nuclear & uranium",'"small modular reactor" OR "uranium supply" OR HALEU OR "nuclear contract"',"CA"),
  search("grid-search","Power & grid",'"transformer shortage" OR "grid investment" OR "power purchase agreement"'),
  search("water-search","Water & cooling",'"water infrastructure" OR desalination OR "liquid cooling" OR "water treatment"'),
  search("ai-search","AI infrastructure & cooling",'"GPU orders" OR "AI capex" OR "data center cancellations" OR "optical networking"'),
- search("asia-chip","Semiconductors & memory",'"HBM" OR "advanced packaging" OR "memory pricing" OR "custom silicon"',"TW"),
+ search("asia-chip","Semiconductors & memory",'("HBM" OR "advanced packaging" OR "memory pricing" OR "custom silicon") (Taiwan OR "South Korea" OR Japan OR China)',"US"),
  search("robot-search","Robotics & automation",'"warehouse automation" OR "industrial robots" OR humanoid'),
  search("minerals-search","Critical minerals",'"copper supply" OR "rare earths" OR "critical minerals"',"AU"),
  search("malaysia-search","Malaysia & offshore",'"Bursa Malaysia" OR "Petronas contracts" OR "data centre power"',"MY"),
@@ -95,7 +92,7 @@ export async function collectIndustryRss(cache:any,transport:typeof fetch,now:Da
  const old=cache?.industryRss?.version===1?cache.industryRss:{},state:Record<string,any>={};
  for(const f of INDUSTRY_FEEDS){const p=old.sources?.[f.id];if(p)state[f.id]={attemptedAt:stamp(p.attemptedAt,now),successAt:stamp(p.successAt,now),status:String(p.status??"NOT_RUN").slice(0,40)};}
  // Three publisher feeds and four thematic feeds per existing run; rotate least-recent attempts.
- const due=(kind:Feed["kind"],cap:number)=>INDUSTRY_FEEDS.filter(f=>f.kind===kind&&(!state[f.id]?.attemptedAt||+now-Date.parse(state[f.id].attemptedAt)>=6*HOUR)).sort((a,b)=>String(state[a.id]?.attemptedAt??"").localeCompare(String(state[b.id]?.attemptedAt??""))).slice(0,cap);
+ const due=(kind:Feed["kind"],cap:number)=>INDUSTRY_FEEDS.filter(f=>f.kind===kind&&(!state[f.id]?.attemptedAt||+now-Date.parse(state[f.id].attemptedAt)>=(["HTTP_403","HTTP_429"].includes(state[f.id]?.status)?24:6)*HOUR)).sort((a,b)=>String(state[a.id]?.attemptedAt??"").localeCompare(String(state[b.id]?.attemptedAt??""))).slice(0,cap);
  const chosen=[...due("DIRECT",3),...due("SEARCH",4)];
  const statuses:Record<string,string>={};
  const results=await Promise.all(chosen.map(async f=>{
