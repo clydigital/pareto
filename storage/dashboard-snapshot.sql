@@ -15,7 +15,7 @@ grant update(revision,snapshot,committed_at) on public.pareto_dashboard_snapshot
 create policy pareto_owner_read on public.pareto_dashboard_snapshot for select to authenticated
  using (owner_id is not null and owner_id=(select auth.uid()));
 create function public.pareto_cache_commit_dashboard(p_lease uuid,p_revision bigint,p_payload jsonb,p_snapshot jsonb) returns jsonb
-language plpgsql security invoker set search_path='' as $$
+language plpgsql security invoker set search_path='' set statement_timeout='30s' as $$
 declare result jsonb;
 begin
  if p_snapshot is null or jsonb_typeof(p_snapshot)<>'object' or p_snapshot->>'version' is distinct from '1'

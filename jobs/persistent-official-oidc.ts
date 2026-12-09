@@ -43,8 +43,8 @@ async function call(op:string,args:Record<string,unknown>={}){
  const u=new URL(request);if(u.protocol!=="https:")throw Error("Invalid identity URL");u.searchParams.set("audience",AUDIENCE);
  const r=await fetch(u,{headers:{Authorization:"Bearer "+secret},redirect:"error",signal:AbortSignal.timeout(10000)});
  if(!r.ok)throw Error("Identity unavailable");const token=(await r.json()).value;if(typeof token!=="string"||token.length>16000)throw Error("Invalid identity");
- const result=await fetch(ENDPOINT,{method:"POST",headers:{Authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({op,...args}),redirect:"error",signal:AbortSignal.timeout(25000)});
- if(!result.ok)throw Error("Cache service unavailable");const data=await result.json();if(!data||typeof data!=="object")throw Error("Invalid response");return data;
+ const result=await fetch(ENDPOINT,{method:"POST",headers:{Authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({op,...args}),redirect:"error",signal:AbortSignal.timeout(op==="commit_dashboard"?50000:25000)});
+ if(!result.ok){console.log("PARETO_RPC "+op+" HTTP "+result.status);throw Error("Cache service unavailable");}const data=await result.json();if(!data||typeof data!=="object")throw Error("Invalid response");return data;
 }
 async function publish(l:any,payload:any,now:Date){
  const snapshot=officialDashboard(payload,now);
@@ -69,7 +69,7 @@ async function publish(l:any,payload:any,now:Date){
  }catch{}
  Object.assign(snapshot,{researchPreparation:preparation});
  console.log(JSON.stringify({lane:"research_preparation",status:preparation.status,sources:preparation.sources??null,priorTheses:preparation.priorTheses??null}));
- await stage("PUBLICATION","ATTEMPTED");
+ await stage("PUBLICATION","ATTEMPTED","payload bytes "+Buffer.byteLength(JSON.stringify(payload))+" · snapshot bytes "+Buffer.byteLength(JSON.stringify(snapshot)));
  const r=await call("commit_dashboard",{lease:l.lease,revision:l.revision,payload,snapshot});if(r.status!=="COMMITTED"||r.revision!==l.revision+1)throw Error("Commit rejected");
  await stage("PUBLICATION","COMMITTED","revision "+r.revision+" · grouped closes "+snapshot.universeDaily.coverage.prices+"/"+snapshot.universeDaily.coverage.total+" · native daily EMA "+snapshot.universeDaily.coverage.native+"/"+snapshot.universeDaily.coverage.total+" · projected daily EMA "+snapshot.universeDaily.coverage.projected+" · D/W/M 50 EMA ready "+(["D","W","M"] as const).map(f=>{const c=snapshot.universeDaily.frameCoverage[f]?.[50];return f+":"+(c?.native??0)+" native/"+(c?.provisional??0)+" provisional";}).join(" · ")+" · daily Stoch RSI "+snapshot.universeDaily.momentumCoverage.native+" native/"+snapshot.universeDaily.momentumCoverage.provisional+" provisional/"+snapshot.universeDaily.momentumCoverage.unavailable+" unavailable · shared prices "+native.coverage.current+"/"+native.coverage.total+" · preparation "+preparation.status);
  const verify=await call("check");if(verify.status!=="CONNECTED"||!Number.isSafeInteger(verify.revision)||verify.revision<r.revision)throw Error("Commit readback failed");
