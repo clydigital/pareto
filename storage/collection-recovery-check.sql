@@ -9,7 +9,8 @@ language sql stable security invoker set search_path='' as $$
   'marketAcquiredAt',case when payload->'marketReceipt'->>'status'='ACQUIRED' then payload->'marketReceipt'->>'asOf' end,
   'bulkAcquiredAt',case when payload->'bulkReceipt'->>'status'='ACQUIRED' then payload->'bulkReceipt'->>'asOf' end,
   'lastAcquiredMarketAt',payload->'scheduledCollection'->>'lastAcquiredMarketAt',
-  'lastRecoveryTarget',payload->'scheduledCollection'->>'lastRecoveryTarget'
+  'lastRecoveryTarget',payload->'scheduledCollection'->>'lastRecoveryTarget',
+  'technical',payload->'technicalHealth'
  ))
  from pareto_research_private.official_cache where singleton
 $$;
