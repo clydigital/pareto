@@ -43,13 +43,21 @@ export function recoveryTargetSlot(startedAt,attempt,now,cron){
  const target=Math.max(...candidates)-103*minute;
  return target>=CUTOVER&&isCollectionSlot(target)?new Date(target).toISOString():null;
 }
-export function collectionRecoveryDecision(check,target,now){
+export function collectionRecoveryDecision(check,target,now,expectedSession){
  const t=typeof target==="string"?Date.parse(target):NaN,r=check?.recovery;
  if(!isCollectionSlot(t)||!Number.isFinite(now)||t>now||check?.status!=="CONNECTED"||r?.version!==1)return "UNVERIFIED";
  const dates=[r.marketAcquiredAt,r.bulkAcquiredAt,r.lastAcquiredMarketAt,r.lastRecoveryTarget];
  // Invalid or future provenance must fail closed; null means no receipt.
  if(dates.some(x=>x!==null&&x!==undefined&&(typeof x!=="string"||!Number.isFinite(Date.parse(x))||Date.parse(x)>now)))return "UNVERIFIED";
- if(dates.slice(0,3).some(x=>typeof x==="string"&&Date.parse(x)>=t))return "ACQUISITION_ALREADY_RECORDED";
  if(typeof r.lastRecoveryTarget==="string"&&Date.parse(r.lastRecoveryTarget)>=t)return "RECOVERY_ALREADY_COMMITTED";
+ // A quote or grouped-close acquisition does not establish EMA readiness.
+ if(expectedSession!==undefined){
+  if(typeof expectedSession!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(expectedSession))return "UNVERIFIED";
+  const h=r.technicalRefresh;
+  if(h==null)return "RECOVER";
+  if(h.version!==1||!Number.isFinite(Date.parse(h.asOf))||Date.parse(h.asOf)>now||![h.prices,h.total,h.stored,h.native,h.coreReady,h.coreTotal].every(v=>Number.isSafeInteger(v)&&v>=0)||h.total<1||h.coreTotal!==4||h.prices>h.total||h.stored>h.total||h.native>h.total||h.coreReady>h.coreTotal)return "UNVERIFIED";
+  return h.session===expectedSession&&h.prices===h.total&&h.native===h.total&&h.coreReady===h.coreTotal?"ACQUISITION_ALREADY_RECORDED":"RECOVER";
+ }
+ if(dates.slice(0,3).some(x=>typeof x==="string"&&Date.parse(x)>=t))return "ACQUISITION_ALREADY_RECORDED";
  return "RECOVER";
 }
