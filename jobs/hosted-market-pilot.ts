@@ -38,7 +38,8 @@ export function planHostedMarket(cache:unknown,now:Date){
  const bulk=readBulkMarket(cache,now),bulkCovered=new Set(bulk.rows.filter(r=>r.close!==null&&r.returns[1]!==null).map(r=>r.symbol));
  const bulkReady=bulkCovered.size>=25;
  const add=(lane:Lane,symbol:string,due:boolean)=>{const key=lane+"|"+symbol,attempt=Date.parse(String(p.lastTried[key]??""));if(due&&(!Number.isFinite(attempt)||+now-attempt>=30*60000))jobs.push({lane,symbol,key});};
- const studySet=new Set<string>(QUANT_UNIVERSE),studyRepairs=new Set<string>();
+ const studySet=new Set<string>(QUANT_UNIVERSE),studyRepairs=new Set<string>(),compassRepairs=new Set<string>();
+ const compassCore=new Set(["SPY","QQQ","GLD","SMH"]);
  // New baseline seeds must not exhaust headroom reserved for existing histories and official data.
  const newUniverse=new Set<string>(BULK_HISTORY_ADDITIONS),canSeedNew=Buffer.byteLength(JSON.stringify(cache??{}))<=4700000;
  const newSeed=(j:Job)=>newUniverse.has(j.symbol)&&!p.history[j.symbol];
@@ -50,6 +51,7 @@ export function planHostedMarket(cache:unknown,now:Date){
    current=h.status==="CURRENT"&&h.asOf===expectedHomeEtfSession(now)&&(h.bars.length>=historyDepth(s)-5||Number(raw.depthRequested)>=historyDepth(s)||Number.isFinite(recentAttempt)&&+now-recentAttempt<7*86400000);
    repair=studySet.has(s)&&(!verifiedSplitProvenance(raw,now)||h.bars.length<1002);
    studyStale=studySet.has(s)&&h.asOf!==expectedHomeEtfSession(now);
+   if(compassCore.has(s)&&h.asOf!==expectedHomeEtfSession(now))compassRepairs.add(s);
   }catch{}
   const attempted=Date.parse(String(p.lastTried["history|"+s]??""));
   const priorityRepair=(repair||studyStale)&&(!Number.isFinite(attempted)||+now-attempted>=12*3600000);
@@ -100,6 +102,10 @@ export function planHostedMarket(cache:unknown,now:Date){
  const repairJobs=coreEstablished?h.filter(j=>studyRepairs.has(j.symbol)).sort(order).slice(0,Math.min(3,reserve-1)):[];
  const selectedProtected=repairJobs.length?[...repairJobs,...protectedJobs.filter(j=>!repairJobs.includes(j))].slice(0,reserve-1):protectedJobs;
  const queue=repairJobs.length?[...new Set([...rest,...protectedJobs])].filter(j=>!selectedProtected.includes(j)):rest;
+ // Reserve one existing non-study slot for a validated but stale Compass baseline.
+ // Preserve the frozen-study repair cap, quote allocation and overall six-call limit.
+ const repair=queue.find(j=>compassRepairs.has(j.symbol)&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000));
+ if(repair&&!selectedProtected.some(j=>compassRepairs.has(j.symbol))){const i=queue.indexOf(repair);if(i>0)queue.unshift(...queue.splice(i,1));}
  const chosen=[...selectedProtected,...queue.splice(0,reserve-selectedProtected.length),...other];
  for(const j of other){const i=q.indexOf(j);if(i>=0)q.splice(i,1);}
  return [...chosen,...[...queue,...q].filter(j=>!chosen.includes(j)).sort(order)].slice(0,6);
