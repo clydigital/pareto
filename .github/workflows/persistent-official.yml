@@ -139,3 +139,25 @@ jobs:
         run: node --experimental-strip-types jobs/public-source-probe.ts
         env:
           PARETO_PROBE_SOURCE: ${{ inputs.probe_source }}
+
+  visual-binary:
+    # Optional private transfer on the existing X cadence; no new trigger.
+    needs: x-wire
+    if: github.ref == 'refs/heads/main' && vars.PARETO_VISUAL_DOWNLOAD_APPROVED == 'yes' && needs.x-wire.result == 'success'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Download specifically approved visuals directly to private Drive
+        run: node --experimental-strip-types jobs/visual-binary.ts
+        env:
+          PARETO_VISUAL_DOWNLOAD_APPROVED: ${{ vars.PARETO_VISUAL_DOWNLOAD_APPROVED }}
+          PARETO_VISUAL_APPROVALS: ${{ secrets.PARETO_VISUAL_APPROVALS }}
+          PARETO_VISUAL_DRIVE_OAUTH: ${{ secrets.PARETO_VISUAL_DRIVE_OAUTH }}
