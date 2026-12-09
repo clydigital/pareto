@@ -1,0 +1,5 @@
+{
+  "purpose": "One-time approved synthetic Groq and OpenRouter connection test on merge",
+  "mode": "ai-probe",
+  "noResearchData": true
+}

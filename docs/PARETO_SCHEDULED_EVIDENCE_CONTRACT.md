@@ -30,3 +30,5 @@ When the frozen study is unavailable, report each of the nine actual readiness b
 ## X Wire quantitative hypothesis registry
 
 Read existing [Quant study registry](PARETO_QUANT_STUDY_REGISTRY.md) receipts when relevant to the current market. New creator/X Wire study discovery, academic RSS checks, academic search and validation, new study registration and library expansion are MANUAL ONLY on explicit user request. Scheduled runs may assess current applicability of existing measured evidence and report actual blockers; no dedicated new-study sweep, new research calls, new schedule, quota or paid source. Existing deterministic calculations and frozen ledger safeguards remain unchanged. Exact and proxy variants remain distinct.
+
+Quant guardrail: retrospective protocols never change the frozen forward study.
