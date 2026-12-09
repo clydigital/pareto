@@ -98,3 +98,11 @@ test("provider-aligned morning cutover preserves past slots and does not invent 
  const unchanged="2026-12-10T06:15:00Z";
  assert.equal(recoveryTargetSlot(unchanged,1,stamp(unchanged),"13 6 * * *"),"2026-12-10T04:30:00.000Z");
 });
+
+test("a generic acquisition cannot suppress a missing current native Compass refresh",()=>{
+ const target="2026-12-09T04:30:00Z",now=Date.parse("2026-12-09T06:13:00Z");
+ const recovery={version:1,marketAcquiredAt:"2026-12-09T04:40:00Z",technical:{version:1,asOf:"2026-12-09T04:40:00Z",session:"2026-12-08",coreReady:2,coreTotal:4}};
+ assert.equal(collectionRecoveryDecision({status:"CONNECTED",recovery},target,now,"2026-12-08"),"RECOVER");
+ assert.equal(collectionRecoveryDecision({status:"CONNECTED",recovery:{...recovery,lastRecoveryTarget:target}},target,now,"2026-12-08"),"RECOVERY_ALREADY_COMMITTED");
+ assert.equal(collectionRecoveryDecision({status:"CONNECTED",recovery:{...recovery,technical:{...recovery.technical,coreReady:4}}},target,now,"2026-12-08"),"ACQUISITION_ALREADY_RECORDED");
+});
