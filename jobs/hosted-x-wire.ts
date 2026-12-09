@@ -19,10 +19,12 @@ export async function collectHostedX(cache:unknown,env:NodeJS.ProcessEnv,transpo
  if(env.PARETO_OFFICIAL_APPROVED!=="yes"||env.PARETO_X_AUTO==="no")return {cache,status:"NOT_APPROVED",requests:0};
  const c=obj(cache),now=clock(),p=retained(c,now),posts=new Map(p.posts.map(x=>[x.id,x])),attempts=new Map(p.attempts.map(x=>[x.handle.toLowerCase(),x]));
  const priority=["KobeissiLetter","FirstSquawk","zerohedge"];
- const due=(h:string)=>{const t=Date.parse(attempts.get(h.toLowerCase())?.asOf??"");return !Number.isFinite(t)||+now-t>=6*3600000;};
+ const blockedUntil=Date.parse(obj(c.xHosted).blockedUntil??"");
+ if(Number.isFinite(blockedUntil)&&blockedUntil>+now)return {cache,status:"PROVIDER_BACKOFF",requests:0};
+ const due=(h:string)=>{const t=Date.parse(attempts.get(h.toLowerCase())?.asOf??"");return !Number.isFinite(t)||+now-t>=(priority.includes(h)?90*60000:4*3600000);};
  const rank=(h:string)=>Date.parse(attempts.get(h.toLowerCase())?.asOf??"")||0;
  const plan=[...priority.filter(due),...X_ROSTER.filter(h=>!priority.includes(h)&&due(h)).sort((a,b)=>rank(a)-rank(b)).slice(0,4)];
- let requests=0,acquired=0,successful=0,failed=0,truncated=0,blocked=false;
+ let requests=0,acquired=0,successful=0,failed=0,truncated=0,blocked=false,nextBlock:string|null=null;
  for(const handle of plan){
   if(blocked)break;requests++;
   try{
@@ -34,13 +36,13 @@ export async function collectHostedX(cache:unknown,env:NodeJS.ProcessEnv,transpo
    let count=0;
    for(const post of r.posts){if(posts.has(post.id))continue;posts.set(post.id,{...post,provider:"FxEmbed",text:post.text.slice(0,300),retrievedAt:clock().toISOString()});count++;}
    acquired+=count;attempts.set(handle.toLowerCase(),{handle,provider:"FxEmbed",status:r.possiblyTruncated?"PARTIAL":r.posts.length?"PREVIEW":"EMPTY",count:r.posts.length,asOf:now.toISOString()});
-  }catch(e){failed++;attempts.set(handle.toLowerCase(),{handle,provider:"FxEmbed",status:"UNAVAILABLE",count:0,asOf:now.toISOString()});if(e instanceof Error&&/HTTP (401|403|429)/.test(e.message))blocked=true;}
+  }catch(e){failed++;attempts.set(handle.toLowerCase(),{handle,provider:"FxEmbed",status:"UNAVAILABLE",count:0,asOf:now.toISOString()});if(e instanceof Error&&/HTTP (401|403|429)/.test(e.message)){blocked=true;nextBlock=new Date(+now+(/HTTP 429/.test(e.message)?2:6)*3600000).toISOString();}}
  }
  // Keep up to ten usable records per source, never evict another account or
  // evict on a failed/empty request. Full legacy source archive stays separate.
  const all=[...posts.values()].sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt)),byHandle=new Map<string,number>();
  const kept=all.filter(x=>{const h=x.handle.toLowerCase(),n=byHandle.get(h)??0;if(n>=10)return false;byHandle.set(h,n+1);return true;});
- const next={...c,xHosted:{posts:kept,attempts:[...attempts.values()]}};
+ const next={...c,xHosted:{posts:kept,attempts:[...attempts.values()],blockedUntil:nextBlock}};
  if(Buffer.byteLength(JSON.stringify(next))>5000000)return {cache,status:"SIZE_LIMIT_RETAINED",requests};
  const deferred=plan.length-requests;
  const status=!requests?"NOT_DUE":!successful?"UNAVAILABLE":failed||deferred||truncated?"PARTIAL":acquired?"ACQUIRED":"NO_NEW_USABLE_POSTS";

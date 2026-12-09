@@ -5,7 +5,7 @@ import {collectIndexBreadth} from "../collectors/index-breadth.ts";
 import {recordScheduledCollection,recordRecoveryCollection} from "../research/collection-watchdog.ts";
 import {COLLECTION_SCHEDULE_MYT,COLLECTION_RECOVERY_MYT,isRecoveryCron,recoveryTargetSlot,collectionRecoveryDecision} from "../web/collection-schedule.js";
 import {repackPrivateMarketCache} from "./private-cache-repack.ts";
-import {collectHostedX} from "./hosted-x-wire.ts";
+import {collectHostedX,readHostedX} from "./hosted-x-wire.ts";
 import {marketActivation,bulkMarketActivation} from "../runtime/credentials.ts";
 import {importMarketSeed} from "./market-seed.ts";
 import {prepareHostedPacket} from "../research/hosted-packet.ts";
@@ -85,7 +85,7 @@ const activation=marketActivation(),bulkActivation=bulkMarketActivation();
 console.log(JSON.stringify({lane:"market_activation",...activation,bulk:bulkActivation}));
 const dir=await mkdtemp(join(tmpdir(),"pareto-oidc-"));
 try{
- await stage("INVOCATION",recovery?"RECOVERY_CHECK":mode==="check"?"MAINTENANCE_ONLY":"COLLECT");
+ await stage("INVOCATION",mode==="xwire"?"X_WIRE_ONLY":recovery?"RECOVERY_CHECK":mode==="check"?"MAINTENANCE_ONLY":"COLLECT");
  if(recovery){
   // Fail closed when the exact recovery trigger, approvals or private readback are unavailable.
   let decision="UNVERIFIED";
@@ -95,7 +95,24 @@ try{
   await stage("RECOVERY",decision,recoveryTarget??"unknown slot");
   if(decision!=="RECOVER")mode="recovery_skip";
  }
- if(mode==="recovery_skip"){/* no provider, lease, seed or enrichment calls */}
+ if(mode==="xwire"){
+  if(process.env.PARETO_OFFICIAL_APPROVED!=="yes"||process.env.PARETO_X_AUTO==="no")throw Error("X collection not approved");
+  let l=await call("acquire_x");
+  if(l.status==="DEFERRED"&&l.reason==="LEASE"){await stage("X_LEASE","RETRY_ONCE");await new Promise(r=>setTimeout(r,30000));l=await call("acquire_x");}
+  if(l.status==="DEFERRED"){await stage("X_LEASE","DEFERRED",l.reason==="LEASE"?"LEASE":"COOLDOWN");}
+  else{
+   if(!/^[0-9a-f-]{36}$/.test(l.lease??"")||!Number.isSafeInteger(l.revision))throw Error("Invalid X lease");
+   const x=await collectHostedX({xHosted:l.xHosted??{}},process.env,fetch);
+   const view=readHostedX(x.cache,new Date());
+   const hosted={posts:view.posts,attempts:view.attempts,blockedUntil:x.cache?.xHosted?.blockedUntil??null};
+   await stage("X_WIRE",x.status,"requests "+x.requests+" · acquired "+("acquired" in x?x.acquired:0)+" · failed "+("failed" in x?x.failed:0));
+   const r=await call("commit_x",{lease:l.lease,revision:l.revision,xHosted:hosted,xWire:view});
+   if(r.status!=="COMMITTED"||r.revision!==l.revision+1)throw Error("X commit rejected");
+   const verify=await call("check");if(verify.status!=="CONNECTED"||verify.revision<r.revision)throw Error("X commit readback failed");
+   await stage("X_CACHE_READBACK","VERIFIED","revision "+r.revision);
+  }
+ }
+ else if(mode==="recovery_skip"){/* no provider, lease, seed or enrichment calls */}
  else if(mode==="check"){await seedIfPending();const r=await call("check");if(r.status!=="CONNECTED"||!Number.isSafeInteger(r.revision))throw Error("Check rejected");console.log(JSON.stringify({status:r.status,revision:r.revision,committedAt:r.committedAt}));}
  else if(mode==="collect"&&process.env.PARETO_OFFICIAL_APPROVED==="yes"){
  let l=await call("acquire_lanes",{market:activation.eligible||bulkActivation.eligible});
@@ -126,7 +143,7 @@ try{
  if(l.officialDue&&Date.now()-workerStarted<390000){try{const p=await collectPublicOpportunities(market.cache,fetch,new Date());market.cache=p.cache;await stage("PUBLIC_OPPORTUNITIES","CHECKED",Object.entries(p.statuses).map(([k,v])=>k+" "+v).join(" · "));}catch{await stage("PUBLIC_OPPORTUNITIES","FAILED");}}
  if(l.officialDue&&Date.now()-workerStarted<390000){try{const q=await collectOfficialExtensions(market.cache,fetch,new Date(),process.env.SEC_USER_AGENT);market.cache=q.cache;await stage("OFFICIAL_EXTENSIONS","CHECKED",Object.entries(q.statuses).map(([k,v])=>k+" "+v).join(" · "));}catch{await stage("OFFICIAL_EXTENSIONS","FAILED");}}
  await stage("OFFICIAL_MACRO",l.officialDue?"ATTEMPTED":"NOT_DUE","receipts "+receipt.results.length+" · unavailable/deferred "+receipt.results.filter(r=>!["CACHED","UPDATED","UNCHANGED"].includes(r.status)).length);
- if(l.officialDue&&Date.now()-workerStarted<390000){try{const x=await collectHostedX(market.cache,process.env,fetch);market.cache=x.cache;console.log(JSON.stringify({lane:"x_wire",status:x.status,requests:x.requests,...("successful" in x?{successful:x.successful,failed:x.failed,deferred:x.deferred,truncated:x.truncated,acquired:x.acquired}:{})}));}catch{console.log(JSON.stringify({lane:"x_wire",status:"UNAVAILABLE"}));}}else if(l.officialDue)await stage("X_WIRE","DEFERRED_TIME_BUDGET");
+  // X Wire has its own two-hour lease-backed lane; macro does not duplicate it.
  const now=new Date(),health=collectionHealth(receipt,market.receipt,now);
  const payload={...market.cache,scheduledCollection:recovery&&recoveryTarget?recordRecoveryCollection(l.payload.scheduledCollection,recoveryTarget,now,market.receipt,bulkStatus,runId):recordScheduledCollection(l.payload.scheduledCollection,process.env.GITHUB_EVENT_NAME??"",now,l.officialDue,l.marketDue,receipt,market.receipt,bulkStatus,{startedAt:runStart,attempt:runAttempt,runId,cron:process.env.PARETO_SCHEDULE_CRON}),bulkReceipt:l.marketDue?{status:bulkStatus,asOf:now.toISOString()}:l.payload.bulkReceipt??null,collectionHealth:health,officialReceipt:l.officialDue?receipt:l.payload.officialReceipt??l.payload.receipt??null,marketReceipt:l.marketDue?{...market.receipt,asOf:now.toISOString()}:l.payload.marketReceipt??null,automation:{asOf:now.toISOString(),marketScheduled:activation.scheduledOptIn,marketCredential:activation.credential,bulkConfigured:bulkActivation.configured,bulkRequested:bulkActivation.requested,bulkRequestCap24h:4,marketRequestCap24h:24,officialCooldownHours:6,marketMinimumMinutes:30,scheduledChecksPerDay:3,scheduleTimesMYT:COLLECTION_SCHEDULE_MYT,recoveryChecksPerDay:3,recoveryCheckTimesMYT:COLLECTION_RECOVERY_MYT,scheduleDays:"DAILY_INCLUDING_WEEKENDS",scope:"DAILY_WEEKLY_RESEARCH"}};
  const r=await publish(l,payload,now);
