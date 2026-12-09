@@ -1,7 +1,7 @@
 import {readIdeasToday,readHotpicksV2} from "./attention-findings.js";
 import {readOptionalOwnerMarket,initOwnerMarket} from "./owner-market.js";
 import {compareThesisLedger,compareReviewReports} from "./thesis-change.js";
-import {attentionDesk,readAttentionArchive,storyJourneys,calendarPreparation,gapHistory} from "./attention-findings.js";
+import {attentionDesk,readAttentionArchive,storyJourneys,calendarPreparation,gapHistory,industryThesisHistory} from "./attention-findings.js";
 import {readBiquoteCalendar,readBiquoteQuotes,readBiquoteTechnical,brokerResearch,readBiquoteExtra} from "./biquote-public.js";
 import {attachCalendarValues} from "./calendar-values.js";
 import {readProviderCalendar} from "./provider-calendar.js";
@@ -84,9 +84,10 @@ export function assembleResearch(base,context,reportRows,creators,dossiers,now=n
  const attentionArchive=readAttentionArchive(items.get("attention"),+now);
  const attention=attentionDesk([...reports,...attentionArchive,...reviewArchive,...equityArchive],+now,s.expectedSession);
  const gaps=gapHistory([...reports,...attentionArchive,...reviewArchive],+now);
+ const industry=industryThesisHistory([...reports,...attentionArchive,...reviewArchive],+now);
  const journey=storyJourneys(thesis?.versions,[...reports,...attentionArchive,...reviewArchive],+now);
  const thesisChanges={ledger:compareThesisLedger(thesis?.versions,now),reviews:compareReviewReports([...reports,...reviewArchive].filter(r=>r.body&&r.review_validation==="VALID"),now)};
- return {...enriched,...(edition??{}),calendar:attachCalendarValues(mergeCalendarBootstrap(enriched.calendar,+now),enriched.macro,[],[],+now,Number.isFinite(Date.parse(enriched.generatedAt))?Date.parse(enriched.generatedAt):+now),thesisMemory:thesis,ideasToday,hotpicksV2,powerStackReview,powerStackCoverage,attentionDesk:attention,gapHistory:gaps,storyJourneys:journey,calendarPreparation:calendarPreparation(journey,mergeCalendarBootstrap(enriched.calendar,+now)?.events??[],+now),thesisChanges,delivery,researchVault:{status:status==="UNAVAILABLE"&&(reviewArchive.length||equityArchive.length)?"PARTIAL":status,reports,reviewArchive,equityArchive,rejected,failedLanes,reviews,reviewConflicts:reviewState.conflicts,invalidReviewReports:reviewState.invalidReports},hostedNotice:"Research desk · no sign-in required. Source dates and evidence status retained. Restricted provider feeds and account data are not included."};
+ return {...enriched,...(edition??{}),calendar:attachCalendarValues(mergeCalendarBootstrap(enriched.calendar,+now),enriched.macro,[],[],+now,Number.isFinite(Date.parse(enriched.generatedAt))?Date.parse(enriched.generatedAt):+now),thesisMemory:thesis,ideasToday,hotpicksV2,powerStackReview,powerStackCoverage,attentionDesk:attention,gapHistory:gaps,industryTheses:industry,storyJourneys:journey,calendarPreparation:calendarPreparation(journey,mergeCalendarBootstrap(enriched.calendar,+now)?.events??[],+now),thesisChanges,delivery,researchVault:{status:status==="UNAVAILABLE"&&(reviewArchive.length||equityArchive.length)?"PARTIAL":status,reports,reviewArchive,equityArchive,rejected,failedLanes,reviews,reviewConflicts:reviewState.conflicts,invalidReviewReports:reviewState.invalidReports},hostedNotice:"Research desk · no sign-in required. Source dates and evidence status retained. Restricted provider feeds and account data are not included."};
 }
 window.paretoReadSnapshot=async()=>{
  const array=Array.isArray, lanes=["MACRO","INVESTIGATION","EVENTS","AI16","CREATOR"];
