@@ -44,3 +44,21 @@ production cache writes, or Quant eligibility before those checks.
 
 Offline tests: `python jobs/yfinance-research.py --test`.
 Source and restrictions: https://pypi.org/project/yfinance/
+
+## Local validation and indicative technical review
+
+After collecting, set `PARETO_YFINANCE_SYMBOLS=SPY,QQQ,SMH` (PowerShell:
+`$env:PARETO_YFINANCE_SYMBOLS = "SPY,QQQ,SMH"`) and run:
+
+```
+node --experimental-strip-types jobs/yfinance-review.ts
+```
+
+This reads the separate personal vault and optional authorized
+etf-history.json. It reuses Pareto's canonical daily/weekly/monthly EMA and
+Stoch RSI kernels; recent session gaps suppress technical results. A same-date
+comparison screens 20–60 contiguous overlapping sessions using provisional
+0.5% close and 0.25 percentage-point return tolerances. These are diagnostics,
+not a validated trading threshold or corporate-action certification.
+Output is private terminal JSON; never log it in public Actions or publish it.
+No public dashboard, official cache, rankings, trade decisions or Quant changes.
