@@ -65,9 +65,29 @@ test("priority accounts are refreshed independently after 90 minutes; blocked pr
  const first=await collectHostedX({version:1,entries:{}},env,empty,()=>now);assert.equal(first.requests,7);
  calls.length=0;
  const later=new Date(+now+2*3600000);
- const second=await collectHostedX(first.cache,env,empty,()=>later);assert.equal(second.requests,7);assert.deepEqual(calls.slice(0,3),["KobeissiLetter","FirstSquawk","zerohedge"]);
+ const second=await collectHostedX(first.cache,env,empty,()=>later);assert.equal(second.requests,7);assert.deepEqual(calls.slice(0,2),["KobeissiLetter","zerohedge"]);
  assert.ok(!calls.includes("HFI_Research"));
  const blocked=(async()=>new Response("",{status:429})) as typeof fetch;
  const b=await collectHostedX(second.cache,env,blocked,()=>new Date(+later+2*3600000));assert.equal(b.requests,1);
  const q=await collectHostedX(b.cache,env,empty,()=>new Date(+later+3*3600000));assert.equal(q.status,"PROVIDER_BACKOFF");assert.equal(q.requests,0);
+});
+
+test("Kobeissi and ZeroHedge go first; FirstSquawk follows ordinary rotation; retries stay within seven requests",async()=>{
+ const calls:string[]=[];
+ const unavailable=(async(url:URL|string)=>{
+  const h=new URL(String(url)).pathname.split("/")[3];calls.push(h);
+  if(["KobeissiLetter","zerohedge"].includes(h)&&calls.filter(x=>x===h).length===1)return new Response("",{status:404});
+  return new Response(JSON.stringify({code:200,results:[]}));
+ }) as typeof fetch;
+ const r=await collectHostedX({version:1,entries:{}},env,unavailable,()=>now);
+ assert.deepEqual(calls.slice(0,4),["KobeissiLetter","zerohedge","KobeissiLetter","zerohedge"]);
+ assert.equal(r.requests,7);assert.equal(r.deferred,2);
+ assert.equal(readHostedX(r.cache,now).attempts.filter(a=>["KobeissiLetter","zerohedge"].includes(a.handle)&&a.status==="EMPTY").length,2);
+ assert.ok(!calls.includes("FirstSquawk"));
+ const seen:string[]=[];
+ const empty=(async(url:URL|string)=>{seen.push(new URL(String(url)).pathname.split("/")[3]);return new Response(JSON.stringify({code:200,results:[]}));}) as typeof fetch;
+ const fresh=await collectHostedX({version:1,entries:{}},env,empty,()=>now);
+ await collectHostedX(fresh.cache,env,empty,()=>new Date(+now+2*3600000));
+ assert.ok(seen.includes("FirstSquawk"));
+ assert.deepEqual(seen.slice(7,9),["KobeissiLetter","zerohedge"]);
 });
