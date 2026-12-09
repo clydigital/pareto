@@ -65,5 +65,7 @@ test("extended source-period history validates three completed closes, rejects o
  assert.equal(a.sampleCount,260);assert.equal(a.anchorDay,"2026-12-04");assert.equal(a.confirmed.find(b=>b.period===50)?.warmup,"READY");assert.equal(a.developing.find(b=>b.period===50)?.anchorDay,session);
  assert.equal(extendedPeriodBands({...raw,rows:rows.map((r,i)=>i===259?[r[0],110]:r)},h,session,now).confirmed.length,0);
  assert.equal(extendedPeriodBands({...raw,symbol:"QQQ"},h,session,now).confirmed.length,0);
+ const rolled=extendedPeriodBands({...raw,rows:rows.slice(0,-1)}, {...h,bars:[{time:Date.parse("2026-11-13")/1000,close:100},...bars]},session,now);
+ assert.equal(rolled.sampleCount,260);assert.equal(rolled.anchorDay,"2026-12-04");
  assert.equal(extendedPeriodBands({...raw,rows:[...rows,["2026-12-07",100]]},h,session,now).confirmed.length,0);
 });
