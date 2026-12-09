@@ -82,6 +82,9 @@ jobs:
           EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
           EIA_USER_AGENT: ${{ secrets.EIA_USER_AGENT }}
           BLS_API_KEY: ${{ secrets.BLS_API_KEY }}
+          PARETO_STOCKTWITS_NEWS_APPROVED: ${{ vars.PARETO_STOCKTWITS_NEWS_APPROVED }}
+          STOCKTWITS_API_USERNAME: ${{ secrets.STOCKTWITS_API_USERNAME }}
+          STOCKTWITS_API_PASSWORD: ${{ secrets.STOCKTWITS_API_PASSWORD }}
       - name: Collect public creator upload metadata
         continue-on-error: true
         if: always() && !cancelled() && ((github.event_name == 'schedule' && github.event.schedule != '18 3 * * *' && github.event.schedule != '13 6 * * *' && github.event.schedule != '13 12 * * *') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'collect' && inputs.approve))
