@@ -85,3 +85,22 @@ test("safe grouped failure diagnostics distinguish HTTP and parse errors without
   assert.equal(r.status,"UNAVAILABLE");assert.equal(r.reason,reason);assert.equal(calls,1);assert.ok(!JSON.stringify(r).includes("private response"));
  }
 });
+
+test("one latest grouped session repairs existing five days without re-downloading or fabricating previous data",()=>{
+ const days=Object.fromEntries(sessions.slice(1).map((session,i)=>[session,parseGroupedDay(raw(session,99-i),session,now)]));
+ const cache={version:1,entries:{"bulk-market":{value:{days,attempts:{}}}}};
+ const seed={id:"connector-repair-fixture",kind:"MASSIVE_GROUPED_CONNECTOR",adjusted:false,retrievedAt:now.toISOString(),days:[{session:sessions[0],results:raw(sessions[0]).results.filter(r=>r.T!=="PRIVATE")}]};
+ const r=importMarketSeed(cache,seed,now);
+ assert.equal(readBulkMarket(r.payload,now).coveredSessions,6);assert.equal(readBulkMarket(r.payload,now).rows.find(x=>x.symbol==="XLK")?.returns[5],(100/95-1)*100);
+ assert.deepEqual(r.payload.entries["bulk-market"].value.days[sessions[1]],days[sessions[1]]);
+ assert.equal(r.payload.entries["bulk-market"].value.attempts[sessions[0]],now.toISOString());
+ assert.throws(()=>importMarketSeed(cache,{...seed,days:[{session:sessions[1],results:raw(sessions[1]).results.filter(r=>r.T!=="PRIVATE")}]},now));
+});
+test("connector repair retains real quote observation and expires on the normal quote clock",()=>{
+ const seed={id:"connector-quote-repair",kind:"MASSIVE_GROUPED_CONNECTOR",adjusted:false,retrievedAt:now.toISOString(),days:[{session:sessions[0],results:raw(sessions[0]).results.filter(r=>r.T!=="PRIVATE")}],
+ compassRecords:[{id:"XAUUSD",provider:"Twelve Data",retrievedAt:now.toISOString(),payload:{symbol:"XAU/USD",exchange:"Forex",is_market_open:true,close:100,previous_close:99,last_quote_at:Math.floor(+now/1000)-60}}]};
+ const r=importMarketSeed({version:1,entries:{}},seed,now);
+ assert.equal(r.payload.entries["market-pilot"].value.compass.XAUUSD.payload.last_quote_at,Math.floor(+now/1000)-60);
+ assert.equal(r.results.at(-1)?.status,"ACQUIRED");
+ assert.throws(()=>importMarketSeed({version:1,entries:{}},{...seed,compassRecords:[{...seed.compassRecords[0],provider:"other"}]},now));
+});

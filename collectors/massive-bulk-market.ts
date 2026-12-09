@@ -130,8 +130,11 @@ export async function collectBulkMarket(cache:unknown,env:NodeJS.ProcessEnv,tran
  * the scheduled collector; envelope is a compact connector projection. */
 export function importBulkMarketSeed(cache:unknown,raw:unknown,now:Date){
  const c=obj(cache),s=obj(raw),retrieved=new Date(s.retrievedAt),results:{id:string;status:string}[]=[];
- if(c.version!==1||s.kind!=="MASSIVE_GROUPED_CONNECTOR"||s.adjusted!==false||typeof s.id!=="string"||!/^connector-[A-Za-z0-9-]{1,80}$/.test(s.id)||!Number.isFinite(+retrieved)||+retrieved>+now||!Array.isArray(s.days)||s.days.length!==6)throw Error("Invalid bulk seed");
+ if(c.version!==1||s.kind!=="MASSIVE_GROUPED_CONNECTOR"||s.adjusted!==false||typeof s.id!=="string"||!/^connector-[A-Za-z0-9-]{1,80}$/.test(s.id)||!Number.isFinite(+retrieved)||+retrieved>+now||!Array.isArray(s.days)||![1,6].includes(s.days.length))throw Error("Invalid bulk seed");
  const expected=bulkSessions(retrieved),active=bulkSessions(now),seen=new Set<string>(),p=readDays(c,now);
+ // A bounded one-day repair uses actual newly retrieved latest-session data;
+ // never request five already retained sessions just to satisfy bootstrap shape.
+ if(s.days.length===1&&(obj(s.days[0]).session!==expected[0]||expected[0]!==active[0]||!groupedReleaseDue(expected[0],retrieved)))throw Error("Invalid latest-session repair");
  for(const x of s.days){
   const d=obj(x),session=d.session;
   if(typeof session!=="string"||!expected.includes(session)||seen.has(session)||!Array.isArray(d.results)||d.results.length>symbols.size||d.results.some((r:unknown)=>!symbols.has(obj(r).T)))throw Error("Invalid bulk seed day");
@@ -141,6 +144,8 @@ export function importBulkMarketSeed(cache:unknown,raw:unknown,now:Date){
   const old=p.days[session];
   p.days[session]=old&&Date.parse(old.retrievedAt)>+retrieved?{...old,closes:{...parsed.closes,...old.closes}}:{...parsed,closes:{...old?.closes,...parsed.closes}};
   results.push({id:session,status:"ACQUIRED"});
+  // Preserve actual acquisition time and prevent immediate duplicate requests.
+  if(s.days.length===1&&Date.parse(p.attempts[session]??"")<+retrieved||s.days.length===1&&!p.attempts[session])p.attempts[session]=retrieved.toISOString();
  }
  const entries=obj(c.entries),next={...c,connectorSeedId:s.id,entries:{...entries,"bulk-market":cacheEntry(p,now,entries["bulk-market"])},bulkReceipt:{status:results.some(r=>r.status==="ACQUIRED")?"CONNECTOR_SEED":"EXPIRED_SEED",asOf:retrieved.toISOString()}};
  if(Buffer.byteLength(JSON.stringify(next))>5000000)throw Error("Bulk seed exceeds cache bound");
