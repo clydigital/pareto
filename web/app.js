@@ -184,14 +184,24 @@ function xlSentimentModel(m,p){
  });
  return out;
 }
+// Display labels are deliberately separate from the qualification model.
+function xlSentimentView(x){
+ const arrow=v=>v>0?"↑":v<0?"↓":"—";
+ const price=Number.isFinite(x.price)?{label:arrow(x.price)+" "+xlSigned(x.price,true),tone:x.price>0?"up":x.price<0?"down":"muted"}:{label:"—",tone:"muted"};
+ const sentiment={HOTTER:{label:"↑ Warmer",tone:"up"},COOLER:{label:"↓ Cooler",tone:"down"},IN_LINE:{label:"— Market-like",tone:"muted"},UNKNOWN:{label:"— No data",tone:"muted"}}[x.rel]??{label:"— No data",tone:"muted"};
+ const readings={"ALIGNED":{label:x.price>0?"Both stronger":"Both weaker",tone:x.price>0?"up":"down",icon:"✓"},"DIVERGENCE WATCH":{label:x.price>0?"Price stronger":"Sentiment stronger",tone:"watch",icon:"↔"},"NO DIRECTIONAL TEST":{label:x.rel==="IN_LINE"?"No sentiment edge":"Price flat vs SPY",tone:"muted",icon:"—"},"OLDER / UNMATCHED":{label:"Dates differ",tone:"muted",icon:"—"},"PRICE UNAVAILABLE":{label:"Price missing",tone:"muted",icon:"—"},"BASIS UNAVAILABLE":{label:"Sentiment unverified",tone:"muted",icon:"—"},"UNAVAILABLE":{label:"Sentiment missing",tone:"muted",icon:"—"}};
+ return {price,sentiment,reading:readings[x.state]??readings.UNAVAILABLE};
+}
 function xlSentimentPanel(m,onlyWatches=false){
  const p=snapshot.researchVault?.reports?readSentiSense(snapshot.researchVault.reports,m.session):{rows:[],state:"UNAVAILABLE"};
  const all=xlSentimentModel(m,p),available=all.filter(x=>x.observation),rows=onlyWatches?all.filter(x=>x.state==="DIVERGENCE WATCH"):all;
- const label={HOTTER:"Hotter",COOLER:"Cooler",IN_LINE:"In line",UNKNOWN:"—"},col={HOTTER:"up",COOLER:"down",IN_LINE:"muted",UNKNOWN:"muted"};
- const source='<p class="small">SentiSense · '+available.length+'/11 sector observations · '+esc(p.state)+' · <a href="https://sentisense.ai/" target="_blank" rel="noopener noreferrer">Source</a> '+(p.marker?btn("Research","report",p.marker):"")+'</p>';
+ const source='<p class="small">SentiSense · '+available.length+'/11 sectors · '+esc(p.state)+' · <a href="https://sentisense.ai/" target="_blank" rel="noopener noreferrer">Source</a> '+(p.marker?btn("Research","report",p.marker):"")+'</p>';
  if(!available.length)return '<div class="inside"><h3>Price vs sentiment</h3>'+source+'<p class="small">Awaiting delivered sector observations. '+btn("Data Health","page","data-health")+'</p></div>';
- const body=rows.length?table(["Sector","5D vs SPY","7D tone vs market","Observation","Relationship"],rows.map(x=>[btn(x.symbol,"instrument",x.symbol),xlSigned(x.price,true),'<b class="'+col[x.rel]+'">'+esc(label[x.rel]??"—")+'</b>',esc(x.observation?.asOf??"—"),esc(x.state)+(x.observation?'<div class="small">'+esc(x.observation.note)+'</div>':"")])):'<p class="small">No qualified directional mismatch in the loaded observations. Missing or unmatched evidence is not a completed test.</p>';
- return '<div class="inside"><h3>'+ (onlyWatches?"Sector sentiment divergence watches":"Price vs sentiment")+'</h3>'+source+body+'<p class="small">Same ending session required. Five trading sessions vs seven calendar days are adjacent, not identical windows. Hotter/cooler is relative news and social tone, not absolute sentiment, flows or a trade signal. Inspect sector technicals via the ticker.</p></div>';
+ const aligned=all.filter(x=>x.state==="ALIGNED").length,watches=all.filter(x=>x.state==="DIVERGENCE WATCH").length,noEdge=all.filter(x=>x.state==="NO DIRECTIONAL TEST").length,missing=all.length-aligned-watches-noEdge;
+ const summary='<div class="xl-sentiment-summary"><span><b>'+aligned+'</b> Agree</span><span><b>'+watches+'</b> Diverge</span><span><b>'+noEdge+'</b> No clear edge</span><span><b>'+missing+'</b> Incomplete</span></div>';
+ const badge=(v)=>'<span class="xl-sentiment-chip '+v.tone+'">'+esc(v.label)+'</span>';
+ const body=rows.length?table(["Sector","Price vs SPY · 5D","Sentiment vs market · 7D","What it means","Date"],rows.map(x=>{const v=xlSentimentView(x);return [btn(x.symbol,"instrument",x.symbol),badge(v.price),badge(v.sentiment),'<span class="xl-sentiment-chip '+v.reading.tone+'">'+esc(v.reading.icon+" "+v.reading.label)+'</span>'+(x.observation?'<details class="xl-sentiment-note"><summary>Why</summary><div class="small">'+esc(x.observation.note)+'</div></details>':""),esc(x.observation?.asOf??"—")];})):'<p class="small">No divergence watches in available, matched observations. Incomplete evidence is not a completed test.</p>';
+ return '<div class="inside"><h3>'+ (onlyWatches?"Sector sentiment divergence watches":"Price vs sentiment")+'</h3>'+source+summary+body+'<p class="small">Warmer/cooler = more/less positive discussion than the market, not absolute bullishness. Market-like = no distinct sentiment edge; it can still be positive or negative. Compare same ending session only (5 trading sessions vs 7 calendar days). Divergences are research watches, not signals or flows.</p></div>';
 }
 function sectorComparison(compact=false){
  const m=xlComparisonModel(snapshot,xlWindow,xlBenchmark),relative=xlBenchmark!=="Absolute",values=m.values;

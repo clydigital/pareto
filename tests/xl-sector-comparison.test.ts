@@ -54,3 +54,17 @@ test("missing selected-window data cannot hide the other two matrix columns",()=
  const b=evaluate(data,'xlWindow=5;sectorComparison().split(\'<div class="xl-heatmap">\')[1].split(\'<details class="xl-details">\')[0]');
  assert.ok(a);assert.equal(a,b);assert.match(a,/2\.00%/);
 });
+
+
+test("sentiment presentation distinguishes no edge, disagreement, agreement and missing data",()=>{
+ const view=(price:number|null,rel:string,state:string)=>evaluate(fixture,`xlSentimentView(${JSON.stringify({price,rel,state})})`);
+ assert.equal(view(2,"IN_LINE","NO DIRECTIONAL TEST").reading.label,"No sentiment edge");
+ assert.equal(view(0,"HOTTER","NO DIRECTIONAL TEST").reading.label,"Price flat vs SPY");
+ assert.equal(view(2,"HOTTER","ALIGNED").reading.label,"Both stronger");
+ assert.equal(view(-2,"COOLER","ALIGNED").reading.label,"Both weaker");
+ assert.equal(view(-2,"HOTTER","DIVERGENCE WATCH").reading.label,"Sentiment stronger");
+ assert.equal(view(2,"COOLER","DIVERGENCE WATCH").reading.label,"Price stronger");
+ assert.equal(view(2,"UNKNOWN","UNAVAILABLE").reading.label,"Sentiment missing");
+ assert.equal(view(null,"HOTTER","PRICE UNAVAILABLE").reading.label,"Price missing");
+ assert.equal(view(2,"HOTTER","OLDER / UNMATCHED").reading.label,"Dates differ");
+});
