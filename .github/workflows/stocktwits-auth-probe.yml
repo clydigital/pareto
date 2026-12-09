@@ -1,0 +1,33 @@
+name: Stocktwits private authentication probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pareto-stocktwits-auth-probe
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check credentials and JSON feed without persistence
+        env:
+          STOCKTWITS_API_USERNAME: ${{ secrets.STOCKTWITS_API_USERNAME }}
+          STOCKTWITS_API_PASSWORD: ${{ secrets.STOCKTWITS_API_PASSWORD }}
+        run: |
+          node --experimental-strip-types --input-type=module <<'JS'
+          import {collectStocktwitsNews} from './collectors/stocktwits-news.ts';
+          // Only an ephemeral in-process fixture/cache. Never persist, publish,
+          // upload, log article text, or change the actual retention approval.
+          const result = await collectStocktwitsNews({}, {...process.env,PARETO_STOCKTWITS_NEWS_APPROVED:'yes'},fetch,new Date());
+          console.log('STOCKTWITS_PROBE',JSON.stringify({status:result.status,validatedRows:result.cache?.stocktwitsNews?.rows?.length??0,datedRows:result.cache?.stocktwitsNews?.rows?.filter(r=>r.publishedAt).length??0}));
+          if(!['UPDATED','EMPTY'].includes(result.status))process.exitCode=1;
+          JS
