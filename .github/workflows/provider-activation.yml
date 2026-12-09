@@ -5,7 +5,7 @@ on:
       mode:
         description: "Inventory only, or a bounded provider test"
         type: choice
-        options: [inventory, market-probe, gemini-probe]
+        options: [inventory, market-probe, gemini-probe, ai-probe]
         default: inventory
         required: true
       approve_provider_usage:
@@ -46,6 +46,8 @@ jobs:
           EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
           GEMINI_AM_API_KEY: ${{ secrets.GEMINI_AM_API_KEY }}
           GEMINI_FREE_API_KEY: ${{ secrets.GEMINI_FREE_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           YOUTUBE_DATA_API_KEY: ${{ secrets.YOUTUBE_DATA_API_KEY }}
           SUPADATA_API_KEY: ${{ secrets.SUPADATA_API_KEY }}

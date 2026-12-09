@@ -1,6 +1,7 @@
 import {RULES,planLane} from "./brain-policy.ts";
 import {validatePacket,validateDraft,packetHash,packetAudit,type Packet} from "./brain-contract.ts";
 import {generateGemini} from "./gemini-router.ts";
+import {generateExtra,eligibleFallback} from "./extra-ai-router.ts";
 export function buildPrompt(p:Packet){
  if(p.sources.some(s=>s.rights!=="MODEL_ALLOWED"))throw Error("Packet contains local-only material; do not send to provider");
  const contract={version:1,packetId:p.id,asOf:p.asOf,headline:"short text",sections:Object.fromEntries(["regime","rates","bonds","techAI","oilWar","crossAsset","stockRadar","earnings","catalysts"].map(k=>[k,{text:"evidence-linked interpretation, or explicitly unknown",sourceIds:["existing source id"],status:"INTERPRETATION or UNKNOWN (empty refs)"}])),thesisUpdates:[{id:"existing thesis id",state:"CONFIRMED | WEAKENED | INVALIDATED | UNRESOLVED | EVOLVED",gap:"ALREADY_COVERED | EXPLAIN_ONLY | MATERIAL_NEW_DELTA | TARGETED_RESEARCH | UNRESOLVED | NO_ACTION",reason:"text",countercase:"text",nextTest:"text",sourceIds:["existing source id"]}],divergences:[{event:"text",expectation:"dated prior expectation or unknown",reaction:"observed reaction or unknown",explanation:"conditional candidate",countercase:"text",invalidation:"next test",sourceIds:["existing source id"]}],creatorStories:[{creator:"exact creator",headline:"text",hook:"text",acts:[{title:"Act 1",text:"attributed argument",sourceIds:["same creator transcript receipt"]}],latestView:"text",countercase:"text",nextTest:"text"}],gaps:["text"]};
@@ -11,9 +12,17 @@ export async function runBrain(raw:unknown,env:NodeJS.ProcessEnv,transport:typeo
  if(env.PARETO_BRAIN_APPROVED!=="yes"||env.PARETO_BRAIN_MODEL_DATA_APPROVED!=="yes")throw Error("Explicit model use and data permission required");
  if(!p.sources.some(s=>s.class!=="CREATOR"||s.transcriptStatus!=="UNAVAILABLE"))return {status:"NO_USABLE_EVIDENCE",packetHash:packetHash(p),audit:packetAudit(p),draft:null,attempts:[]};
  const prompt=buildPrompt(p);if(prompt.length>115000)throw Error("Research packet too large; reduce scope, do not silently truncate");
- const g=await generateGemini(prompt,{env,transport,maxOutputTokens:8192});
- if(g.status!=="ACCEPTED")return {status:"MODEL_UNAVAILABLE",packetHash:packetHash(p),draft:null,attempts:g.attempts};
+ let g:Awaited<ReturnType<typeof generateGemini>>|Awaited<ReturnType<typeof generateExtra>>=await generateGemini(prompt,{env,transport,maxOutputTokens:8192});
+ const attempts:{route:string;status:string}[]=[...g.attempts];
+ // Additional providers require separate approval of data handling and quotas.
+ if(g.status!=="ACCEPTED"&&env.PARETO_BRAIN_EXTRA_PROVIDERS_APPROVED==="yes"&&attempts.every(a=>eligibleFallback.has(a.status))){
+ for(const route of ["GROQ","OPENROUTER"] as const){
+ g=await generateExtra(route,prompt,{env,transport,maxOutputTokens:8192});attempts.push(...g.attempts);
+ if(g.status==="ACCEPTED"||!eligibleFallback.has(g.status))break;
+ }
+ }
+ if(g.status!=="ACCEPTED"||!g.text)return {status:"MODEL_UNAVAILABLE",packetHash:packetHash(p),draft:null,attempts};
  try{const text=g.text.trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/g,""),draft=validateDraft(JSON.parse(text),p);
- return {status:"DRAFT_REVIEW_REQUIRED",packetHash:packetHash(p),draft,attempts:g.attempts,route:g.route,model:g.model};}
- catch{return {status:"INVALID_MODEL_DRAFT",packetHash:packetHash(p),draft:null,attempts:g.attempts};}
+ return {status:"DRAFT_REVIEW_REQUIRED",packetHash:packetHash(p),draft,attempts,route:g.route,model:g.model};}
+ catch{return {status:"INVALID_MODEL_DRAFT",packetHash:packetHash(p),draft:null,attempts};}
 }
