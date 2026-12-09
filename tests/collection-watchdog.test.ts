@@ -73,3 +73,28 @@ test("recovery preflight fails closed and avoids duplicate acquisitions",()=>{
  assert.equal(collectionRecoveryDecision({...r,recovery:{...r.recovery,marketAcquiredAt:"2026-12-09T01:00:00Z"}},target,now),"UNVERIFIED");
  assert.equal(collectionRecoveryDecision({...r,recovery:{...r.recovery,marketAcquiredAt:"invalid"}},target,now),"UNVERIFIED");
 });
+
+import {expectedCollectionSlot,identifyCollectionSlot,isCollectionSlot,COLLECTION_SCHEDULE_MYT,COLLECTION_RECOVERY_MYT} from "../web/collection-schedule.js";
+test("provider-aligned morning cutover preserves past slots and does not invent a missed retired slot",()=>{
+ assert.deepEqual(COLLECTION_SCHEDULE_MYT,["09:35","12:30","18:30"]);
+ assert.deepEqual(COLLECTION_RECOVERY_MYT,["11:18","14:13","20:13"]);
+ const stamp=(s:string)=>Date.parse(s);
+ assert.equal(isCollectionSlot(stamp("2026-12-08T23:00:00Z")),true);
+ assert.equal(isCollectionSlot(stamp("2026-12-09T23:00:00Z")),false);
+ assert.equal(isCollectionSlot(stamp("2026-12-09T01:35:00Z")),false);
+ assert.equal(isCollectionSlot(stamp("2026-12-10T01:35:00Z")),true);
+ assert.equal(expectedCollectionSlot(stamp("2026-12-10T01:34:00Z")),stamp("2026-12-09T10:30:00Z"));
+ assert.equal(expectedCollectionSlot(stamp("2026-12-10T03:05:00Z")),stamp("2026-12-10T01:35:00Z"));
+ const now="2026-12-10T01:38:00Z";
+ assert.equal(identifyCollectionSlot(now,1,stamp(now),"35 1 * * *"),"2026-12-10T01:35:00.000Z");
+ assert.equal(identifyCollectionSlot(now,1,stamp(now),"0 23 * * *"),null);
+ assert.equal(identifyCollectionSlot(now,1,stamp(now),undefined),null);
+ const rec="2026-12-10T03:19:00Z";
+ assert.equal(recoveryTargetSlot(rec,1,stamp(rec),"18 3 * * *"),"2026-12-10T01:35:00.000Z");
+ const oldRec="2026-12-10T00:44:00Z";
+ assert.equal(recoveryTargetSlot(oldRec,1,stamp(oldRec),"43 0 * * *"),null);
+ const before="2026-12-09T03:19:00Z";
+ assert.equal(recoveryTargetSlot(before,1,stamp(before),"18 3 * * *"),null);
+ const unchanged="2026-12-10T06:15:00Z";
+ assert.equal(recoveryTargetSlot(unchanged,1,stamp(unchanged),"13 6 * * *"),"2026-12-10T04:30:00.000Z");
+});
