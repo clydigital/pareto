@@ -1153,7 +1153,7 @@ function stressRail(v){
 }
 function financialStressShortcut(s){
  const m=financialStressModel(s);
- return '<button type="button" data-page="market-conditions" data-macroview="Financial stress" class="stress-shortcut" aria-label="Open Financial stress in Market Conditions"><span class="small">US financial stress</span><b>'+esc(m.available?m.label+" · "+stressNumber(m.main.value):m.label)+'</b>'+stressRail(m.main.value)+'<span class="small">'+esc(m.available?m.trend+" · "+m.main.date:"No verified reading")+'</span></button>';
+ return '<button type="button" data-page="market-conditions" data-macroview="Financial stress" class="stress-shortcut" aria-label="Open Financial stress in Market Conditions"><span class="small">US financial stress</span><b>'+esc(m.available?m.label+" · "+stressNumber(m.main.value):m.label)+'</b>'+stressRail(m.main.value)+'<span class="small">'+esc(m.available?m.trend+" · "+m.main.date:m.reason)+'</span></button>';
 }
 function financialStressChart(r){
  const h=r.history;if(h.length<2)return '<span class="small">History unavailable</span>';
