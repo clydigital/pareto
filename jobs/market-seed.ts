@@ -4,12 +4,36 @@ import {importBulkMarketSeed} from "../collectors/massive-bulk-market.ts";
 import {HISTORY,marketInput} from "./hosted-market-pilot.ts";
 import {parseTwelveHistory,packTwelveHistory,historyAssetType} from "../collectors/twelve-data-history.ts";
 import {cacheEntry} from "../collectors/official-sources.ts";
+import {COMPASS_SPECS,parseCompassQuote,type CompassId} from "../collectors/compass-quotes.ts";
 const obj=(x:unknown):Record<string,any>=>x&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,any>:{};
 const mics=new Set(["ARCX","XNYS","XNAS","XNGS","XNMS","XNCM","XASE","BATS","CBOE","IEXG"]);
 export function importMarketSeed(cache:unknown,raw:unknown,now:Date){
  const c=obj(cache),s=obj(raw);
  if(s.kind==="TWELVE_EQUITY_4H_CONNECTOR")return importFourHourSeed(c,s,now);
- if(s.kind==="MASSIVE_GROUPED_CONNECTOR")return importBulkMarketSeed(c,s,now);
+ if(s.kind==="MASSIVE_GROUPED_CONNECTOR"){
+  const result=importBulkMarketSeed(c,s,now);
+  if(s.compassRecords===undefined)return result;
+  if(s.days.length!==1||!Array.isArray(s.compassRecords)||s.compassRecords.length<1||s.compassRecords.length>6)throw Error("Invalid compass repair batch");
+  const p=marketInput(result.payload),seen=new Set<string>();
+  for(const x of s.compassRecords){
+   const row=obj(x),id=row.id as CompassId,spec=COMPASS_SPECS.find(v=>v.id===id);
+   if(!spec||seen.has(id)||row.provider!==spec.provider||Object.keys(row).some(k=>!["id","provider","retrievedAt","payload"].includes(k))||Buffer.byteLength(JSON.stringify(row))>4096)throw Error("Invalid quote repair identity");
+   seen.add(id);
+   const acquired=new Date(row.retrievedAt);
+   if(!Number.isFinite(+acquired)||+acquired>+now||+now-+acquired>24*3600000)throw Error("Invalid quote repair acquisition time");
+   const record={provider:row.provider,retrievedAt:acquired.toISOString(),payload:row.payload};
+   const q=parseCompassQuote(id,record,acquired),old=parseCompassQuote(id,p.compass[id],now);
+   if(q.price===null||!["RECENT","LAST_SESSION"].includes(q.status)||!q.observedAt)throw Error("Unqualified quote repair");
+   if(old.observedAt&&old.observedAt>=q.observedAt){result.results.push({id,status:"RETAINED_NEWER"});continue;}
+   p.compass[id]=record;
+   if(id==="SEMIS")p.quotes.SMH=record;
+   // FX is allowed to age normally; acquisition time never masquerades as freshness.
+   result.results.push({id,status:"ACQUIRED"});
+  }
+  const payload={...result.payload,entries:{...result.payload.entries,"market-pilot":cacheEntry(p,now,result.payload.entries["market-pilot"])}};
+  if(Buffer.byteLength(JSON.stringify(payload))>5000000)throw Error("Quote repair exceeds cache bound");
+  return {payload,results:result.results};
+ }
  if(s.kind==="REPACK_EXISTING_PRIVATE_HISTORY"){
   if(c.version!==1||typeof s.id!=="string"||!/^connector-repack-[A-Za-z0-9-]{1,60}$/.test(s.id)||Object.keys(s).some(k=>!["kind","id","retrievedAt"].includes(k))||!Number.isFinite(Date.parse(s.retrievedAt))||Date.parse(s.retrievedAt)>+now)throw Error("Invalid maintenance seed");
   const r=repackPrivateMarketCache(c,now);
