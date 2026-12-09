@@ -41,7 +41,7 @@ test("expansion reserves headroom and at most one new baseline per run",()=>{
  const extra=new Set<string>(BULK_HISTORY_ADDITIONS),history=Object.fromEntries(HISTORY.filter(s=>!extra.has(s)).map(s=>[s,{}]));
  const cache={entries:{"market-pilot":{value:{history}}}};
  assert.ok(planHostedMarket(cache,now).filter(j=>j.lane==="history"&&extra.has(j.symbol)).length<=1);
- assert.equal(planHostedMarket({...cache,padding:"x".repeat(4700001)},now).filter(j=>j.lane==="history"&&extra.has(j.symbol)).length,0);
+ assert.equal(planHostedMarket({...cache,padding:"x".repeat(6700001)},now).filter(j=>j.lane==="history"&&extra.has(j.symbol)).length,0);
 });
 
 import {developingPeriodBands} from "../core/universe-daily.ts";

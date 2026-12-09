@@ -174,7 +174,7 @@ export async function collectOfficialExtensions(cache:any,transport:typeof fetch
    return {id,value,status:"ACQUIRED"};
   }catch(e){const reason=e instanceof Error?e.message:"";const known=["CSV row bound","Incomplete CSV","Invalid JODI header","Duplicate JODI series","No JODI observations"];return {id,value:null,status:id==="jodi"&&known.includes(reason)?"JODI_"+reason.toUpperCase().replaceAll(" ","_"):officialFailure(e)};}
  }));
- for(const {id,value,status} of results){const candidate={...store[id],attemptAt:now.toISOString(),status,...(value?{value,acquiredAt:now.toISOString()}:{} )};if(Buffer.byteLength(JSON.stringify({...cache,officialExtensions:{...store,[id]:candidate}}))>4900000){statuses[id]="CACHE_CAPACITY";continue;}store[id]=candidate;statuses[id]=status;}
+ for(const {id,value,status} of results){const candidate={...store[id],attemptAt:now.toISOString(),status,...(value?{value,acquiredAt:now.toISOString()}:{} )};if(Buffer.byteLength(JSON.stringify({...cache,officialExtensions:{...store,[id]:candidate}}))>6900000){statuses[id]="CACHE_CAPACITY";continue;}store[id]=candidate;statuses[id]=status;}
  return {cache:{...cache,officialExtensions:store},statuses};
 }
 export function readOfficialExtensions(cache:any,now:Date){

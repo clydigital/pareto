@@ -105,6 +105,6 @@ export async function collectEcbReference(cache:any,transport:typeof fetch,now:D
   }
  }
  const next={...cache,ecbReference:{version:1,attemptAt:now.toISOString(),points,route,failure}};
- if(Buffer.byteLength(JSON.stringify(next))>4900000)return {cache,status:"CACHE_CAPACITY"};
+ if(Buffer.byteLength(JSON.stringify(next))>6900000)return {cache,status:"CACHE_CAPACITY"};
  return {cache:next,status};
 }

@@ -55,7 +55,7 @@ export async function collectKeylessMacro(cache:any,transport:typeof fetch,now:D
  next={...next,value,successAt:now.toISOString(),status:Array.isArray(value)&&!value.length?"EMPTY":"UPDATED"};
  }catch(e){next.status=officialFailure(e);if(e instanceof OfficialSourceError&&[401,403,429].includes(e.httpStatus??0))next.blockedUntil=new Date(+now+D).toISOString();}
  return {id,status:next.status,next};}));
- for(const {id,status,next} of results){statuses[id]=status;if(!next)continue;const candidate={...store,[id]:next};if(Buffer.byteLength(JSON.stringify({...cache,keylessMacro:{version:1,sources:candidate}}))>4900000){statuses[id]="CACHE_CAPACITY";continue;}store[id]=next;}
+ for(const {id,status,next} of results){statuses[id]=status;if(!next)continue;const candidate={...store,[id]:next};if(Buffer.byteLength(JSON.stringify({...cache,keylessMacro:{version:1,sources:candidate}}))>6900000){statuses[id]="CACHE_CAPACITY";continue;}store[id]=next;}
  return {cache:{...cache,keylessMacro:{version:1,sources:store}},statuses};
 }
 export function readKeylessMacro(cache:any,now:Date){

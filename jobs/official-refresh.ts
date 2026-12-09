@@ -21,7 +21,7 @@ import {loadObject} from "./unified-refresh.ts";
 import {FRED_SERIES,fetchFred,fetchTreasury,parseBlsCalendar,parseBlsScheduleHtml,parseBeaScheduleHtml,calendarMonths,BLS_URL,SEC_ISSUERS,parseSecFilings,CFTC_URL,parseCot,boundedText,officialFailure,cacheEntry,type CacheEntry} from "../collectors/official-sources.ts";
 export function fitsOfficialCache(old:Record<string,unknown>,entries:Record<string,CacheEntry>,id:string,candidate:CacheEntry){
  const current=Buffer.byteLength(JSON.stringify({...old,entries})),next=Buffer.byteLength(JSON.stringify({...old,entries:{...entries,[id]:candidate}}));
- return next<=5000000||next<=current;
+ return next<=7000000||next<=current;
 }
 export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date(),deadline=Infinity){
  const lock=join(dir,".official-lock"),handle=await open(lock,"wx",0o600),tmp=join(dir,".official-"+randomUUID());

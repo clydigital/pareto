@@ -34,7 +34,7 @@ export async function collectKeylessSocial(cache:any,transport:typeof fetch,now:
   }catch(e){const name=e instanceof Error?e.name:"",message=e instanceof Error?e.message:"";status=name==="TimeoutError"||name==="AbortError"?"TIMEOUT":["INVALID_SCHEMA","INVALID_ROWS","SIZE"].includes(message)?message:"NETWORK_OR_PARSE_FAILED";}
   next[provider]={status,attemptedAt:now.toISOString(),successAt,blockedUntil,rows:fresh};statuses[provider]=status;
  }
- const candidate={...cache,keylessSocial:next};return Buffer.byteLength(JSON.stringify(candidate))<=4800000?{cache:candidate,statuses}:{cache,statuses:{tradestie:"SIZE_LIMIT",apewisdom:"SIZE_LIMIT"}};
+ const candidate={...cache,keylessSocial:next};return Buffer.byteLength(JSON.stringify(candidate))<=6800000?{cache:candidate,statuses}:{cache,statuses:{tradestie:"SIZE_LIMIT",apewisdom:"SIZE_LIMIT"}};
 }
 export function readKeylessSocial(cache:any,now:Date){
  const data=cache?.keylessSocial;return Object.fromEntries((Object.keys(SOCIAL_SOURCES) as Provider[]).map(p=>{const v=data?.version===1?data[p]:null,s=clock(v?.successAt,now),fresh=s!==null&&+now-Date.parse(s)<=24*HOUR;return [p,{status:!v?"UNAVAILABLE":!fresh&&s?"STALE":v.status,attemptedAt:clock(v?.attemptedAt,now),successAt:s,sourceObservedAt:null,sourceUrl:p==="tradestie"?"https://tradestie.com/apps/reddit/api/":"https://apewisdom.io/api/",rows:fresh?validRetained(p,v.rows):[]}];}));

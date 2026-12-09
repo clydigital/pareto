@@ -87,7 +87,7 @@ export async function collectPublicOpportunities(cache:any,transport:typeof fetc
  for(const {id,value,failure} of results){
   const old=store[id]??{},history=id==="openrouter"&&value?[...(Array.isArray(old.history)?old.history:[]),value].slice(-30):old.history;
   const candidate={...old,attemptAt:now.toISOString(),status:value?"ACQUIRED":"UNAVAILABLE",failure,...(value?{value,acquiredAt:now.toISOString()}:{}),...(history?{history}:{})};
-  if(Buffer.byteLength(JSON.stringify({...cache,publicOpportunities:{...store,[id]:candidate}}))>4900000){statuses[id]="CACHE_CAPACITY";continue;}
+  if(Buffer.byteLength(JSON.stringify({...cache,publicOpportunities:{...store,[id]:candidate}}))>6900000){statuses[id]="CACHE_CAPACITY";continue;}
   store[id]=candidate;statuses[id]=candidate.status;
  }
  return {cache:{...cache,publicOpportunities:store},statuses};

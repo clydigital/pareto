@@ -34,7 +34,7 @@ declare result bigint;
 begin
  if p_payload is null or jsonb_typeof(p_payload)<>'object' or p_payload->>'version' is distinct from '1'
  or jsonb_typeof(p_payload->'entries') is distinct from 'object'
- or octet_length(p_payload::text)>5500000 or p_revision is null or p_revision<0 then
+ or octet_length(p_payload::text)>7700000 or p_revision is null or p_revision<0 then
  raise exception 'Invalid cache';
  end if;
  update pareto_research_private.official_cache set payload=p_payload,revision=revision+1,committed_at=now(),lease=null,lease_until=null

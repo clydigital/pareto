@@ -51,7 +51,7 @@ export async function collectStocktwitsNews(cache:any,env:Record<string,string|u
  }catch{status="FAILED";}
  const stocktwitsNews={version:1,status,attemptedAt:now.toISOString(),successAt:success,blockedUntil,rows:next};
  const candidate={...cache,stocktwitsNews};
- return Buffer.byteLength(JSON.stringify(candidate))<=4800000?{cache:candidate,status}:{cache,status:"SIZE_LIMIT"};
+ return Buffer.byteLength(JSON.stringify(candidate))<=6800000?{cache:candidate,status}:{cache,status:"SIZE_LIMIT"};
 }
 export function readStocktwitsNews(cache:any,now:Date){
  const p=cache?.stocktwitsNews;if(p?.version!==1)return {status:"UNAVAILABLE",rows:[],attemptedAt:null,successAt:null};

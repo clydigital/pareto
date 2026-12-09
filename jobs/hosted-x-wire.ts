@@ -50,7 +50,7 @@ export async function collectHostedX(cache:unknown,env:NodeJS.ProcessEnv,transpo
  const all=[...posts.values()].sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt)),byHandle=new Map<string,number>();
  const kept=all.filter(x=>{const h=x.handle.toLowerCase(),n=byHandle.get(h)??0;if(n>=10)return false;byHandle.set(h,n+1);return true;});
  const next={...c,xHosted:{posts:kept,attempts:[...attempts.values()],blockedUntil:nextBlock}};
- if(Buffer.byteLength(JSON.stringify(next))>5000000)return {cache,status:"SIZE_LIMIT_RETAINED",requests};
+ if(Buffer.byteLength(JSON.stringify(next))>7000000)return {cache,status:"SIZE_LIMIT_RETAINED",requests};
  const deferred=initialPlan.filter(h=>!attempted.has(h)).length;
  const status=!requests?"NOT_DUE":!successful?"UNAVAILABLE":failed||deferred||truncated?"PARTIAL":acquired?"ACQUIRED":"NO_NEW_USABLE_POSTS";
  return {cache:next,status,requests,successful,failed,deferred,truncated,acquired};
