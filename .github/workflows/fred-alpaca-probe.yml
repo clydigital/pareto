@@ -1,0 +1,59 @@
+name: FRED and Alpaca read-only verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fred-alpaca-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Verify FRED and Alpaca credentials once')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify independent data routes without storing data
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
+          ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+        run: |
+          python3 - <<'PY'
+          import os,json,csv,io,math,urllib.request,urllib.parse,urllib.error,datetime
+          from concurrent.futures import ThreadPoolExecutor
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          def finite(v):
+              try: return math.isfinite(float(v))
+              except Exception: return False
+          def check(name,url,params,headers,validate):
+              try:
+                  req=urllib.request.Request(url+"?"+urllib.parse.urlencode(params),headers=headers)
+                  with urllib.request.build_opener(NoRedirect()).open(req,timeout=18) as r: raw=r.read(1000001)
+                  if len(raw)>1000000: raise ValueError()
+                  n=validate(raw)
+                  if not n: raise ValueError()
+                  print(name+" VALID rows="+str(n))
+              except urllib.error.HTTPError as e: print(name+" HTTP_"+str(e.code))
+              except Exception: print(name+" NETWORK_OR_SCHEMA_FAILURE")
+          def fred(raw):
+              return sum(finite(x.get("value")) for x in json.loads(raw)["observations"])
+          def stress(raw):
+              rows=list(csv.DictReader(io.StringIO(raw.decode("utf-8-sig"))))
+              return len(rows) if all(any(finite(x.get(c)) for x in rows) for c in ["NFCI","ANFCI","STLFSI4"]) else 0
+          def alpaca(raw):
+              return sum(finite(x.get("c")) and float(x["c"])>0 for x in json.loads(raw)["bars"]["SPY"])
+          f=os.getenv("FRED_API_KEY","").strip()
+          a=os.getenv("ALPACA_API_KEY","").strip()
+          b=os.getenv("ALPACA_SECRET_KEY","").strip()
+          now=datetime.datetime.now(datetime.timezone.utc).date()
+          day=lambda n:(now-datetime.timedelta(days=n)).isoformat()
+          with ThreadPoolExecutor(max_workers=4) as p:
+              if f:
+                  for label,extra in [("FRED_AUTH",{}),("ALFRED_VINTAGE",{"realtime_start":day(2),"realtime_end":day(2)})]:
+                      p.submit(check,label,"https://api.stlouisfed.org/fred/series/observations",dict(series_id="DFII10",api_key=f,file_type="json",sort_order="desc",limit=10,**extra),{},fred)
+              else: print("FRED_AUTH NO_CREDENTIAL")
+              p.submit(check,"FRED_STRESS_CSV","https://fred.stlouisfed.org/graph/fredgraph.csv",{"id":"NFCI,ANFCI,STLFSI4","cosd":day(45),"coed":day(2)},{"Accept":"text/csv"},stress)
+              if a and b: p.submit(check,"ALPACA_HISTORY","https://data.alpaca.markets/v2/stocks/bars",{"symbols":"SPY","timeframe":"1Day","start":day(14),"end":day(2),"feed":"iex","limit":20},{"APCA-API-KEY-ID":a,"APCA-API-SECRET-KEY":b},alpaca)
+              else: print("ALPACA_HISTORY NO_CREDENTIAL")
+          PY
