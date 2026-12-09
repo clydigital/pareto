@@ -59,10 +59,10 @@ async function publish(l:any,payload:any,now:Date){
  // Pareto acquires its own prices and histories. Historical PowerStack data
  // is not an active source, not a completeness prerequisite, and not fetched.
  const archive=readEarningsArchive(context.earnings,now);
- if(archive.rows.length&&Buffer.byteLength(JSON.stringify({...payload,earningsArchive:archive.rows}))<=5000000){payload.earningsArchive=archive.rows;Object.assign(snapshot,{earningsArchive:archive});}
+ if(archive.rows.length&&Buffer.byteLength(JSON.stringify({...payload,earningsArchive:archive.rows}))<=7000000){payload.earningsArchive=archive.rows;Object.assign(snapshot,{earningsArchive:archive});}
  const prepared=prepareHostedPacket(snapshot,context,now);
  const candidate={...payload,researchPacket:{version:1,...prepared}};
- if(Buffer.byteLength(JSON.stringify(candidate))<=5000000){
+ if(Buffer.byteLength(JSON.stringify(candidate))<=7000000){
  Object.assign(payload,{researchPacket:candidate.researchPacket});
  preparation={status:"PREPARED_LOCAL_ONLY",asOf:now.toISOString(),hash:prepared.hash,sources:prepared.packet.sources.length,measurements:prepared.packet.measurements.length,priorTheses:prepared.packet.theses.length,gaps:prepared.packet.gaps,relationshipCoverage:prepared.relationshipReview.coverage,thesisChangeCoverage:prepared.thesisChangeReview.coverage,opportunityCoverage:prepared.opportunityReview.coverage};
  }else preparation={status:"SIZE_LIMIT"};

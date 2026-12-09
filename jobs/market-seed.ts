@@ -26,7 +26,7 @@ export function importMarketSeed(cache:unknown,raw:unknown,now:Date){
     if(!validated.confirmed.length)throw Error("Invalid or unmatched period closes");
     const old=stored[symbol]?.[r.interval];if(old&&(Date.parse(old.retrievedAt)>Date.parse(record.retrievedAt)||old.rows?.length>record.rows?.length)){results.push({id,status:"RETAINED_LONGER_OR_NEWER"});continue;}
     const next={...stored,[symbol]:{...obj(stored[symbol]),[r.interval]:record}};
-    if(Buffer.byteLength(JSON.stringify({...c,higherPeriodHistory:next}))>4900000){results.push({id,status:"CACHE_LIMIT_RETAINED"});continue;}
+    if(Buffer.byteLength(JSON.stringify({...c,higherPeriodHistory:next}))>6900000){results.push({id,status:"CACHE_LIMIT_RETAINED"});continue;}
     Object.assign(stored,next);results.push({id,status:"ACQUIRED"});
    }catch{results.push({id,status:"UNAVAILABLE"});}
   }
@@ -55,7 +55,7 @@ export function importMarketSeed(cache:unknown,raw:unknown,now:Date){
    result.results.push({id,status:"ACQUIRED"});
   }
   const payload={...result.payload,entries:{...result.payload.entries,"market-pilot":cacheEntry(p,now,result.payload.entries["market-pilot"])}};
-  if(Buffer.byteLength(JSON.stringify(payload))>5000000)throw Error("Quote repair exceeds cache bound");
+  if(Buffer.byteLength(JSON.stringify(payload))>7000000)throw Error("Quote repair exceeds cache bound");
   return {payload,results:result.results};
  }
  if(s.kind==="REPACK_EXISTING_PRIVATE_HISTORY"){
@@ -96,12 +96,12 @@ export function importMarketSeed(cache:unknown,raw:unknown,now:Date){
  const prior=p.history[symbol];
  p.history[symbol]=packTwelveHistory(symbol,next,now);
  const candidate={...c,entries:{...c.entries,"market-pilot":cacheEntry(p,now,c.entries?.["market-pilot"])}};
- if(Buffer.byteLength(JSON.stringify(candidate))>4900000){if(prior===undefined)delete p.history[symbol];else p.history[symbol]=prior;results.push({id:symbol,status:"CACHE_LIMIT_RETAINED"});continue;}
+ if(Buffer.byteLength(JSON.stringify(candidate))>6900000){if(prior===undefined)delete p.history[symbol];else p.history[symbol]=prior;results.push({id:symbol,status:"CACHE_LIMIT_RETAINED"});continue;}
  results.push({id:symbol,status:"ACQUIRED"});
  }catch{results.push({id:symbol,status:"UNAVAILABLE"});}
  }
  if(!results.some(r=>["ACQUIRED","RETAINED_NEWER","RETAINED_VERIFIED_BASELINE","RETAINED_LONGER_HISTORY"].includes(r.status)))throw Error("No validated seed histories");
  const payload={...c,connectorSeedId:s.id,entries:{...c.entries,"market-pilot":cacheEntry(p,now,c.entries?.["market-pilot"])},marketReceipt:{status:"CONNECTOR_SEED",asOf:new Date(s.retrievedAt).toISOString(),attempts:0,results}};
- if(Buffer.byteLength(JSON.stringify(payload))>5000000)throw Error("Seed exceeds cache bound");
+ if(Buffer.byteLength(JSON.stringify(payload))>7000000)throw Error("Seed exceeds cache bound");
  return {payload,results};
 }
