@@ -75,6 +75,9 @@ jobs:
           PARETO_BULK_MARKET: ${{ vars.PARETO_AUTO_BULK != 'no' && 'yes' || 'no' }}
           PARETO_X_AUTO: ${{ vars.PARETO_AUTO_X != 'no' && 'yes' || 'no' }}
           MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
+          ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
+          ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+          PARETO_ALPACA_PRIVATE_APPROVED: ${{ vars.PARETO_ALPACA_PRIVATE_APPROVED }}
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
           TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
