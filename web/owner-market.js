@@ -31,6 +31,19 @@ export function ownerStocktwitsNews(value,now=Date.now()){
  }
  return {status,successAt,attemptedAt,rows};
 }
+// Private discovery only. Retain no raw XML or article body.
+export function ownerIndustryRss(value,now=Date.now()){
+ if(value?.version!==1||value.scope!=="PRIVATE_DISCOVERY_ONLY"||!Array.isArray(value.rows)||!Array.isArray(value.sources))return null;
+ const stamp=x=>typeof x==="string"&&Number.isFinite(Date.parse(x))&&Date.parse(x)<=now?new Date(x).toISOString():null;
+ const sources=value.sources.slice(0,24).filter(s=>s&&typeof s.id==="string"&&/^[a-z-]{1,40}$/.test(s.id)&&typeof s.publisher==="string"&&typeof s.theme==="string").map(s=>{const at=stamp(s.successAt);return {id:s.id,publisher:s.publisher.slice(0,120),theme:s.theme.slice(0,100),kind:s.kind==="SEARCH"?"SEARCH":"DIRECT",region:typeof s.region==="string"?s.region.slice(0,5):null,successAt:at,attemptedAt:stamp(s.attemptedAt),status:at&&now-Date.parse(at)>48*3600000?"STALE":String(s.status??"NOT_RUN").slice(0,40)};});
+ const map=new Map(sources.map(s=>[s.id,s])),seen=new Set(),rows=[];
+ const hosts={nuclear:"world-nuclear-news.org",datacentres:"datacenterdynamics.com",utilities:"utilitydive.com",memory:"trendforce.com",mining:"mining.com",robotics:"therobotreport.com",offshore:"offshore-energy.biz"};
+ for(const r of value.rows.slice(0,72)){
+  const s=map.get(r?.feedId),p=stamp(r?.publishedAt),t=stamp(r?.retrievedAt);if(!s||!p||!t||p>t||now-Date.parse(p)>72*3600000||now-Date.parse(t)>72*3600000||typeof r.id!=="string"||!/^[a-f0-9]{32}$/.test(r.id)||seen.has(r.id)||typeof r.title!=="string"||!r.title.trim()||r.title.length>500||typeof r.publisher!=="string"||r.publisher.length>120||typeof r.url!=="string"||r.url.length>900)continue;
+  try{const u=new URL(r.url);if(u.protocol!=="https:"||u.username||u.password||u.port||u.hostname.replace(/^www\./,"")!==(s.kind==="SEARCH"?"news.google.com":hosts[s.id])||s.kind==="SEARCH"&&!/^\/rss\/articles\/|^\/articles\//.test(u.pathname))continue;seen.add(r.id);rows.push({id:r.id,feedId:s.id,theme:s.theme,publisher:s.kind==="DIRECT"?s.publisher:r.publisher,title:r.title,url:u.toString(),publishedAt:p,retrievedAt:t,kind:s.kind});}catch{}
+ }
+ return {version:1,scope:"PRIVATE_DISCOVERY_ONLY",sources,rows};
+}
 // Adanos is a private supplemental sentiment source, not a price/position feed.
 export function ownerAdanos(value,now=Date.now()){
  if(value?.version!==1||value?.licensedForPrivateDisplay!==true||!Array.isArray(value.rows)||value.rows.length>50||!Number.isFinite(now))return null;
@@ -69,8 +82,8 @@ export function ownerFinancialStress(value,now=Date.now()){
 export function overlayOwnerMarket(base,row,now=Date.now()){
  const s=row?.snapshot;
  if(!s||s.version!==1||s.hostedScope!=="MARKET_AND_OFFICIAL"||!Number.isSafeInteger(row.revision)||row.revision<1||!Number.isFinite(Date.parse(s.generatedAt))||Date.parse(s.generatedAt)>now+60000||!date(s.expectedSession)||!Array.isArray(s.rows)||s.rows.length>100||s.rows.some(r=>!r||typeof r.symbol!=="string"||!Array.isArray(r.momentum)))return base;
- const watchdog=refreshCollectionWatchdog(s.collectionWatchdog,now),news=ownerStocktwitsNews(s.stocktwitsNews,now),stress=ownerFinancialStress(s.keylessMacro?.financialStress,now),extra={...(watchdog?{collectionWatchdog:watchdog}:{}),...(news?{stocktwitsNews:news}:{}),...(stress?{ownerFinancialStress:stress}:{})};
- if(s.expectedSession!==base.expectedSession)return watchdog||news||stress?{...base,...extra}:base;
+ const watchdog=refreshCollectionWatchdog(s.collectionWatchdog,now),news=ownerStocktwitsNews(s.stocktwitsNews,now),industry=ownerIndustryRss(s.industryRss,now),stress=ownerFinancialStress(s.keylessMacro?.financialStress,now),extra={...(watchdog?{collectionWatchdog:watchdog}:{}),...(news?{stocktwitsNews:news}:{}),...(industry?{industryRss:industry}:{}),...(stress?{ownerFinancialStress:stress}:{})};
+ if(s.expectedSession!==base.expectedSession)return watchdog||news||industry||stress?{...base,...extra}:base;
  // Never copy private account state, full snapshot, raw feeds or auth tokens
  // into the public research model or persist it in public caches.
  const market=Object.fromEntries(marketKeys.filter(k=>Object.hasOwn(s,k)).map(k=>[k,s[k]]));
