@@ -43,13 +43,19 @@ export function recoveryTargetSlot(startedAt,attempt,now,cron){
  const target=Math.max(...candidates)-103*minute;
  return target>=CUTOVER&&isCollectionSlot(target)?new Date(target).toISOString():null;
 }
-export function collectionRecoveryDecision(check,target,now){
+export function collectionRecoveryDecision(check,target,now,expectedSession){
  const t=typeof target==="string"?Date.parse(target):NaN,r=check?.recovery;
  if(!isCollectionSlot(t)||!Number.isFinite(now)||t>now||check?.status!=="CONNECTED"||r?.version!==1)return "UNVERIFIED";
  const dates=[r.marketAcquiredAt,r.bulkAcquiredAt,r.lastAcquiredMarketAt,r.lastRecoveryTarget];
  // Invalid or future provenance must fail closed; null means no receipt.
  if(dates.some(x=>x!==null&&x!==undefined&&(typeof x!=="string"||!Number.isFinite(Date.parse(x))||Date.parse(x)>now)))return "UNVERIFIED";
- if(dates.slice(0,3).some(x=>typeof x==="string"&&Date.parse(x)>=t))return "ACQUISITION_ALREADY_RECORDED";
  if(typeof r.lastRecoveryTarget==="string"&&Date.parse(r.lastRecoveryTarget)>=t)return "RECOVERY_ALREADY_COMMITTED";
+ const tech=r.technical;
+ if(typeof expectedSession==="string"&&tech?.version===1){
+  const at=Date.parse(tech.asOf);
+  if(!Number.isFinite(at)||at>now||!/^\d{4}-\d{2}-\d{2}$/.test(tech.session)||!Number.isSafeInteger(tech.coreReady)||tech.coreReady<0||tech.coreReady>4||tech.coreTotal!==4)return "UNVERIFIED";
+  if(tech.session!==expectedSession||tech.coreReady<4)return "RECOVER";
+ }
+ if(dates.slice(0,3).some(x=>typeof x==="string"&&Date.parse(x)>=t))return "ACQUISITION_ALREADY_RECORDED";
  return "RECOVER";
 }
