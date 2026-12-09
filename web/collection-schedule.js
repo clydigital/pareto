@@ -1,41 +1,38 @@
-// Single source of truth for scheduled UTC slot identities and browser age checks.
-export const COLLECTION_SCHEDULE_MYT=Object.freeze(["07:00","12:30","18:30"]);
-const LEGACY=[[1,47],[8,47],[15,47]],CURRENT=[[23,0],[4,30],[10,30]];
-// The first intended new collection is 8 Dec 12:30 MYT. Historical receipts
-// retain their original slot; a missed new slot is not credited by a legacy run.
+// Single source of truth for UTC slot identities and browser age checks.
+export const COLLECTION_SCHEDULE_MYT=Object.freeze(["09:35","12:30","18:30"]);
+const LEGACY=[[1,47],[8,47],[15,47]],PREVIOUS=[[23,0],[4,30],[10,30]],CURRENT=[[1,35],[4,30],[10,30]];
+// Preserve original historical slot identities. Retire the former overnight
+// trigger before 10 Dec MYT; the first new morning slot is 10 Dec 09:35.
 const CUTOVER=Date.parse("2026-12-08T04:30:00Z");
+const PROVIDER_CUTOVER=Date.parse("2026-12-09T23:00:00Z");
+const ERAS=[{slots:LEGACY,from:-Infinity,to:CUTOVER},{slots:PREVIOUS,from:CUTOVER,to:PROVIDER_CUTOVER},{slots:CURRENT,from:PROVIDER_CUTOVER,to:Infinity}];
 const minute=60000,day=86400000;
 const midnight=t=>Math.floor(t/day)*day;
 const slot=(d,h,m)=>d+h*3600000+m*minute;
-const valid=(t,legacy)=>legacy?t<CUTOVER:t>=CUTOVER;
-const slots=(d,legacy)=>(legacy?LEGACY:CURRENT).map(([h,m])=>slot(d,h,m)).filter(t=>valid(t,legacy));
+const valid=(t,era)=>t>=era.from&&t<era.to;
+const slots=(d)=>ERAS.flatMap(e=>e.slots.map(([h,m])=>slot(d,h,m)).filter(t=>valid(t,e)));
 export function expectedCollectionSlot(now){
  if(!Number.isFinite(now))return NaN;
  const d=midnight(now);
- return Math.max(...[-1,0].flatMap(n=>[...slots(d+n*day,true),...slots(d+n*day,false)]).filter(t=>t+90*minute<=now));
+ return Math.max(...[-1,0].flatMap(n=>slots(d+n*day)).filter(t=>t+90*minute<=now));
 }
 export function isCollectionSlot(t){
- return Number.isFinite(t)&&slots(midnight(t),t<CUTOVER).includes(t);
+ return Number.isFinite(t)&&slots(midnight(t)).includes(t);
 }
 export function identifyCollectionSlot(startedAt,attempt,now,cron){
  const t=typeof startedAt==="string"?Date.parse(startedAt):NaN;
  if(attempt!==1||!Number.isFinite(t)||!Number.isFinite(now)||t>now)return null;
- const old=LEGACY.find(([h,m])=>cron===m+" "+h+" * * *");
- const current=CURRENT.find(([h,m])=>cron===m+" "+h+" * * *");
  const ambiguous=cron===undefined||cron===null||cron===""||cron==="47 1,8,15 * * *";
- // No inference of new-slot identity when GitHub does not supply its trigger.
- if(!old&&!current&&!ambiguous)return null;
+ // Historical combined trigger only; no inference of modern slot identity.
  if(ambiguous&&t>=CUTOVER)return null;
- const legacy=!current, candidates=current?[current]:old?[old]:LEGACY;
- const maxAge=(old||current?360:90)*minute,d=midnight(t);
- const found=[-1,0].flatMap(n=>candidates.map(([h,m])=>slot(d+n*day,h,m))).filter(s=>valid(s,legacy)&&s<=t&&t-s<=maxAge);
+ const d=midnight(t),maxAge=(ambiguous?90:360)*minute;
+ const found=ERAS.flatMap(e=>e.slots.filter(([h,m])=>ambiguous?e.from===-Infinity:cron===m+" "+h+" * * *").flatMap(([h,m])=>[-1,0].map(n=>slot(d+n*day,h,m))).filter(x=>valid(x,e)&&x<=t&&t-x<=maxAge));
  return found.length?new Date(Math.max(...found)).toISOString():null;
 }
 
-// Three conditional recovery checks, deliberately off the hour. A recovery
-// commit is never credited as a primary scheduled occurrence.
-export const COLLECTION_RECOVERY_MYT=Object.freeze(["08:43","14:13","20:13"]);
-const RECOVERY={"43 0 * * *":[0,43],"13 6 * * *":[6,13],"13 12 * * *":[12,13]};
+// Conditional recovery retains exact historical identity and never counts as primary.
+export const COLLECTION_RECOVERY_MYT=Object.freeze(["11:18","14:13","20:13"]);
+const RECOVERY={"43 0 * * *":[0,43],"18 3 * * *":[3,18],"13 6 * * *":[6,13],"13 12 * * *":[12,13]};
 export function isRecoveryCron(cron){return typeof cron==="string"&&Object.hasOwn(RECOVERY,cron);}
 export function recoveryTargetSlot(startedAt,attempt,now,cron){
  const t=typeof startedAt==="string"?Date.parse(startedAt):NaN;
