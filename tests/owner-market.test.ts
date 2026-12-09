@@ -88,3 +88,14 @@ test("Adanos expiry uses the end of the inclusive UTC window and retrieval cap i
  assert.equal(ownerAdanos(packet,Date.parse("2026-12-11T00:00:00Z"))?.rows.length,0);
  assert.equal(ownerAdanos({...packet,rows:[{...row,retrievedAt:"2026-12-07T00:00:00Z"}]},Date.parse("2026-12-10T00:00:00Z"))?.rows.length,0);
 });
+
+test("owner stress is narrowly projected, independent of cash session, and absent on public read",()=>{
+ const stress={status:"UPDATED",successAt:"2026-12-06T23:00:00Z",raw:"not copied",value:{basis:"WEEKLY_CURRENT_VINTAGE",series:[{id:"STLFSI4",latest:{date:"2026-12-04",value:-.4,raw:"not copied"},observations:[{date:"2026-11-27",value:-.6},{date:"2026-12-04",value:-.4,raw:"not copied"}]}]}};
+ const row={...owner,snapshot:{...owner.snapshot,expectedSession:"2026-12-03",keylessMacro:{financialStress:stress,tff:{raw:"not copied"}},keylessSocial:{raw:"not copied"}}};
+ const next=overlayOwnerMarket(base,row,now);
+ assert.equal(next.ownerFinancialStress?.value.series[0].latest.value,-.4);
+ assert.equal(next.privateMarket,undefined);assert.equal(next.keylessMacro,undefined);assert.equal(next.keylessSocial,undefined);
+ assert.ok(!JSON.stringify(next.ownerFinancialStress).includes("not copied"));
+ assert.equal(overlayOwnerMarket(base,null,now).ownerFinancialStress,undefined);
+ assert.equal(overlayOwnerMarket(base,row,now+15*86400000).ownerFinancialStress,undefined);
+});

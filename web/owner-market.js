@@ -47,11 +47,30 @@ export function ownerAdanos(value,now=Date.now()){
  }
  return {rows,state:rows.length?"DATED":"NO_RECENT_OBSERVATIONS"};
 }
+// Weekly stress is independent of the cash-market session. Copy only validated
+// observations from an authorized owner snapshot; never the full keyless feed.
+export function ownerFinancialStress(value,now=Date.now()){
+ const day=86400000,at=Date.parse(value?.successAt??"");
+ if(value?.status!=="UPDATED"||!Number.isFinite(now)||!Number.isFinite(at)||at>now||now-at>10*day||value?.value?.basis!=="WEEKLY_CURRENT_VINTAGE"||!Array.isArray(value.value.series)||value.value.series.length>3)return null;
+ const valid=p=>{const t=Date.parse(p?.date??"");return date(p?.date)&&new Date(t).toISOString().slice(0,10)===p.date&&new Date(t).getUTCDay()===5&&t<=at&&Number.isFinite(p.value)&&Math.abs(p.value)<=100;};
+ const series=[];
+ for(const id of ["STLFSI4","NFCI","ANFCI"]){
+  const matches=value.value.series.filter(x=>x?.id===id),r=matches.length===1?matches[0]:null,p=r?.latest;
+  if(!valid(p)||now-Date.parse(p.date)>14*day)continue;
+  const seen=new Set(),observations=[];
+  for(const x of (Array.isArray(r.observations)?r.observations:[]).slice(0,53)){
+   if(!valid(x)||x.date>p.date||seen.has(x.date))continue;
+   seen.add(x.date);observations.push({date:x.date,value:x.value});
+  }
+  series.push({id,latest:{date:p.date,value:p.value},observations});
+ }
+ return {status:"UPDATED",successAt:new Date(at).toISOString(),value:{basis:"WEEKLY_CURRENT_VINTAGE",series}};
+}
 export function overlayOwnerMarket(base,row,now=Date.now()){
  const s=row?.snapshot;
  if(!s||s.version!==1||s.hostedScope!=="MARKET_AND_OFFICIAL"||!Number.isSafeInteger(row.revision)||row.revision<1||!Number.isFinite(Date.parse(s.generatedAt))||Date.parse(s.generatedAt)>now+60000||!date(s.expectedSession)||!Array.isArray(s.rows)||s.rows.length>100||s.rows.some(r=>!r||typeof r.symbol!=="string"||!Array.isArray(r.momentum)))return base;
- const watchdog=refreshCollectionWatchdog(s.collectionWatchdog,now),news=ownerStocktwitsNews(s.stocktwitsNews,now),extra={...(watchdog?{collectionWatchdog:watchdog}:{}),...(news?{stocktwitsNews:news}:{})};
- if(s.expectedSession!==base.expectedSession)return watchdog||news?{...base,...extra}:base;
+ const watchdog=refreshCollectionWatchdog(s.collectionWatchdog,now),news=ownerStocktwitsNews(s.stocktwitsNews,now),stress=ownerFinancialStress(s.keylessMacro?.financialStress,now),extra={...(watchdog?{collectionWatchdog:watchdog}:{}),...(news?{stocktwitsNews:news}:{}),...(stress?{ownerFinancialStress:stress}:{})};
+ if(s.expectedSession!==base.expectedSession)return watchdog||news||stress?{...base,...extra}:base;
  // Never copy private account state, full snapshot, raw feeds or auth tokens
  // into the public research model or persist it in public caches.
  const market=Object.fromEntries(marketKeys.filter(k=>Object.hasOwn(s,k)).map(k=>[k,s[k]]));
