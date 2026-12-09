@@ -70,7 +70,9 @@ export function planHostedMarket(cache:unknown,now:Date){
  // A failed/lagging core symbol receives at most one priority retry per 12h;
  // the existing least-recent-attempted queue fills the other slots.
  const core=new Set(["SPY","QQQ","SMH","RSP","IWM","GLD","HYG","LQD","XLB","XLC","XLE","XLF","XLI","XLK","XLP","XLRE","XLU","XLV","XLY","UUP"]);
- const protectedJobs=h.filter(j=>core.has(j.symbol)&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000)).sort(order).slice(0,2);
+ const compassHistory=new Set(["SPY","QQQ","GLD","SMH"]);
+ const established=Object.keys(p.history).length>=25;
+ const protectedJobs=h.filter(j=>core.has(j.symbol)&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000)).sort((a,b)=>established?(Number(compassHistory.has(b.symbol))-Number(compassHistory.has(a.symbol))||order(a,b)):order(a,b)).slice(0,2);
  const expansion=new Set<string>([...PRIORITY_HISTORY_SYMBOLS,...BULK_HISTORY_ADDITIONS]);
  const rest=h.filter(j=>!protectedJobs.includes(j)&&!expansion.has(j.symbol));
  // Preserve a priority slot, then allow one more due expansion history only from unused history capacity.
@@ -101,6 +103,11 @@ export function planHostedMarket(cache:unknown,now:Date){
  const selectedProtected=repairJobs.length?[...repairJobs,...protectedJobs.filter(j=>!repairJobs.includes(j))].slice(0,reserve-1):protectedJobs;
  const queue=repairJobs.length?[...new Set([...rest,...protectedJobs])].filter(j=>!selectedProtected.includes(j)):rest;
  const chosen=[...selectedProtected,...queue.splice(0,reserve-selectedProtected.length),...other];
+ // Reserve an eligible missing baseline without displacing frozen-study work.
+ if(coreEstablished&&extra&&!p.history[extra.symbol]&&!chosen.includes(extra)){
+  const i=chosen.findLastIndex(j=>j.lane==="history"&&!selectedProtected.includes(j)&&!studyRepairs.has(j.symbol)&&!compassHistory.has(j.symbol));
+  if(i>=0)chosen[i]=extra;
+ }
  for(const j of other){const i=q.indexOf(j);if(i>=0)q.splice(i,1);}
  return [...chosen,...[...queue,...q].filter(j=>!chosen.includes(j)).sort(order)].slice(0,6);
 }
