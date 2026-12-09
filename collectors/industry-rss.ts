@@ -1,5 +1,7 @@
 import {createHash} from "node:crypto";
 import {boundedText,officialFailure} from "./official-sources.ts";
+import {bodyVisualCandidates,retainBodyVisuals} from "./industry-rss-visuals.ts";
+import type {BodyVisual} from "./industry-rss-visuals.ts";
 const HOUR=3600000, MAX_AGE=72*HOUR, MAX_ROWS=72;
 type Feed={id:string;publisher:string;theme:string;url:string;host:string;kind:"DIRECT"|"SEARCH";region?:string};
 const direct=(id:string,publisher:string,theme:string,url:string):Feed=>({id,publisher,theme,url,host:new URL(url).hostname.replace(/^www\./,""),kind:"DIRECT"});
@@ -27,7 +29,7 @@ export const INDUSTRY_FEEDS:readonly Feed[]=[
  search("macro-search","Macro & policy",'"Treasury auction" OR "Japanese carry trade" OR "China stimulus" OR "input costs"')
 ];
 const feeds=new Map(INDUSTRY_FEEDS.map(f=>[f.id,f]));
-type Row={id:string;feedId:string;theme:string;publisher:string;title:string;url:string;publishedAt:string;retrievedAt:string;kind:"DIRECT"|"SEARCH"};
+type Row={id:string;feedId:string;theme:string;publisher:string;title:string;url:string;publishedAt:string;retrievedAt:string;kind:"DIRECT"|"SEARCH";visualCandidates?:BodyVisual[]};
 const stamp=(x:unknown,now:Date)=>typeof x==="string"&&Number.isFinite(Date.parse(x))&&Date.parse(x)<=+now?new Date(x).toISOString():null;
 function decode(v:string){
  return v.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,"$1").replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi,(m,x:string)=>{
@@ -64,7 +66,10 @@ export function parseIndustryFeed(raw:string,feed:Feed,now:Date):Row[]{
   const url=safeUrl(link,feed),publishedAt=stamp(field(b,atom?"published":"pubDate")||field(b,atom?"updated":"dc:date"),now);
   if(!title||title.length>500||!url||!publishedAt||!source)continue;
   structurallyValid++;if(+now-Date.parse(publishedAt)>MAX_AGE||seen.has(url))continue;
-  seen.add(url);out.push({id:rowId(url),feedId:feed.id,theme:feed.theme,publisher:source,title,url,publishedAt,retrievedAt:now.toISOString(),kind:feed.kind});
+  // Only the full-body content field, never teasers, media thumbnails or Google wrappers.
+  const fullBody=feed.kind==="DIRECT"?(atom?(/<content\b[^>]*\btype\s*=\s*["'](?:html|xhtml)["']/i.test(b)?field(b,"content"):""):field(b,"content:encoded")):"";
+  const visualCandidates=fullBody?bodyVisualCandidates(fullBody,url,now):[];
+  seen.add(url);out.push({id:rowId(url),feedId:feed.id,theme:feed.theme,publisher:source,title,url,publishedAt,retrievedAt:now.toISOString(),kind:feed.kind,...(visualCandidates.length?{visualCandidates}:{})});
  }
  if(blocks.length&&!structurallyValid)throw Error("INVALID_ITEMS");
  return out.sort((a,b)=>b.publishedAt.localeCompare(a.publishedAt)).slice(0,12);
@@ -75,7 +80,8 @@ function retained(raw:any,now:Date):Row[]{
  for(const r of raw.slice(0,MAX_ROWS)){
   const f=feeds.get(r?.feedId),p=stamp(r?.publishedAt,now),t=stamp(r?.retrievedAt,now);
   if(!f||!p||!t||Date.parse(p)>Date.parse(t)||+now-Date.parse(p)>MAX_AGE||+now-Date.parse(t)>MAX_AGE||safeUrl(r.url,f)!==r.url||r.id!==rowId(r.url)||typeof r.title!=="string"||!r.title.trim()||r.title.length>500||typeof r.publisher!=="string"||!r.publisher.trim()||r.publisher.length>120)continue;
-  rows.push({id:r.id,feedId:f.id,theme:f.theme,publisher:f.kind==="DIRECT"?f.publisher:r.publisher,title:r.title,url:r.url,publishedAt:p,retrievedAt:t,kind:f.kind});
+  const visualCandidates=f.kind==="DIRECT"?retainBodyVisuals(r.visualCandidates,r.url,now):[];
+  rows.push({id:r.id,feedId:f.id,theme:f.theme,publisher:f.kind==="DIRECT"?f.publisher:r.publisher,title:r.title,url:r.url,publishedAt:p,retrievedAt:t,kind:f.kind,...(visualCandidates.length?{visualCandidates}:{})});
  }
  return rows;
 }
