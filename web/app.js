@@ -646,7 +646,7 @@ function sentiSensePanel(compact=false){
  const rows=p.rows.slice(0,compact?6:12);
  const tones={BULLISH:"#39835d",BEARISH:"#b85850",NEUTRAL:"#888",MIXED:"#a47d35",UNKNOWN:"#888"};
  const cards=rows.map(x=>'<article class="ps-card"><div class="small">'+esc(x.kind)+' · '+esc(x.asOf)+' · '+esc(x.freshness)+'</div><h3>'+esc(x.label)+'</h3><div style="border-left:4px solid '+tones[x.stance]+';padding-left:10px"><b>'+esc(x.stance)+'</b></div><p>'+esc(x.note)+'</p></article>').join("");
- const context='<div class="inside"><p class="small">'+esc(p.state)+(p.reportDay?' · research '+esc(p.reportDay):"")+' · <a href="https://sentisense.ai/" target="_blank" rel="noopener noreferrer">SentiSense</a> '+(p.marker?btn("Source report","report",p.marker):"")+'</p></div>';
+ const context='<div class="inside"><p class="small">'+esc(p.state)+' · '+p.rows.length+' dated observations'+(p.reportDay?' · research '+esc(p.reportDay):"")+' · <a href="https://sentisense.ai/" target="_blank" rel="noopener noreferrer">SentiSense</a> '+(p.marker?btn("Source report","report",p.marker):"")+'</p></div>';
  return card("Sentiment intelligence · SentiSense",context+(rows.length?'<div class="ps-grid">'+cards+'</div>':empty("No qualified SentiSense observations in delivered research yet. Missing is not neutral.")),"Qualitative research context, not live quotes or trade signals. Observation and report dates differ; older evidence cannot confirm the current session. No sentiment-only rank uplift.");
 }
 function signalBody(body){return typeof body==="string"?body.split("\n").filter(l=>!l.startsWith(signalPrefix)&&!l.startsWith(sentiPrefix)).join("\n"):"";}
