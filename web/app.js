@@ -167,13 +167,39 @@ function xlChart(m,n,benchmark){
   return '<div class="xl-bar-row" role="listitem"><span class="xl-rank">'+(available?i+1:"—")+'</span><button class="link xl-name" data-instrument="'+esc(r.s)+'"><b>'+esc(r.s)+'</b><span>'+esc(r.label)+'</span></button><svg viewBox="0 0 360 24" preserveAspectRatio="none" class="xl-bar" aria-label="'+esc(label)+'" role="img"><line x1="180" x2="180" y1="0" y2="24" class="xl-zero"/>'+(available?'<rect x="'+x.toFixed(3)+'" y="4" width="'+len.toFixed(3)+'" height="16" rx="2" class="'+(v>0?"xl-positive":v<0?"xl-negative":"xl-flat")+'"/>'+(v===0?'<circle cx="180" cy="12" r="3" class="xl-flat"/>':""):"<text x='180' y='16' text-anchor='middle' class='xl-no-data'>No data</text>")+'</svg><b class="xl-number '+tone(v)+'">'+xlSigned(v,rel)+'</b></div>';
  }).join("")+'</div>';
 }
+// Relative sentiment is a different measure from absolute bullish/bearish tone.
+function xlSentimentModel(m,p){
+ const sectorRows=(p?.rows??[]).filter(x=>x.kind==="SECTOR"),out=m.matrixRows.map(r=>{
+  const matches=sectorRows.filter(x=>x.label===r.s),x=matches.length===1?matches[0]:null;
+  const price=r.relative.SPY[5],rel=x?.relativeTone??"UNKNOWN";
+  let state="UNAVAILABLE";
+  if(x){
+   if(x.asOf!==m.session||x.freshness!=="MATCHED SESSION")state="OLDER / UNMATCHED";
+   else if(!Number.isFinite(price))state="PRICE UNAVAILABLE";
+   else if(x.windowDays!==7||!["HOTTER","COOLER","IN_LINE"].includes(rel))state="BASIS UNAVAILABLE";
+   else if(rel==="IN_LINE"||price===0)state="NO DIRECTIONAL TEST";
+   else state=(price>0)===(rel==="HOTTER")?"ALIGNED":"DIVERGENCE WATCH";
+  }
+  return {symbol:r.s,price,rel,state,observation:x};
+ });
+ return out;
+}
+function xlSentimentPanel(m,onlyWatches=false){
+ const p=snapshot.researchVault?.reports?readSentiSense(snapshot.researchVault.reports,m.session):{rows:[],state:"UNAVAILABLE"};
+ const all=xlSentimentModel(m,p),available=all.filter(x=>x.observation),rows=onlyWatches?all.filter(x=>x.state==="DIVERGENCE WATCH"):all;
+ const label={HOTTER:"Hotter",COOLER:"Cooler",IN_LINE:"In line",UNKNOWN:"—"},col={HOTTER:"up",COOLER:"down",IN_LINE:"muted",UNKNOWN:"muted"};
+ const source='<p class="small">SentiSense · '+available.length+'/11 sector observations · '+esc(p.state)+' · <a href="https://sentisense.ai/" target="_blank" rel="noopener noreferrer">Source</a> '+(p.marker?btn("Research","report",p.marker):"")+'</p>';
+ if(!available.length)return '<div class="inside"><h3>Price vs sentiment</h3>'+source+'<p class="small">Awaiting delivered sector observations. '+btn("Data Health","page","data-health")+'</p></div>';
+ const body=rows.length?table(["Sector","5D vs SPY","7D tone vs market","Observation","Relationship"],rows.map(x=>[btn(x.symbol,"instrument",x.symbol),xlSigned(x.price,true),'<b class="'+col[x.rel]+'">'+esc(label[x.rel]??"—")+'</b>',esc(x.observation?.asOf??"—"),esc(x.state)+(x.observation?'<div class="small">'+esc(x.observation.note)+'</div>':"")])):'<p class="small">No qualified directional mismatch in the loaded observations. Missing or unmatched evidence is not a completed test.</p>';
+ return '<div class="inside"><h3>'+ (onlyWatches?"Sector sentiment divergence watches":"Price vs sentiment")+'</h3>'+source+body+'<p class="small">Same ending session required. Five trading sessions vs seven calendar days are adjacent, not identical windows. Hotter/cooler is relative news and social tone, not absolute sentiment, flows or a trade signal. Inspect sector technicals via the ticker.</p></div>';
+}
 function sectorComparison(compact=false){
  const m=xlComparisonModel(snapshot,xlWindow,xlBenchmark),relative=xlBenchmark!=="Absolute",values=m.values;
  // Do not render eleven empty rows when collection is healthy but the
  // owner session has not delivered the entitled observations.
  if(!m.cells&&snapshot.publicResearch&&!snapshot.privateMarket&&snapshot.collectionSummary?.prices>0){
   const c=snapshot.collectionSummary;
-  return card("XL sector rotation",'<div class="inside"><p><b>Market observations collected · '+esc(c.session)+'</b></p><p>'+esc(c.prices)+'/'+esc(c.priceTotal)+' completed prices · '+esc(c.dailyEma??"—")+'/'+esc(c.historyTotal)+' daily EMA histories. The stored market snapshot is not loaded in this browser session.</p><p>Use the existing Pareto account sign-in in the header. The chart will populate automatically once its data is authorized.</p></div>',"No numerical market-data values are published from the owner cache without authorization.");
+  return card("XL sector rotation",'<div class="inside"><p><b>Market observations collected · '+esc(c.session)+'</b></p><p>'+esc(c.prices)+'/'+esc(c.priceTotal)+' completed prices · '+esc(c.dailyEma??"—")+'/'+esc(c.historyTotal)+' daily EMA histories. The stored market snapshot is not loaded in this browser session.</p><p>Use the existing Pareto account sign-in in the header. The chart will populate automatically once its data is authorized.</p></div>'+xlSentimentPanel(m)+'',"No numerical market-data values are published from the owner cache without authorization.");
  }
 
  const leader=m.rows.find(r=>Number.isFinite(r.values[xlWindow])),laggard=m.rows.filter(r=>Number.isFinite(r.values[xlWindow])).at(-1);
@@ -183,7 +209,7 @@ function sectorComparison(compact=false){
  const controls='<div class="xl-controls"><div class="toolbar" aria-label="Ranked bar chart window">'+xlWindows.map(n=>btn(n+"D","xlwindow",n,n===xlWindow)).join("")+'</div><div class="toolbar" aria-label="Benchmark">'+xlBenchmarks.map(b=>btn(b==="Absolute"?"Absolute":"vs "+b,"xlbenchmark",b,b===xlBenchmark)).join("")+'</div></div>';
  const heatmap='<div class="xl-heatmap"><h3>Return matrix</h3><p class="small">All three windows · fixed sector order</p>'+table(["Sector","1D","3D","5D"],m.matrixRows.map(r=>[btn(r.s,"instrument",r.s),...xlWindows.map(n=>heat(r.values[n]))]))+'</div>';
  const rawTable=table(["Sector","Close","1D","3D","5D",...xlBenchmarks.slice(1).flatMap(b=>xlWindows.map(n=>b+" "+n+"D"))],m.matrixRows.map(r=>[btn(r.s,"instrument",r.s),fmt(r.close),...xlWindows.map(n=>xlSigned(r.absolute[n])),...xlBenchmarks.slice(1).flatMap(b=>xlWindows.map(n=>xlSigned(r.relative[b][n],true)))]));
- return card("XL sector rotation · "+values.length+"/11 ranked",'<div class="inside xl-panel">'+controls+'<div class="xl-stats">'+stats.map(([label,v])=>'<div><span class="small">'+esc(label)+'</span><b>'+esc(v)+'</b></div>').join("")+'</div><p class="small">Completed US session '+esc(m.session??"unknown")+' · '+esc(m.source??"No entitled source")+' · '+m.cells+'/33 matched cells'+(relative?' · '+esc(xlBenchmark)+' '+xlWindow+'D return '+xlSigned(m.baseline):'')+'</p>'+(!values.length?'<div class="note">No matched sector observations for this window. Missing or unlicensed data is not zero performance.</div>':"")+'<div class="xl-layout"><div class="xl-ranked"><h3>'+xlWindow+'-session '+(relative?'relative performance vs '+esc(xlBenchmark):'price performance')+'</h3>'+xlChart(m,xlWindow,xlBenchmark)+'</div>'+heatmap+'</div>'+(compact?'<p>'+btn("Full Markets view","page","markets")+'</p>':'<details class="xl-details"><summary>All benchmark comparisons · exact numbers</summary>'+rawTable+'</details>')+'</div>',"Same-source completed-session price returns. Relative return = sector minus benchmark (percentage points). Missing data excluded from ranks; not fund flows or total returns.");
+ return card("XL sector rotation · "+values.length+"/11 ranked",'<div class="inside xl-panel">'+controls+'<div class="xl-stats">'+stats.map(([label,v])=>'<div><span class="small">'+esc(label)+'</span><b>'+esc(v)+'</b></div>').join("")+'</div><p class="small">Completed US session '+esc(m.session??"unknown")+' · '+esc(m.source??"No entitled source")+' · '+m.cells+'/33 matched cells'+(relative?' · '+esc(xlBenchmark)+' '+xlWindow+'D return '+xlSigned(m.baseline):'')+'</p>'+(!values.length?'<div class="note">No matched sector observations for this window. Missing or unlicensed data is not zero performance.</div>':"")+'<div class="xl-layout"><div class="xl-ranked"><h3>'+xlWindow+'-session '+(relative?'relative performance vs '+esc(xlBenchmark):'price performance')+'</h3>'+xlChart(m,xlWindow,xlBenchmark)+'</div>'+heatmap+'</div>'+xlSentimentPanel(m)+(compact?'<p>'+btn("Full Markets view","page","markets")+'</p>':'<details class="xl-details"><summary>All benchmark comparisons · exact numbers</summary>'+rawTable+'</details>')+'</div>',"Same-source completed-session price returns. Relative return = sector minus benchmark (percentage points). Missing data excluded from ranks; not fund flows or total returns.");
 }
 
 function screenerModel(s){
@@ -486,7 +512,7 @@ function divergences(){
  const matrix=card("Matched-session relationships",info+divergenceVisualCards(ready)+(ready.length?'<details class="inside"><summary>Full current comparison table · '+ready.length+'</summary>'+table(heads,ready.map(row))+'</details>':empty("No current matched price comparisons in this browser snapshot."))+(dated.length?'<details class="inside"><summary>Older matched observations · '+dated.length+'</summary>'+table(heads,dated.map(row))+'</details>':"")+(missing.length?'<details class="inside"><summary>Unmatched relationships · '+missing.length+'</summary>'+table(heads,missing.map(row))+'</details>':""),"Each return gap uses matching sessions and one source basis. No missing value is interpreted as zero.");
  const units=checks.filter(c=>c.metrics.length&&c.windows.length===0);
  const other=card("Measured rates, credit & participation",units.length?table(["Relationship","Window measurements","Date","History"],units.map(c=>[esc(c.title),c.metrics.filter(m=>["1 session","3 sessions","Latest 5","Spread level","Spread","Level",windowN+"D price return",windowN+"D level change"].includes(m.label)).map(m=>esc(m.label)+": "+fmt(m.value)+" "+esc(m.unit)).join(" · "),esc(c.asOf??"—"),c.historyAvailable?"Matched history":"Partial history"])):empty("No matched rate, credit or breadth measurements in this snapshot."),"Mixed units remain separate; no fabricated percentage-point gaps.");
- return '<div class="toolbar">'+[1,3,5].map(n=>btn(n+"D","window",n,n===windowN)).join("")+'</div>'+brokerRelationshipPanel()+attentionPanel("DIVERGENCES","Research attention · divergences")+datedMacroRelationships()+matrix+other;
+ return '<div class="toolbar">'+[1,3,5].map(n=>btn(n+"D","window",n,n===windowN)).join("")+'</div>'+brokerRelationshipPanel()+attentionPanel("DIVERGENCES","Research attention · divergences")+datedMacroRelationships()+card("Sector price / sentiment",xlSentimentPanel(xlComparisonModel(snapshot,5,"SPY"),true))+matrix+other;
 }
 function biasLabel(b){return b.status==="CURRENT"?b.assessment.direction.replaceAll("_"," "):b.status==="EXPIRED"?"REVIEW DUE":"NOT ASSESSED";}
 function biasTone(b){return b.status!=="CURRENT"?"unknown":b.assessment.direction.includes("BULLISH")?"bull":b.assessment.direction.includes("BEARISH")?"bear":"mixed";}
@@ -630,10 +656,11 @@ function readSentiSense(reports,session,now=Date.now()){
   if(!lines.length)continue;
   if(lines.length!==1||lines[0].length>10000)return {rows:[],state:"INVALID",marker:r.marker};
   let p;try{p=JSON.parse(lines[0].slice(sentiPrefix.length));}catch{return {rows:[],state:"INVALID",marker:r.marker};}
-  if(p?.version!==1||!Array.isArray(p.rows)||p.rows.length>12)return {rows:[],state:"INVALID",marker:r.marker};
+  if(p?.version!==1||!Array.isArray(p.rows)||p.rows.length>20)return {rows:[],state:"INVALID",marker:r.marker};
   const seen=new Set(),rows=[];
   for(const x of p.rows){
    if(!x||!["MARKET","SECTOR","TICKER"].includes(x.kind)||!short(x.label,60)||!dateOK(x.asOf)||x.asOf>r.report_day||!["BULLISH","BEARISH","NEUTRAL","MIXED","UNKNOWN"].includes(x.stance)||!short(x.note,300))return {rows:[],state:"INVALID",marker:r.marker};
+   if(x.kind==="SECTOR"&&(!["XLB","XLC","XLE","XLF","XLI","XLK","XLP","XLRE","XLU","XLV","XLY"].includes(x.label)||!["HOTTER","COOLER","IN_LINE","UNKNOWN"].includes(x.relativeTone)||x.windowDays!==7))return {rows:[],state:"INVALID",marker:r.marker};
    const key=x.kind+"|"+x.label.toUpperCase();if(seen.has(key))return {rows:[],state:"INVALID",marker:r.marker};seen.add(key);
    rows.push({...x,freshness:!dateOK(session)||x.asOf>session?"SESSION UNMATCHED":x.asOf<session?"OLDER OBSERVATION":"MATCHED SESSION"});
   }
@@ -643,7 +670,7 @@ function readSentiSense(reports,session,now=Date.now()){
 }
 function sentiSensePanel(compact=false){
  const p=readSentiSense(snapshot.researchVault?.reports,snapshot.expectedSession);
- const rows=p.rows.slice(0,compact?6:12);
+ const rows=p.rows.filter(x=>x.kind!=="SECTOR").slice(0,compact?6:9);
  const tones={BULLISH:"#39835d",BEARISH:"#b85850",NEUTRAL:"#888",MIXED:"#a47d35",UNKNOWN:"#888"};
  const cards=rows.map(x=>'<article class="ps-card"><div class="small">'+esc(x.kind)+' · '+esc(x.asOf)+' · '+esc(x.freshness)+'</div><h3>'+esc(x.label)+'</h3><div style="border-left:4px solid '+tones[x.stance]+';padding-left:10px"><b>'+esc(x.stance)+'</b></div><p>'+esc(x.note)+'</p></article>').join("");
  const context='<div class="inside"><p class="small">'+esc(p.state)+' · '+p.rows.length+' dated observations'+(p.reportDay?' · research '+esc(p.reportDay):"")+' · <a href="https://sentisense.ai/" target="_blank" rel="noopener noreferrer">SentiSense</a> '+(p.marker?btn("Source report","report",p.marker):"")+'</p></div>';
@@ -1433,7 +1460,7 @@ function hotpicksPage(){
 }
 function v05Overview(){
  const hasTechnical=snapshot.technicalChanges.items.length>0,hasRadar=snapshot.radar.leads.length>0;
- return deskBrief()+preEventResearchPanel()+marketBreadthPanel(snapshot)+v05Compass()+sentiSensePanel(true)+sectorComparison(true)+researchReviewPanel("MARKET",true)+card("Next steps",'<div class="inside"><div class="toolbar">'+pageLink("Stock research","power-stack")+pageLink("Creator stories","creator-intelligence")+pageLink("Market conditions","market-conditions")+pageLink("Thesis monitor","thesis-monitor")+pageLink("EMA scanner","ema-scanner")+pageLink("Full research archive","intelligence")+'</div></div>')+
+ return deskBrief()+preEventResearchPanel()+marketBreadthPanel(snapshot)+v05Compass()+sectorComparison(true)+researchReviewPanel("MARKET",true)+card("Next steps",'<div class="inside"><div class="toolbar">'+pageLink("Stock research","power-stack")+pageLink("Creator stories","creator-intelligence")+pageLink("Market conditions","market-conditions")+pageLink("Thesis monitor","thesis-monitor")+pageLink("EMA scanner","ema-scanner")+pageLink("Full research archive","intelligence")+'</div></div>')+
  (hasTechnical&&hasRadar?'<div class="grid2">'+technicalDesk()+divergencePreview()+'</div>':hasTechnical?technicalDesk():hasRadar?divergencePreview():"")+((selectedCalendar("Auto")?.events??snapshot.calendar?.events??[]).some(e=>calendarState(e)==="UPCOMING"&&e.importance==="HIGH")?calendarPreview():"")+macroStrip();
 }
 function changesPage(){return attentionPanel("CHANGES","Research attention · what changed")+technicalDesk()+brokerChangePanel()+thesisHistoryChanges()+officialPanel()+card("Research review dates",table(["Market","Horizon","Status","Assessment date","Review by"],snapshot.biases.flatMap(b=>b.horizons.map(h=>[btn(b.label,"bias",b.id),esc(h.label),esc(h.status),esc(h.assessment?.asOf??"—"),esc(h.assessment?.reviewBy??"—")]))),"A dated assessment is not proof its thesis changed. Version comparison requires retained editions.");}
