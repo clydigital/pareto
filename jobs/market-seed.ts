@@ -58,7 +58,15 @@ export function importMarketSeed(cache:unknown,raw:unknown,now:Date){
  const next={provider:"Twelve Data",provenance:"CONNECTOR_CSV_PLUS_EXACT_REFERENCE",retrievedAt:new Date(s.retrievedAt).toISOString(),payload:{status:"ok",meta:{symbol:m.symbol,interval:r.interval,currency:m.currency,type:m.instrument_type,exchange_timezone:m.exchange_timezone,mic_code:m.mic_code},values}};
  const h=parseTwelveHistory(symbol,next,now);
  let old=null;try{old=parseTwelveHistory(symbol,p.history[symbol],now);}catch{}
+ // Connector CSV lacks explicit adjustment-request evidence. Never replace a
+ // parseable split-verified baseline with weaker provenance, even if its
+ // date is newer. Native acquisition remains responsible for reconciliation.
+ const priorRecord=obj(p.history[symbol]);
+ if(old&&priorRecord.adjustmentRequested==="splits"&&["DIRECT_TIME_SERIES_EXPLICIT_ADJUST","VERIFIED_SPLIT_INCREMENTAL"].includes(priorRecord.provenance)){
+  results.push({id:symbol,status:"RETAINED_VERIFIED_BASELINE"});continue;
+ }
  if(old&&(old.asOf>h.asOf||old.asOf===h.asOf&&old.bars.length>=h.bars.length)){results.push({id:symbol,status:"RETAINED_NEWER"});continue;}
+ if(old&&old.bars.length>h.bars.length){results.push({id:symbol,status:"RETAINED_LONGER_HISTORY"});continue;}
  next.payload.values=next.payload.values.filter(v=>v.datetime<=h.asOf).sort((a,b)=>a.datetime.localeCompare(b.datetime)).slice(-2500);
  // Pack before admission; never discard valid earlier history on a size failure.
  const prior=p.history[symbol];
@@ -68,7 +76,7 @@ export function importMarketSeed(cache:unknown,raw:unknown,now:Date){
  results.push({id:symbol,status:"ACQUIRED"});
  }catch{results.push({id:symbol,status:"UNAVAILABLE"});}
  }
- if(!results.some(r=>r.status==="ACQUIRED"||r.status==="RETAINED_NEWER"))throw Error("No validated seed histories");
+ if(!results.some(r=>["ACQUIRED","RETAINED_NEWER","RETAINED_VERIFIED_BASELINE","RETAINED_LONGER_HISTORY"].includes(r.status)))throw Error("No validated seed histories");
  const payload={...c,connectorSeedId:s.id,entries:{...c.entries,"market-pilot":cacheEntry(p,now,c.entries?.["market-pilot"])},marketReceipt:{status:"CONNECTOR_SEED",asOf:new Date(s.retrievedAt).toISOString(),attempts:0,results}};
  if(Buffer.byteLength(JSON.stringify(payload))>5000000)throw Error("Seed exceeds cache bound");
  return {payload,results};
