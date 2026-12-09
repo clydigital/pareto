@@ -166,12 +166,19 @@ function renew(){
  })).finally(()=>{renewal=null;});
  return renewal;
 }
+// Same authenticated refresh, no provider or public research request.
+async function readPersonalAdanos(t){
+ try{
+  const rows=await request("/rest/v1/pareto_adanos_personal?select=payload",t);
+  return Array.isArray(rows)&&rows.length===1?ownerAdanos(rows[0]?.payload):null;
+ }catch{return null;}
+}
 export async function readOptionalOwnerMarket(base){
  if(token&&expires-Date.now()<=60000)await renew();
  const t=token,e=epoch;if(!t||Date.now()>=expires)return {...base,marketAccess:accessState};
- try{const row=await ownerRow(t);if(e!==epoch||t!==token||Date.now()>=expires)return base;
+ try{const [row,personalAdanos]=await Promise.all([ownerRow(t),readPersonalAdanos(t)]);if(e!==epoch||t!==token||Date.now()>=expires)return base;
  let next=overlayOwnerMarket(base,row);accessState=next.privateMarket?"CONNECTED":"SESSION_MISMATCH";
- if(next.privateMarket)next={...next,sharedMarket:sharedMarket(next)};
+ if(next.privateMarket){next={...next,sharedMarket:sharedMarket(next)};if(personalAdanos)next.adanosSentiment=personalAdanos;}
  status("Sign out",next.privateMarket?"Owner-only snapshot "+next.privateMarket.asOf:"Owner snapshot session mismatch; awaiting refreshed data");
  return {...next,marketAccess:accessState};
  }catch{if(e===epoch){accessState="READ_FAILED";status("Sign out","Owner read unavailable; refresh to retry.");}return {...base,marketAccess:e===epoch?accessState:"SIGNED_OUT"};}

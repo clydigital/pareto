@@ -264,3 +264,26 @@ assert.equal(sql("select (octet_length(payload::text)>6900000)::text from pareto
 assert.equal(JSON.parse(sql("set role service_role;select public.pareto_cache_acquire_seed()-'payload'-'seed';")).status,"DEFERRED");
 assert.equal(sql("select has_function_privilege('anon','public.pareto_cache_acquire_seed()','EXECUTE')::text;"),"false");
 console.log("7MB cache capacity: large commit, import ceiling and access boundary passed");
+
+ // Adanos personal handoff: synthetic data only; no provider or production writes.
+sql(readFileSync(new URL("../storage/adanos-personal-handoff.sql",import.meta.url),"utf8"));
+const adNow=new Date(Date.now()-60000), adDay=new Date(adNow.getTime()-86400000).toISOString().slice(0,10);
+const adRow={symbol:"TEST",source:"x",from:adDay,to:adDay,retrievedAt:adNow.toISOString(),mentions:100,buzz:50,sentiment:0.1,bullishPct:30,bearishPct:20,trend:"rising"};
+const adPacket={version:1,licensedForPrivateDisplay:true,rows:[adRow]};
+const adCall=(p:unknown)=>"select public.pareto_store_adanos_personal("+lit(JSON.stringify(p))+"::jsonb);";
+sql("set role anon;"+adCall(adPacket),admin,false);
+sql("set role authenticated;"+adCall(adPacket),admin,false);
+sql("set role service_role;"+adCall({...adPacket,licensedForPrivateDisplay:false}),admin,false);
+sql("set role service_role;"+adCall({...adPacket,rows:[adRow,adRow]}),admin,false);
+sql("set role service_role;"+adCall({...adPacket,rows:[{...adRow,raw:"fixture only"}]}),admin,false);
+const adBefore=sql("select revision||':'||md5(snapshot::text) from public.pareto_dashboard_snapshot;");
+assert.equal(JSON.parse(sql("set role service_role;"+adCall(adPacket))).status,"STORED");
+assert.equal(JSON.parse(sql("set role service_role;"+adCall(adPacket))).status,"UNCHANGED");
+sql("set role service_role;"+adCall({...adPacket,rows:[{...adRow,buzz:51}]}),admin,false);
+assert.equal(sql("set role authenticated;set request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';select count(payload) from public.pareto_adanos_personal;"),"1");
+assert.equal(sql("set role authenticated;set request.jwt.claim.sub='22222222-2222-4222-8222-222222222222';select count(payload) from public.pareto_adanos_personal;"),"0");
+sql("set role anon;select payload from public.pareto_adanos_personal;",admin,false);
+sql("set role authenticated;update public.pareto_adanos_personal set payload='{}';",admin,false);
+assert.equal(sql("select revision||':'||md5(snapshot::text) from public.pareto_dashboard_snapshot;"),adBefore);
+assert.equal(sql("select count(*) from public.pareto_research_display where payload ? 'adanosSentiment';"),"0");
+console.log("Adanos handoff: owner-only visibility, validation, idempotency and independent snapshot passed");
