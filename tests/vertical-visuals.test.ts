@@ -25,3 +25,19 @@ test("technical ladder rejects stale close and shows exact anchor and close",()=
 test("render script parses and retains table and compass routes",()=>{
  assert.doesNotThrow(()=>new vm.Script(app));assert.match(app,/emaLayout==="Table"/);assert.match(app,/compassTechnicalVisual\(b,r\)/);assert.match(app,/archivedWatchVisual\(x.ticker\)/);
 });
+
+test("Compass uses actual current technical source rather than price-only ETF row",()=>{
+ const c=vm.createContext({fmt:(n:number)=>n.toFixed(2),esc:String,snapshot:{expectedSession:"2026-12-04",publicResearch:true,privateMarket:{}},band:()=>undefined,brokerValue:(n:number)=>n.toFixed(2),brokerEntry:()=>({status:"READABLE",symbol:"US500",label:"S&P broker CFD",result:{status:"INDICATIVE",asOf:"2026-12-04T00:00:00Z",close:7000,frames:[{frame:"D",bands:[{period:50,status:"READY",lower:6800,ema:6900,upper:7100}],momentum:{status:"INDICATIVE",d:45,asOf:"2026-12-04"}}]}})});
+ vm.runInContext(source,c);
+ const r='{symbol:"SPY",status:"INDICATIVE",session:"2026-12-04",price:600,momentum:[]}';
+ const render=()=>vm.runInContext('compassTechnicalVisual({id:"SPX"},'+r+')',c);
+ assert.match(render(),/Biquote broker indicative/);assert.match(render(),/6900.00/);assert.match(render(),/45.00/);
+ vm.runInContext('snapshot.universeDaily={session:"2026-12-04",rows:[{symbol:"SPY",session:"2026-12-04",basis:"NATIVE_HISTORY",technicalClose:601,bands:[{period:50,frame:"D",anchorDay:"2026-12-04",warmup:"READY",lower:580,ema:590,upper:610}],stochRsiD:42}]}',c);
+ assert.match(render(),/Native history/);assert.match(render(),/590.00/);assert.doesNotMatch(render(),/6900.00/);
+ vm.runInContext('snapshot.universeDaily.rows[0].basis="PROVISIONAL_CLOSE_BRIDGE";brokerEntry=()=>null',c);
+ assert.match(render(),/Provisional close bridge/);
+ vm.runInContext('snapshot.universeDaily.rows[0].bands[0].warmup="SHORT_WARMUP"',c);
+ assert.match(render(),/short warmup/);assert.match(render(),/590.00/);
+ vm.runInContext('snapshot.privateMarket=null',c);
+ assert.match(render(),/unavailable/);assert.doesNotMatch(render(),/590.00/);
+});

@@ -40,16 +40,47 @@ function verticalMomentum(m,frame="D"){
 }
 function readyVisualRow(r){return !!r&&r.status==="INDICATIVE"&&typeof r.session==="string"&&r.session===snapshot.expectedSession&&Number.isFinite(r.price);}
 function visualBandLevels(b,close){return [{label:"Upper band",value:b.upper,kind:"upper"},{label:"Latest close",value:close,kind:"mark"},{label:"EMA",value:b.ema,kind:"anchor"},{label:"Lower band",value:b.lower,kind:"lower"}];}
+// One display-only source resolver: never promote projections or short warmup to research signals.
+function displayBandValid(b){return !!b&&["READY","SHORT_WARMUP"].includes(b.warmup??b.status)&&[b.upper,b.ema,b.lower].every(v=>Number.isFinite(v)&&v>0)&&b.lower<=b.ema&&b.ema<=b.upper;}
+function displayTechnicalCandidates(r,frame="D",n=50){
+ const result=[],session=snapshot.expectedSession;
+ const add=(b,price,momentum,basis)=>{if(displayBandValid(b)&&Number.isFinite(price)&&price>0)result.push({band:b,price,momentum,basis,ready:(b.warmup??b.status)==="READY",session,symbol:r.symbol});};
+ if(!r||!session)return result;
+ if(readyVisualRow(r)){const b=band(r,frame,n);if(!b?.asOf||b.asOf===session)add(b,r.price,r.momentum?.find(m=>m.frame===frame&&m.asOf===session),"Core history");}
+ const u=snapshot.universeDaily;
+ if(!(snapshot.publicResearch&&!snapshot.privateMarket)&&u?.session===session&&Array.isArray(u.rows)){
+  const matches=u.rows.filter(x=>x.symbol===r.symbol&&x.session===session);
+  const x=matches.length===1?matches[0]:null;
+  if(x&&["NATIVE_HISTORY","PROVISIONAL_CLOSE_BRIDGE"].includes(x.basis)){
+   const candidates=(frame==="D"?x.bands??[]:x.higherBands??[]).filter(b=>b.period===n&&(frame==="D"?(!b.frame||b.frame==="D"):b.frame===frame));
+   const b=candidates.length===1?candidates[0]:null;
+   if(b&&(frame==="D"?b.anchorDay===session:typeof b.anchorDay==="string"&&b.anchorDay<session)){
+    const m=frame==="D"?x.dailyStochRsi:null;
+    const momentum=m?.asOf===session?m:frame==="D"&&Number.isFinite(x.stochRsiD)?{status:"INDICATIVE",d:x.stochRsiD,asOf:session}:null;
+    add(b,x.technicalClose,momentum,x.basis==="NATIVE_HISTORY"?"Native history":"Provisional close bridge · adjustment parity unverified");
+   }
+  }
+ }
+ return result.sort((a,b)=>Number(b.ready)-Number(a.ready)||Number(a.basis.startsWith("Provisional"))-Number(b.basis.startsWith("Provisional")));
+}
+function renderTechnicalCandidate(t,frame,n,format=fmt){
+ const b=t.band,kind=t.ready?t.basis:t.basis+" · short warmup / indicative only";
+ return '<div class="vertical-context"><div class="small"><b>'+esc(t.symbol)+' · '+esc(frame)+' '+n+' EMA</b> · completed '+esc(t.session)+'</div><div class="small">'+esc(kind)+(snapshot.privateMarket?.stale?' · retained snapshot':'')+(!t.ready&&Number.isFinite(b.sampleCount)&&Number.isFinite(b.requiredReadySamples)?' · '+b.sampleCount+'/'+b.requiredReadySamples+' bars':'')+'</div><div class="vertical-pair"><div class="vertical-price">'+verticalLevels(visualBandLevels(b,t.price),format)+'</div>'+verticalMomentum(t.momentum,frame)+'</div><div class="small">Completed close vs EMA band'+(b.anchorDay?' · anchor '+esc(b.anchorDay):"")+'</div></div>';
+}
 function technicalVisual(r,frame="D",n=50){
- if(!readyVisualRow(r))return '<div class="vertical-empty">Current-session technical levels unavailable</div>';
- const b=band(r,frame,n),ready=b?.warmup==="READY"&&[b.upper,b.ema,b.lower].every(Number.isFinite)&&b.lower<=b.ema&&b.ema<=b.upper;
- return '<div class="vertical-context"><div class="small"><b>'+esc(r.symbol)+' · '+esc(frame)+' '+n+' EMA</b> · completed '+esc(r.session)+'</div><div class="vertical-pair"><div class="vertical-price">'+(ready?verticalLevels(visualBandLevels(b,r.price)):'<div class="vertical-empty">Ready EMA band unavailable</div>')+'</div>'+verticalMomentum(r.momentum?.find(x=>x.frame===frame),frame)+'</div><div class="small">Completed close vs EMA band'+(ready&&b.anchorDay?' · anchor '+esc(b.anchorDay):"")+'</div></div>';
+ const t=displayTechnicalCandidates(r,frame,n)[0];
+ return t?renderTechnicalCandidate(t,frame,n):'<div class="vertical-empty">Current-session technical levels unavailable · no usable band history</div>';
 }
 function compassTechnicalVisual(b,r){
- if(readyVisualRow(r))return '<div class="small">Separate '+esc(r.symbol)+(b.id==="SEMIS"?" ETF":" ETF proxy")+' technical context · not direct quote levels</div>'+technicalVisual(r,"D",50);
+ const candidates=displayTechnicalCandidates(r,"D",50);
+ const native=candidates.find(t=>t.ready&&!t.basis.startsWith("Provisional"));
  const e=brokerEntry(b.id),q=e?.result,d=q?.frames?.find(f=>f.frame==="D"),a=d?.bands?.find(x=>x.period===50);
- if(e?.status==="READABLE"&&q?.status==="INDICATIVE"&&a?.status==="READY"&&[q.close,a.upper,a.ema,a.lower].every(Number.isFinite)&&a.lower<=a.ema&&a.ema<=a.upper)return '<div class="vertical-context"><div class="small"><b>'+esc(e.label)+' · broker indicative 1D 50 EMA</b> · '+esc(q.asOf)+'</div><div class="vertical-pair"><div class="vertical-price">'+verticalLevels(visualBandLevels(a,q.close),v=>brokerValue(v,e.symbol))+'</div>'+verticalMomentum(d.momentum,"D")+'</div><div class="small">Biquote candle close; not cash / exchange levels</div></div>';
- return '<div class="vertical-empty">Technical range unavailable · directional research remains separate</div>';
+ const date=typeof q?.asOf==="string"?q.asOf.slice(0,10):null;
+ const broker=e?.status==="READABLE"&&q?.status==="INDICATIVE"&&date&&date>=snapshot.expectedSession&&Number.isFinite(Date.parse(q.asOf))&&Number.isFinite(q.close)&&q.close>0&&displayBandValid(a)?{symbol:e.label??e.symbol,session:date,band:a,price:q.close,momentum:d.momentum,basis:"Biquote broker indicative · not cash / exchange levels",ready:a.status==="READY"}:null;
+ const t=native??(broker?.ready?broker:null)??candidates.find(t=>t.ready)??candidates[0]??broker;
+ if(!t)return '<div class="vertical-empty">Technical range unavailable · directional research remains separate</div>';
+ if(t===broker)return renderTechnicalCandidate(t,"D",50,v=>brokerValue(v,e.symbol));
+ return '<div class="small">Separate '+esc(t.symbol)+(b.id==="SEMIS"?" ETF":" ETF proxy")+' technical context · not direct quote levels</div>'+renderTechnicalCandidate(t,"D",50);
 }
 function archivedWatchVisual(ticker){
  if(["YTLPOWR","DAYANG","XAUUSD"].includes(ticker))return "";
@@ -535,7 +566,7 @@ function universeEmaModel(s,period){
 function universeDailyPanel(){
  const m=universeEmaModel(snapshot,period);if(!m)return "";
  const u=snapshot.universeDaily,c=u.coverage,rows=m.rows.filter(r=>(group==="All"||r.group===group)&&(!search||r.symbol.toLowerCase().includes(search.toLowerCase())));
- const cell=(r,f)=>{const b=r.frames[f];if(!b)return "— · unavailable";if(b.warmup!=="READY")return 'Short warmup'+(Number.isFinite(b.sampleCount)&&Number.isFinite(b.requiredReadySamples)?'<div class="small">'+esc(b.sampleCount)+'/'+esc(b.requiredReadySamples)+' bars</div>':"");return esc(b.band.replaceAll("_"," "))+'<div class="small">'+fmt(b.lower)+' / '+fmt(b.ema)+' / '+fmt(b.upper)+'</div><div class="small">Anchor '+esc(b.anchorDay??m.session)+'</div>';};
+ const cell=(r,f)=>{const b=r.frames[f];if(!b)return "— · unavailable";if(b.warmup!=="READY")return 'Short warmup · indicative only<div class="small">'+fmt(b.lower)+' / '+fmt(b.ema)+' / '+fmt(b.upper)+'</div>'+(Number.isFinite(b.sampleCount)&&Number.isFinite(b.requiredReadySamples)?'<div class="small">'+esc(b.sampleCount)+'/'+esc(b.requiredReadySamples)+' bars</div>':"");return esc(b.band.replaceAll("_"," "))+'<div class="small">'+fmt(b.lower)+' / '+fmt(b.ema)+' / '+fmt(b.upper)+'</div><div class="small">Anchor '+esc(b.anchorDay??m.session)+'</div>';};
  const frames=["D","W","M"].map(f=>{const q=m.coverage[f];return '<b>'+f+'</b> '+q.native+' native · '+q.provisional+' provisional · '+Math.max(0,q.total-q.native-q.provisional)+' not ready';}).join(" | ");
  const controls='<div class="toolbar">'+[20,50,100,200].map(n=>btn(n+" EMA","period",n,n===period)).join("")+'</div>';
  const body=table(["Instrument","Grouped close","Technical close","Daily","Weekly anchor","Monthly anchor","Daily Stoch RSI D","Weekly Stoch RSI D","Basis"],rows.map(r=>[btn(r.symbol,"instrument",r.symbol),fmt(r.close),fmt(r.technicalClose),...["D","W","M"].map(f=>cell(r,f)),r.dailyStochRsi?.asOf===m.session&&r.dailyStochRsi?.d===r.stochRsiD?momentumCell(r.dailyStochRsi):fmt(r.stochRsiD),Number.isFinite(r.weeklyStochRsi?.d)?fmt(r.weeklyStochRsi.d)+'<div class="small">'+esc(r.weeklyStochRsi.asOf)+'</div>':"—",esc(r.basis.replaceAll("_"," "))+(r.basis==="PROVISIONAL_CLOSE_BRIDGE"?'<div class="small">Baseline '+esc(r.baselineSession)+'</div>':"")]));
