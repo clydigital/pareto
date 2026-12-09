@@ -21,7 +21,7 @@ test("bounded rotation, cooldown, deduplication and expiry",async()=>{
  const a=await collectIndustryRss({version:1},transport,now);
  assert.equal(calls,7);assert.equal(readIndustryRss(a.cache,now).rows.length,1);
  const b=await collectIndustryRss(a.cache,transport,new Date(+now+1000));
- assert.equal(calls,14);assert.equal(readIndustryRss(b.cache,now).rows.length,1);
+ assert.equal(calls,14);assert.equal(readIndustryRss(b.cache,new Date(+now+1000)).rows.length,1);
  assert.equal(readIndustryRss(b.cache,new Date(+now+80*3600000)).rows.length,0);
  const c=await collectIndustryRss(b.cache,async()=>new Response("",{status:429}),new Date(+now+7*3600000));
  assert.equal(readIndustryRss(c.cache,new Date(+now+7*3600000)).rows.length,1);
