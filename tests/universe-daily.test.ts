@@ -26,6 +26,10 @@ test("XL current native history and guarded projected history remain separate; b
  assert.equal(u.rows.find(r=>r.symbol==="XLP")?.basis,"PROVISIONAL_CLOSE_BRIDGE");
  assert.equal(u.rows.find(r=>r.symbol==="XLY")?.basis,"UNAVAILABLE");
  assert.equal(u.coverage.native,1);assert.equal(u.coverage.projected,1);assert.equal(u.coverage.nativeAllFour,1);
+ const n=u.rows.find(r=>r.symbol==="XLK")!,p=u.rows.find(r=>r.symbol==="XLP")!,bad=u.rows.find(r=>r.symbol==="XLY")!;
+ assert.equal(n.bands.length,4);assert.ok(n.higherBands.some(b=>b.frame==="W"&&b.period===20&&b.warmup==="READY"&&b.anchorDay<session));
+ assert.ok(p.higherBands.some(b=>b.frame==="W"&&b.period===20&&b.warmup==="READY"&&b.anchorDay<session));assert.equal(bad.higherBands.length,0);
+ assert.equal(u.frameCoverage.W[20].native,1);assert.equal(u.frameCoverage.W[20].provisional,1);assert.equal(u.frameCoverage.M[200].native,0);assert.equal(u.frameCoverage.M[200].provisional,0);
  assert.ok(u.changes.filter(e=>e.symbol==="XLP").every(e=>e.basis==="PROVISIONAL_CLOSE_BRIDGE"&&e.frame==="1D"&&e.kind!=="HOLD"&&e.id.startsWith("PROVISIONAL|")));
  assert.equal(JSON.stringify(histories),before);
 });
