@@ -80,3 +80,11 @@ test("Adanos is rights-gated, bounded and stripped to private dated sentiment fi
  assert.equal(overlayOwnerMarket(base,null,now).adanosSentiment,undefined);
  assert.equal(base.adanosSentiment,undefined);
 });
+
+test("Adanos expiry uses the end of the inclusive UTC window and retrieval cap independently",()=>{
+ const row={symbol:"TEST",source:"x",from:"2026-12-01",to:"2026-12-06",retrievedAt:"2026-12-08T12:00:00Z",buzz:50,trend:"rising",mentions:100,sentiment:0.1,bullishPct:30,bearishPct:20};
+ const packet={version:1,licensedForPrivateDisplay:true,rows:[row]};
+ assert.equal(ownerAdanos(packet,Date.parse("2026-12-10T12:00:00Z"))?.rows.length,1);
+ assert.equal(ownerAdanos(packet,Date.parse("2026-12-11T00:00:00Z"))?.rows.length,0);
+ assert.equal(ownerAdanos({...packet,rows:[{...row,retrievedAt:"2026-12-07T00:00:00Z"}]},Date.parse("2026-12-10T00:00:00Z"))?.rows.length,0);
+});

@@ -41,8 +41,9 @@ export function ownerAdanos(value,now=Date.now()){
  for(const x of value.rows){
   if(!x||typeof x.symbol!=="string"||!/^[A-Z][A-Z0-9.\-]{0,14}$/.test(x.symbol)||!["reddit","x","news"].includes(x.source)||!day(x.from)||!day(x.to)||x.from>x.to||Date.parse(x.to)-Date.parse(x.from)>29*86400000||!stamp(x.retrievedAt)||Date.parse(x.retrievedAt)>now||x.to>x.retrievedAt.slice(0,10)||!Number.isSafeInteger(x.mentions)||x.mentions<0||!num(x.buzz,0,100)||!num(x.sentiment,-1,1)||!num(x.bullishPct,0,100)||!num(x.bearishPct,0,100)||x.bullishPct+x.bearishPct>100||!["rising","falling","stable"].includes(x.trend))return null;
   const key=[x.symbol,x.source,x.from,x.to].join("|");if(seen.has(key))return null;seen.add(key);
-  if(now-Date.parse(x.retrievedAt)>72*3600000||now-Date.parse(x.to)>4*86400000)continue;
-  rows.push({symbol:x.symbol,source:x.source,from:x.from,to:x.to,retrievedAt:x.retrievedAt,mentions:x.mentions,buzz:x.buzz,sentiment:x.sentiment,bullishPct:x.bullishPct,bearishPct:x.bearishPct,trend:x.trend});
+  const expiresAt=Math.min(Date.parse(x.retrievedAt)+72*3600000,Date.parse(x.to)+5*86400000);
+  if(now>=expiresAt)continue;
+  rows.push({symbol:x.symbol,source:x.source,from:x.from,to:x.to,retrievedAt:x.retrievedAt,mentions:x.mentions,buzz:x.buzz,sentiment:x.sentiment,bullishPct:x.bullishPct,bearishPct:x.bearishPct,trend:x.trend,expiresAt});
  }
  return {rows,state:rows.length?"DATED":"NO_RECENT_OBSERVATIONS"};
 }

@@ -29,10 +29,11 @@ test("SentiSense uses provider observation dates and rejects invalid packets",()
 
 test("Adanos supplements the existing sentiment card only for authenticated owner view",()=>{
  const code=app.slice(app.indexOf("const sentiPrefix="),app.indexOf("function sentiSenseHealth("));
- const snapshot={expectedSession:"2026-12-08",researchVault:{reports:[]},marketAccess:"CONNECTED",privateMarket:{revision:1},adanosSentiment:{rows:[{symbol:"TEST",source:"x",from:"2026-12-02",to:"2026-12-08",buzz:51,trend:"rising",mentions:100,bullishPct:32,bearishPct:20}]}};
+ const snapshot={expectedSession:"2026-12-08",researchVault:{reports:[]},marketAccess:"CONNECTED",privateMarket:{revision:1},adanosSentiment:{rows:[{symbol:"TEST",source:"x",from:"2026-12-02",to:"2026-12-08",buzz:51,trend:"rising",mentions:100,bullishPct:32,bearishPct:20,expiresAt:Date.now()+60000}]}};
  const render=(snapshot:unknown)=>runInNewContext(code+"\nsentiSensePanel()",{snapshot,esc:String,card:(title:string,body:string)=>title+body,empty:String,btn:()=>""});
  assert.match(render(snapshot),/Adanos · cross-platform context/);
  assert.match(render(snapshot),/12\.0 pp/);
  assert.doesNotMatch(render({...snapshot,marketAccess:"SIGNED_OUT",privateMarket:null}),/Adanos|TEST/);
  assert.doesNotMatch(render({...snapshot,marketAccess:"READ_FAILED"}),/Adanos|TEST/);
+ assert.doesNotMatch(render({...snapshot,adanosSentiment:{rows:[{...snapshot.adanosSentiment.rows[0],expiresAt:0}]}}),/TEST/);
 });
