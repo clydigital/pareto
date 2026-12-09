@@ -75,6 +75,8 @@ assert.equal(sql("select revision from pareto_research_private.official_cache;")
 console.log("Owner-only snapshot: default denial, cross-owner denial, no owner reassignment, atomic commit passed");
 
 sql(readFileSync(new URL("../storage/dashboard-market-scope.sql",import.meta.url),"utf8"));
+assert.equal(sql("select (proconfig @> array[\'statement_timeout=30s\'])::text from pg_proc where oid=\'public.pareto_cache_commit_dashboard(uuid,bigint,jsonb,jsonb)\'::regprocedure;"),"true");
+assert.equal(sql("select has_function_privilege(\'anon\',\'public.pareto_cache_commit_dashboard(uuid,bigint,jsonb,jsonb)\',\'EXECUTE\')::text;"),"false");
 sql("update pareto_research_private.official_cache set last_attempt_at=null;");
 const lease3=JSON.parse(sql("set role service_role;select public.pareto_cache_acquire();"));
 const snapshot3={...snapshot2,hostedScope:"MARKET_AND_OFFICIAL"};
