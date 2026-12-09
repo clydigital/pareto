@@ -14,7 +14,7 @@ export function dailyUniverse(history:Record<string,unknown>,bulk:any,now:Date){
  const rows=BULK_SYMBOLS.map(symbol=>{
   const g=bulk?.session===session&&Array.isArray(bulk.rows)?bulk.rows.find((r:any)=>r.symbol===symbol&&r.session===session&&r.status==="COMPLETED_CLOSE"&&positive(r.close)):null;
   const close=g?.close??null;
-  const unavailable={symbol,close,technicalClose:null,session,basis:"UNAVAILABLE",baselineSession:null,bands:[],stochRsiD:null};
+  const unavailable={symbol,close,technicalClose:null,session,basis:"UNAVAILABLE",baselineSession:null,bands:[],higherBands:[],stochRsiD:null,weeklyStochRsi:null};
   try{
    let h=parseTwelveHistory(symbol as HistorySymbol,history[symbol],now),basis="NATIVE_HISTORY",baselineSession=h.asOf;
    if(h.status!=="CURRENT"){
@@ -28,14 +28,22 @@ export function dailyUniverse(history:Record<string,unknown>,bulk:any,now:Date){
    const a=analyzeHistory(h,now);if(!a.scan||h.asOf!==session)return unavailable;
    const bands=a.scan.observations.filter(o=>o.frame==="D");
    if(!bands.some(b=>b.warmup==="READY"))return unavailable;
-   const momentum=equityMomentum(h,now).filter(m=>m.frame==="D"),technicalClose=h.bars.at(-1)!.close;
+   const allMomentum=equityMomentum(h,now),momentum=allMomentum.filter(m=>m.frame==="D"),weekly=allMomentum.find(m=>m.frame==="W"),technicalClose=h.bars.at(-1)!.close;
+   const compact=(b:typeof bands[number])=>({frame:b.frame,period:b.period,ema:b.ema,lower:b.lower,upper:b.upper,band:b.band,warmup:b.warmup,anchorDay:b.anchorDay,sampleCount:b.sampleCount,requiredReadySamples:b.requiredReadySamples});
+   // W/M are prior completed-period anchors tested by the current daily close.
+   // No partial-week/month candle, synthetic OHLC or projected retest/hold.
+   const higherBands=a.scan.observations.filter(b=>b.frame!=="D"&&b.asOf===session&&b.anchorDay<session).map(compact);
    const result=technicalChanges([{symbol,price:technicalClose,status:"INDICATIVE",sourceUrl:h.sourceUrl,scan:{...a.scan,observations:bands},momentum}],[],now);
    for(const e of result.items)if(e.frame==="1D"&&(basis==="NATIVE_HISTORY"||e.kind!=="HOLD")){
     changes.push({...e,basis,...(basis==="PROVISIONAL_CLOSE_BRIDGE"?{id:"PROVISIONAL|"+e.id,source:bulk.sourceUrl??"https://massive.com/docs/rest/stocks/aggregates/daily-market-summary",baselineSource:h.sourceUrl,baselineSession}:{} )});
    }
-   return {symbol,close,technicalClose,session,basis,baselineSession,bands:bands.map(b=>({period:b.period,ema:b.ema,lower:b.lower,upper:b.upper,band:b.band,warmup:b.warmup})),stochRsiD:momentum[0]?.status==="INDICATIVE"?momentum[0].d:null};
+   return {symbol,close,technicalClose,session,basis,baselineSession,bands:bands.map(compact),higherBands,stochRsiD:momentum[0]?.status==="INDICATIVE"?momentum[0].d:null,weeklyStochRsi:weekly?.status==="INDICATIVE"?{d:weekly.d,asOf:weekly.asOf}:null};
   }catch{return unavailable;}
  });
  const native=rows.filter(r=>r.basis==="NATIVE_HISTORY"),projected=rows.filter(r=>r.basis==="PROVISIONAL_CLOSE_BRIDGE");
- return {version:1,session,rows,changes:changes.sort((a,b)=>b.priority-a.priority||a.id.localeCompare(b.id)),coverage:{total:rows.length,prices:rows.filter(r=>positive(r.close)).length,stored:rows.filter(r=>Object.hasOwn(history,r.symbol)).length,native:native.length,projected:projected.length,nativeAllFour:native.filter(r=>r.bands.length===4&&r.bands.every(b=>b.warmup==="READY")).length}};
+ const frameCoverage=Object.fromEntries((["D","W","M"] as const).map(frame=>[frame,Object.fromEntries([20,50,100,200].map(period=>{
+  const ready=(r:typeof rows[number])=>(frame==="D"?r.bands:r.higherBands).some(b=>b.frame===frame&&b.period===period&&b.warmup==="READY");
+  return [period,{native:native.filter(ready).length,provisional:projected.filter(ready).length,total:rows.length}];
+ }))]));
+ return {version:1,session,rows,frameCoverage,changes:changes.sort((a,b)=>b.priority-a.priority||a.id.localeCompare(b.id)),coverage:{total:rows.length,prices:rows.filter(r=>positive(r.close)).length,stored:rows.filter(r=>Object.hasOwn(history,r.symbol)).length,native:native.length,projected:projected.length,nativeAllFour:native.filter(r=>r.bands.length===4&&r.bands.every(b=>b.warmup==="READY")).length}};
 }

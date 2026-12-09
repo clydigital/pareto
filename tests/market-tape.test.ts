@@ -63,3 +63,12 @@ test("daily screener uses all current native and guarded bridge histories, not o
  const receipt=runInNewContext(code+"dailyCloseDesk(fixture)",{fixture:{...input,technicalChanges:{items:[{id:"x",asOf:session,frame:"1D"},{id:"y",asOf:"2026-12-03",frame:"1D"}]},radar:{checks:[{windows:[{window:"1D",left:2,right:1,gap:1,asOf:session}]}]}}});
  assert.equal(receipt.native,1);assert.equal(receipt.provisional,1);assert.equal(receipt.nativeChanges,1);assert.equal(receipt.relationships[0],1);assert.equal(receipt.current,3);
 });
+
+test("full EMA scanner labels D/W/M readiness, prior anchors and bridge evidence without promoting stale rows",()=>{
+ const b={period:50,ema:95,lower:90,upper:100,band:"inside",warmup:"READY"};
+ const input={...fixture,universeDaily:{session,coverage:{total:113},rows:[{symbol:"AMZN",session,basis:"PROVISIONAL_CLOSE_BRIDGE",technicalClose:100,bands:[{...b,anchorDay:session}],higherBands:[{...b,frame:"W",anchorDay:"2026-11-27"},{...b,frame:"M",anchorDay:session}]},{symbol:"TLT",session,basis:"NATIVE_HISTORY",technicalClose:100,bands:[b],higherBands:[{...b,frame:"W",anchorDay:"2026-11-27",warmup:"SHORT_WARMUP"}]},{symbol:"SPY",session:"2026-12-03",basis:"NATIVE_HISTORY",technicalClose:100,bands:[b],higherBands:[]}]}};
+ const helper=app.slice(app.indexOf("function universeEmaModel("),app.indexOf("function universeDailyPanel("));
+ const m=runInNewContext(code+helper+"universeEmaModel(fixture,50)",{fixture:input});
+ assert.equal(m.rows.length,2);assert.equal(m.coverage.D.native,1);assert.equal(m.coverage.D.provisional,1);assert.equal(m.coverage.W.native,0);assert.equal(m.coverage.W.provisional,1);assert.equal(m.coverage.M.provisional,0);assert.equal(m.rows[0].frames.M,null);
+ assert.equal(runInNewContext(code+helper+"universeEmaModel(fixture,50)",{fixture:{...input,privateMarket:null}}),null);
+});
