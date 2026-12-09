@@ -1,12 +1,14 @@
 import {X_ROSTER,fetchXPage} from "../collectors/x-wire.ts";
+import {retainXPhotos} from "../collectors/x-wire-visuals.ts";
+import type {XVisualCandidate} from "../collectors/x-wire-visuals.ts";
 const obj=(x:unknown):Record<string,any>=>x&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,any>:{};
 const roster=new Map(X_ROSTER.map(h=>[h.toLowerCase(),h]));
-type Post={id:string;handle:string;url:string;publishedAt:string;text:string;provider:"FxEmbed";attribution:"THIRD_PARTY_ONLY";retrievedAt:string};
+type Post={id:string;handle:string;url:string;publishedAt:string;text:string;provider:"FxEmbed";attribution:"THIRD_PARTY_ONLY";retrievedAt:string;visualCandidates?:XVisualCandidate[]};
 type Attempt={handle:string;provider:"FxEmbed";status:string;count:number;asOf:string};
 function retained(cache:unknown,now:Date){
  const raw=obj(obj(cache).xHosted),posts:Post[]=[],attempts:Attempt[]=[];
  if(Array.isArray(raw.posts)&&raw.posts.length<=150)for(const p of raw.posts){
-  if(p&&typeof p.handle==="string"&&roster.has(p.handle.toLowerCase())&&/^\d{6,25}$/.test(p.id)&&p.url==="https://x.com/"+p.handle+"/status/"+p.id&&typeof p.text==="string"&&p.text.trim()&&p.text.length<=300&&p.provider==="FxEmbed"&&p.attribution==="THIRD_PARTY_ONLY"&&Number.isFinite(Date.parse(p.publishedAt))&&Date.parse(p.publishedAt)<=Date.parse(p.retrievedAt)&&Date.parse(p.retrievedAt)<=+now)posts.push(p);
+  if(p&&typeof p.handle==="string"&&roster.has(p.handle.toLowerCase())&&/^\d{6,25}$/.test(p.id)&&p.url==="https://x.com/"+p.handle+"/status/"+p.id&&typeof p.text==="string"&&p.text.trim()&&p.text.length<=300&&p.provider==="FxEmbed"&&p.attribution==="THIRD_PARTY_ONLY"&&Number.isFinite(Date.parse(p.publishedAt))&&Date.parse(p.publishedAt)<=Date.parse(p.retrievedAt)&&Date.parse(p.retrievedAt)<=+now){const {visualCandidates:rawVisuals,...other}=p;const visualCandidates=retainXPhotos(rawVisuals,p.id,now);posts.push({...other,...(visualCandidates.length?{visualCandidates}:{})});}
  }
  if(Array.isArray(raw.attempts)&&raw.attempts.length<=15)for(const a of raw.attempts)if(a&&typeof a.handle==="string"&&roster.has(a.handle.toLowerCase())&&a.provider==="FxEmbed"&&["PARTIAL","PREVIEW","EMPTY","UNAVAILABLE","DEFERRED"].includes(a.status)&&Number.isInteger(a.count)&&a.count>=0&&a.count<=40&&Number.isFinite(Date.parse(a.asOf))&&Date.parse(a.asOf)<=+now)attempts.push(a);
  return {posts,attempts};
@@ -38,7 +40,7 @@ export async function collectHostedX(cache:unknown,env:NodeJS.ProcessEnv,transpo
    const r=await fetchXPage("FxEmbed",handle,env,transport,now,hours);
    successful++;if(r.possiblyTruncated)truncated++;
    let count=0;
-   for(const post of r.posts){if(posts.has(post.id))continue;posts.set(post.id,{...post,provider:"FxEmbed",text:post.text.slice(0,300),retrievedAt:clock().toISOString()});count++;}
+   for(const post of r.posts){const old=posts.get(post.id);if(old){if(old.handle.toLowerCase()===post.handle.toLowerCase()&&old.publishedAt===post.publishedAt&&!old.visualCandidates?.length&&post.visualCandidates?.length)posts.set(post.id,{...old,visualCandidates:post.visualCandidates});continue;}posts.set(post.id,{...post,provider:"FxEmbed",text:post.text.slice(0,300),retrievedAt:clock().toISOString()});count++;}
    acquired+=count;attempts.set(handle.toLowerCase(),{handle,provider:"FxEmbed",status:r.possiblyTruncated?"PARTIAL":r.posts.length?"PREVIEW":"EMPTY",count:r.posts.length,asOf:now.toISOString()});
   }catch(e){failed++;attempts.set(handle.toLowerCase(),{handle,provider:"FxEmbed",status:"UNAVAILABLE",count:0,asOf:now.toISOString()});if(e instanceof Error&&/HTTP (401|403|429)/.test(e.message)){blocked=true;nextBlock=new Date(+now+(/HTTP 429/.test(e.message)?2:6)*3600000).toISOString();}else if(i<primary.length)retry.push(handle);}
   // Give both priority accounts their initial attempt before one retry each.
@@ -49,7 +51,9 @@ export async function collectHostedX(cache:unknown,env:NodeJS.ProcessEnv,transpo
  // evict on a failed/empty request. Full legacy source archive stays separate.
  const all=[...posts.values()].sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt)),byHandle=new Map<string,number>();
  const kept=all.filter(x=>{const h=x.handle.toLowerCase(),n=byHandle.get(h)??0;if(n>=10)return false;byHandle.set(h,n+1);return true;});
+ // Keep the existing SQL X-lane payload limit (250 KB including JSONB overhead). Preserve posts if enrichment would exceed it.
  const next={...c,xHosted:{posts:kept,attempts:[...attempts.values()],blockedUntil:nextBlock}};
+ if(Buffer.byteLength(JSON.stringify(next.xHosted))>220000){for(const p of [...kept].reverse()){if(!p.visualCandidates)continue;delete p.visualCandidates;if(Buffer.byteLength(JSON.stringify(next.xHosted))<=220000)break;}}
  if(Buffer.byteLength(JSON.stringify(next))>7000000)return {cache,status:"SIZE_LIMIT_RETAINED",requests};
  const deferred=initialPlan.filter(h=>!attempted.has(h)).length;
  const status=!requests?"NOT_DUE":!successful?"UNAVAILABLE":failed||deferred||truncated?"PARTIAL":acquired?"ACQUIRED":"NO_NEW_USABLE_POSTS";
