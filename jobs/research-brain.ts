@@ -24,8 +24,8 @@ try{
  // Reserve before external inference. Failed requests do not get a retry loop.
  await writeFile(tmp,JSON.stringify({packetHash:hash,attemptedAt:now.toISOString()}),{flag:"wx",mode:0o600});await rename(tmp,priorPath);
  const r=await runBrain(p,process.env,fetch,now);
- if(r.draft){await writeFile(tmp,JSON.stringify({version:1,packet:p,draft:r.draft}),{flag:"wx",mode:0o600});await rename(tmp,target);}
- console.log(JSON.stringify({status:r.status,packetHash:hash,attempts:r.attempts,retained:!!r.draft}));if(!r.draft)process.exitCode=1;
+ if(r.draft){await writeFile(tmp,JSON.stringify({version:1,packet:p,draft:r.draft,...("specialist" in r&&r.specialist?{specialist:r.specialist}:{})}),{flag:"wx",mode:0o600});await rename(tmp,target);}
+ console.log(JSON.stringify({status:r.status,packetHash:hash,attempts:r.attempts,retained:!!r.draft,...("specialist" in r&&r.specialist?{specialist:{classification:r.specialist.classification?.status??"DISABLED",challenge:r.specialist.challenge?.status??"DISABLED"}}:{})}));if(!r.draft)process.exitCode=1;
  }
  }finally{await unlink(tmp).catch(()=>{});await h.close();await unlink(lock);}
  }else throw Error("Unknown brain mode");

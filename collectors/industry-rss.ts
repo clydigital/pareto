@@ -3,12 +3,14 @@ import {boundedText,officialFailure} from "./official-sources.ts";
 import {bodyVisualCandidates,retainBodyVisuals} from "./industry-rss-visuals.ts";
 import type {BodyVisual} from "./industry-rss-visuals.ts";
 const HOUR=3600000, MAX_AGE=72*HOUR, MAX_ROWS=72;
-type Feed={id:string;publisher:string;theme:string;url:string;host:string;kind:"DIRECT"|"SEARCH";region?:string};
+type Feed={id:string;publisher:string;theme:string;url:string;host:string;kind:"DIRECT"|"SEARCH";region?:string;apOnly?:boolean;apFlipboard?:boolean};
 const direct=(id:string,publisher:string,theme:string,url:string):Feed=>({id,publisher,theme,url,host:new URL(url).hostname.replace(/^www\./,""),kind:"DIRECT"});
 const search=(id:string,theme:string,q:string,region="US",language="en"):Feed=>{
  const p=new URLSearchParams({q:"("+q+") when:3d",hl:language+"-"+region,gl:region,ceid:region+":"+language});
  return {id,publisher:"Google News discovery",theme,url:"https://news.google.com/rss/search?"+p,host:"news.google.com",kind:"SEARCH",region};
 };
+const apFlip=(id:string,theme:string,slug:string):Feed=>({...direct(id,"Associated Press via Flipboard",theme,"https://flipboard.com/@associatedpress/"+slug+".rss"),apFlipboard:true,apOnly:true});
+const apSearch=(id:string,theme:string,q:string):Feed=>({...search(id,theme,"site:apnews.com "+q),publisher:"AP via Google News discovery",apOnly:true});
 export const INDUSTRY_FEEDS:readonly Feed[]=[
  direct("nuclear","World Nuclear News","Nuclear & uranium","https://www.world-nuclear-news.org/rss"),
  direct("utilities","Utility Dive","Power & grid","https://www.utilitydive.com/feeds/news/"),
@@ -26,7 +28,14 @@ export const INDUSTRY_FEEDS:readonly Feed[]=[
  search("cyber-search","Cybersecurity",'"cybersecurity spending" OR "cloud security"'),
  search("credit-search","Macro & financial stress",'"private credit" OR "refinancing stress" OR "funding stress" OR "loan defaults"'),
  search("energy-search","Macro & energy",'"Hormuz" OR "refinery outage" OR "tanker rates" OR "LNG supply"'),
- search("macro-search","Macro & policy",'"Treasury auction" OR "Japanese carry trade" OR "China stimulus" OR "input costs"')
+ search("macro-search","Macro & policy",'"Treasury auction" OR "Japanese carry trade" OR "China stimulus" OR "input costs"'),
+ apFlip("ap-business","AP Business & finance","business-and-finance-pbj3bpclz"),
+ apFlip("ap-tech","AP Technology & AI","technology-uvt65hdqz"),
+ apFlip("ap-top","AP Macro & geopolitics","top-stories-u7govdf1z"),
+ apSearch("ap-all-search","AP General discovery",""),
+ apSearch("ap-fed-search","AP Macro & policy",'("Federal Reserve" OR inflation OR tariffs)'),
+ apSearch("ap-ai-search","AP Technology & AI",'("artificial intelligence" OR Nvidia OR semiconductors)'),
+ apSearch("ap-energy-search","AP Macro & geopolitics",'(oil OR Iran OR Hormuz OR tariffs)')
 ];
 const feeds=new Map(INDUSTRY_FEEDS.map(f=>[f.id,f]));
 type Row={id:string;feedId:string;theme:string;publisher:string;title:string;url:string;publishedAt:string;retrievedAt:string;kind:"DIRECT"|"SEARCH";visualCandidates?:BodyVisual[]};
@@ -43,7 +52,8 @@ const field=(block:string,tag:string)=>decode(block.match(new RegExp("<"+tag+"(?
 const plain=(v:string)=>v.replace(/<[^>]*>/g," ").replace(/[\u0000-\u001f\u007f]/g," ").replace(/\s+/g," ").trim();
 function safeUrl(raw:unknown,feed:Feed){
  if(typeof raw!=="string"||raw.length>900)return null;
- try{const u=new URL(raw);if(u.protocol!=="https:"||u.username||u.password||u.port||u.hostname.replace(/^www\./,"")!==feed.host)return null;
+ try{const u=new URL(raw);if(u.protocol!=="https:"||u.username||u.password||u.port||(feed.apFlipboard?u.hostname.replace(/^www\./,"")!=="apnews.com":u.hostname.replace(/^www\./,"")!==feed.host))return null;
+  if(feed.apFlipboard&&!/^\/article\//.test(u.pathname))return null;
   if(feed.kind==="SEARCH"&&!/^\/rss\/articles\/|^\/articles\//.test(u.pathname))return null;
   if(u.pathname==="/"||!u.pathname)return null;
   u.hash="";for(const k of [...u.searchParams.keys()])if(/^utm_|^(fbclid|gclid|oc)$/i.test(k))u.searchParams.delete(k);
@@ -60,6 +70,7 @@ export function parseIndustryFeed(raw:string,feed:Feed,now:Date):Row[]{
  const out:Row[]=[],seen=new Set<string>();let structurallyValid=0;
  for(const [,b] of blocks){
   const source=feed.kind==="SEARCH"?plain(field(b,"source")).slice(0,100):feed.publisher;
+  if(feed.apOnly&&feed.kind==="SEARCH"&&!/^(?:AP News|Associated Press|The Associated Press|AP)$/i.test(source))continue;
   let title=plain(field(b,"title"));
   if(feed.kind==="SEARCH"&&source&&title.endsWith(" - "+source))title=title.slice(0,-source.length-3).trim();
   const link=atom?decode(b.match(/<link\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*\/?>/i)?.[1]??""):field(b,"link");
@@ -67,7 +78,7 @@ export function parseIndustryFeed(raw:string,feed:Feed,now:Date):Row[]{
   if(!title||title.length>500||!url||!publishedAt||!source)continue;
   structurallyValid++;if(+now-Date.parse(publishedAt)>MAX_AGE||seen.has(url))continue;
   // Only the full-body content field, never teasers, media thumbnails or Google wrappers.
-  const fullBody=feed.kind==="DIRECT"?(atom?(/<content\b[^>]*\btype\s*=\s*["'](?:html|xhtml)["']/i.test(b)?field(b,"content"):""):field(b,"content:encoded")):"";
+  const fullBody=feed.kind==="DIRECT"&&!feed.apFlipboard?(atom?(/<content\b[^>]*\btype\s*=\s*["'](?:html|xhtml)["']/i.test(b)?field(b,"content"):""):field(b,"content:encoded")):"";
   const visualCandidates=fullBody?bodyVisualCandidates(fullBody,url,now):[];
   seen.add(url);out.push({id:rowId(url),feedId:feed.id,theme:feed.theme,publisher:source,title,url,publishedAt,retrievedAt:now.toISOString(),kind:feed.kind,...(visualCandidates.length?{visualCandidates}:{})});
  }
@@ -80,7 +91,8 @@ function retained(raw:any,now:Date):Row[]{
  for(const r of raw.slice(0,MAX_ROWS)){
   const f=feeds.get(r?.feedId),p=stamp(r?.publishedAt,now),t=stamp(r?.retrievedAt,now);
   if(!f||!p||!t||Date.parse(p)>Date.parse(t)||+now-Date.parse(p)>MAX_AGE||+now-Date.parse(t)>MAX_AGE||safeUrl(r.url,f)!==r.url||r.id!==rowId(r.url)||typeof r.title!=="string"||!r.title.trim()||r.title.length>500||typeof r.publisher!=="string"||!r.publisher.trim()||r.publisher.length>120)continue;
-  const visualCandidates=f.kind==="DIRECT"?retainBodyVisuals(r.visualCandidates,r.url,now):[];
+  if(f.apOnly&&f.kind==="SEARCH"&&!/^(?:AP News|Associated Press|The Associated Press|AP)$/i.test(r.publisher))continue;
+  const visualCandidates=f.kind==="DIRECT"&&!f.apFlipboard?retainBodyVisuals(r.visualCandidates,r.url,now):[];
   rows.push({id:r.id,feedId:f.id,theme:f.theme,publisher:f.kind==="DIRECT"?f.publisher:r.publisher,title:r.title,url:r.url,publishedAt:p,retrievedAt:t,kind:f.kind,...(visualCandidates.length?{visualCandidates}:{})});
  }
  return rows;
@@ -101,7 +113,9 @@ export async function collectIndustryRss(cache:any,transport:typeof fetch,now:Da
  const due=(kind:Feed["kind"],cap:number)=>INDUSTRY_FEEDS.filter(f=>f.kind===kind&&(!state[f.id]?.attemptedAt||+now-Date.parse(state[f.id].attemptedAt)>=(["HTTP_403","HTTP_429"].includes(state[f.id]?.status)?24:6)*HOUR)).sort((a,b)=>String(state[a.id]?.attemptedAt??"").localeCompare(String(state[b.id]?.attemptedAt??""))).slice(0,cap);
  // Search shares one host; after a 429, pause all Google requests for six
  // hours and the rate-limited individual query for at least 24 hours.
- const directDue=due("DIRECT",3);
+ const flipPause=INDUSTRY_FEEDS.some(f=>f.apFlipboard&&["HTTP_403","HTTP_429"].includes(state[f.id]?.status)&&+now-Date.parse(state[f.id].attemptedAt)<24*HOUR);
+ // One AP Flipboard request per ordinary run, never burst the new shared host.
+ const directDue=due("DIRECT",INDUSTRY_FEEDS.length).filter((f,i,a)=>!f.apFlipboard||!flipPause&&a.findIndex(x=>x.apFlipboard)===i).slice(0,3);
  const searchPause=INDUSTRY_FEEDS.some(f=>f.kind==="SEARCH"&&state[f.id]?.status==="HTTP_429"&&+now-Date.parse(state[f.id].attemptedAt)<6*HOUR);
  const searchDue=searchPause?[]:due("SEARCH",4);
  const statuses:Record<string,string>={};

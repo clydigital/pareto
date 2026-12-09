@@ -1,11 +1,14 @@
 name: Pareto provider activation
 on:
+  push:
+    branches: [main]
+    paths: ['runtime/probes/ai-20261210.json']
   workflow_dispatch:
     inputs:
       mode:
         description: "Inventory only, or a bounded provider test"
         type: choice
-        options: [inventory, market-probe, gemini-probe]
+        options: [inventory, market-probe, gemini-probe, ai-probe]
         default: inventory
         required: true
       approve_provider_usage:
@@ -33,8 +36,8 @@ jobs:
       - name: Presence-only inventory or explicit bounded test
         run: node --experimental-strip-types runtime/provider-check.ts
         env:
-          PARETO_PILOT_MODE: ${{ inputs.mode }}
-          PARETO_PILOT_APPROVED: ${{ inputs.approve_provider_usage && 'yes' || 'no' }}
+          PARETO_PILOT_MODE: ${{ github.event_name == 'push' && 'ai-probe' || inputs.mode }}
+          PARETO_PILOT_APPROVED: ${{ (github.event_name == 'push' || inputs.approve_provider_usage) && 'yes' || 'no' }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
           GEMINI_FREE_MODEL: ${{ vars.GEMINI_FREE_MODEL }}
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
@@ -46,6 +49,8 @@ jobs:
           EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
           GEMINI_AM_API_KEY: ${{ secrets.GEMINI_AM_API_KEY }}
           GEMINI_FREE_API_KEY: ${{ secrets.GEMINI_FREE_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           YOUTUBE_DATA_API_KEY: ${{ secrets.YOUTUBE_DATA_API_KEY }}
           SUPADATA_API_KEY: ${{ secrets.SUPADATA_API_KEY }}

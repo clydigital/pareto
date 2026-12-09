@@ -1,7 +1,7 @@
 // Read-only live diagnostic; no private store, secrets, news text or raw XML output.
 import {INDUSTRY_FEEDS,parseIndustryFeed} from "../collectors/industry-rss.ts";
 const now=new Date();
-const feeds=INDUSTRY_FEEDS;
+const feeds=process.env.PARETO_RSS_PROBE_AP_ONLY==='yes'?INDUSTRY_FEEDS.filter(f=>f.id.startsWith('ap-')):INDUSTRY_FEEDS;
 const H={"User-Agent":"Pareto research (+https://github.com/clydigital/pareto)","Accept":"application/rss+xml, application/atom+xml, application/xml, text/xml"};
 const safeLocation=(loc:string|null,base:string)=>{try{const u=new URL(loc??"",base);return loc?u.origin+u.pathname:null}catch{return null}};
 async function probe(f:(typeof INDUSTRY_FEEDS)[number]){
