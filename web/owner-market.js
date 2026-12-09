@@ -91,7 +91,7 @@ export function overlayOwnerMarket(base,row,now=Date.now()){
  if(adanos)market.adanosSentiment=adanos;
  // Age individual live quotes as well as Compass; keep completed closes separate.
  market.rows=market.rows.map(r=>{const q=r.quote;if(!q)return r;const at=Date.parse(q.observedAt);if(!Number.isFinite(at)||at>now||!Number.isFinite(q.price)||q.price<=0)return {...r,quote:null};return q.status==="RECENT"&&now-at>15*60000?{...r,quote:{...q,status:"STALE",changePct:null}}:r;});
- market.quoteCoverage={available:market.rows.filter(r=>["RECENT","LAST_SESSION"].includes(r.quote?.status)).length,total:market.rows.length};
+ market.quoteCoverage={available:market.rows.filter(r=>["RECENT","LAST_SESSION"].includes(r.quote?.status)).length,total:market.rows.length,atScan:market.rows.length===s.quoteCoverage?.total?s.quoteCoverage.available:null,recorded:market.rows.filter(r=>r.quote).length,asOf:s.generatedAt};
  // Snapshot freshness is not quote freshness. Re-evaluate recent provider
  // quotes at every owner read, without changing stored observations or
  // promoting any proxy/broker quote into the exact direct-price count.

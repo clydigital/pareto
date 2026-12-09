@@ -44,12 +44,30 @@ export function parseFinancialStress(raw:string,now:Date){
  if(!series.some(s=>s.observations.length))throw Error("STRESS_VALUE");
  return {basis:"WEEKLY_CURRENT_VINTAGE",series:series.map(s=>{const obs=s.observations.sort((a,b)=>b.date.localeCompare(a.date)),latest=obs[0]??null,prior=obs[1]??null;return {id:s.id,sourceUrl:"https://fred.stlouisfed.org/series/"+s.id,latest,change1w:latest&&prior&&Date.parse(latest.date)-Date.parse(prior.date)===7*D?latest.value-prior.value:null,observations:obs.slice(0,53)};})};
 }
+// Release checkpoints are conservative checks, not assertions of publication.
+ // Chicago Fed: Wednesday 08:30 ET (holiday shifts); STLFSI: Thursday.
+ // Recheck after a newly crossed checkpoint even when the 24h cache is warm,
+ // but only if observations are still behind and the six-hour floor is met.
+export function stressReleaseRefreshDue(prev:any,now:Date){
+ const last=Date.parse(prev?.attemptedAt??"");if(!Number.isFinite(last)||+now-last<6*H)return false;
+ const fmt=new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+ const local=(x:Date)=>{const p=Object.fromEntries(fmt.formatToParts(x).map(v=>[v.type,v.value]));return {day:p.year+"-"+p.month+"-"+p.day,minute:Number(p.hour)*60+Number(p.minute)};};
+ const t=local(now),p=local(new Date(last)),d=Date.parse(t.day+"T00:00:00Z"),dow=new Date(d).getUTCDay();
+ const monday=d-((dow+6)%7)*D;
+ const friday=new Date(monday-3*D).toISOString().slice(0,10);
+ const series=Array.isArray(prev?.value?.series)?prev.value.series:[];
+ for(const [offset,minute,ids] of [[2,600,["NFCI","ANFCI"]],[3,720,["NFCI","ANFCI","STLFSI4"]]] as [number,number,string[]][]){
+  const checkpoint=new Date(monday+offset*D).toISOString().slice(0,10);
+  if((t.day>checkpoint||t.day===checkpoint&&t.minute>=minute)&&(p.day<checkpoint||p.day===checkpoint&&p.minute<minute)&&ids.some(id=>(series.find((r:any)=>r.id===id)?.latest?.date??"")<friday))return true;
+ }
+ return false;
+}
 const hours:Record<Source,number>={tic:24,tff:24,fedPolicy:6,fedSpeech:6,financialStress:24,secPress:6,secSuspensions:6};
 const safeClock=(v:any,now:Date)=>typeof v==="string"&&Number.isFinite(Date.parse(v))&&Date.parse(v)<=+now+60000?v:null;
 export async function collectKeylessMacro(cache:any,transport:typeof fetch,now:Date,secAgent?:string,onlyStress=false){
  const store={...(cache.keylessMacro?.version===1?cache.keylessMacro.sources:{})},statuses:Record<string,string>={};
  const results=await Promise.all((onlyStress?["financialStress"] as Source[]:Object.keys(MACRO_KEYLESS_URLS) as Source[]).map(async id=>{
- const prev=store[id]??{},isSec=id==="secPress"||id==="secSuspensions";if(isSec&&(!secAgent||!/@/.test(secAgent)||secAgent.length>=200))return {id,status:"CONTACT_REQUIRED",next:{...prev,status:"CONTACT_REQUIRED"}};const last=safeClock(prev.attemptedAt,now);if(last&&+now-Date.parse(last)<hours[id]*H||Number.isFinite(Date.parse(prev.blockedUntil))&&Date.parse(prev.blockedUntil)>+now&&Date.parse(prev.blockedUntil)<=+now+7*D)return {id,status:"COOLDOWN",next:null};
+ const prev=store[id]??{},isSec=id==="secPress"||id==="secSuspensions";if(isSec&&(!secAgent||!/@/.test(secAgent)||secAgent.length>=200))return {id,status:"CONTACT_REQUIRED",next:{...prev,status:"CONTACT_REQUIRED"}};const last=safeClock(prev.attemptedAt,now);if(last&&+now-Date.parse(last)<hours[id]*H&&!(id==="financialStress"&&stressReleaseRefreshDue(prev,now))||Number.isFinite(Date.parse(prev.blockedUntil))&&Date.parse(prev.blockedUntil)>+now&&Date.parse(prev.blockedUntil)<=+now+7*D)return {id,status:"COOLDOWN",next:null};
  let next:any={...prev,attemptedAt:now.toISOString(),status:"FAILED",blockedUntil:null};
  try{const body=await boundedText(id==="tff"?tffUrl():id==="financialStress"?stressUrl(now):new URL(MACRO_KEYLESS_URLS[id]),transport,{Accept:id==="tff"?"application/json":id==="tic"?"text/plain":id==="financialStress"?"text/csv":"application/rss+xml, application/xml, text/xml","User-Agent":isSec?secAgent!:"Pareto research (+https://github.com/clydigital/pareto)"},id==="tff"?1800000:400000,undefined,10000);
  const value=id==="tic"?parseTic(body,now):id==="tff"?parseTff(JSON.parse(body),now):id==="financialStress"?parseFinancialStress(body,now):parseFed(body,now,isSec?"sec":"fed");

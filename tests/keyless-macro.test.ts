@@ -1,4 +1,4 @@
-import {test} from "node:test";import assert from "node:assert/strict";import {parseTic,parseTff,parseFed,collectKeylessMacro,readKeylessMacro,MACRO_KEYLESS_URLS,tffUrl,parseFinancialStress,stressUrl} from "../collectors/keyless-macro.ts";
+import {test} from "node:test";import assert from "node:assert/strict";import {parseTic,parseTff,parseFed,collectKeylessMacro,readKeylessMacro,MACRO_KEYLESS_URLS,tffUrl,parseFinancialStress,stressUrl,stressReleaseRefreshDue} from "../collectors/keyless-macro.ts";
 const now=new Date("2026-12-09T06:00:00Z");
 const countries=["Japan","United Kingdom","China, Mainland","Grand Total","Of Which: Foreign Official","Of Which: Foreign Official Treasury Bills","Of Which: Foreign Official T-Bonds & Notes"];
 const months=["2026-09","2026-08","2026-07","2026-06","2026-05","2026-04","2026-03","2026-02","2026-01","2025-12","2025-11","2025-10","2025-09"];
@@ -20,3 +20,11 @@ test("FRED may ignore graph start date: validate full bounded CSV, retain latest
 test("live CFTC six-contract identities including UST 10Y NOTE, no unrelated 10Y mapping",()=>{const rows=[["043602","UST 10Y NOTE - CHICAGO BOARD OF TRADE"],["096742","BRITISH POUND - CHICAGO MERCANTILE EXCHANGE"],["097741","JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE"],["099741","EURO FX - CHICAGO MERCANTILE EXCHANGE"],["13874+","S&P 500 Consolidated - CHICAGO MERCANTILE EXCHANGE"],["20974+","NASDAQ-100 Consolidated - CHICAGO MERCANTILE EXCHANGE"]].map(([code,market])=>({...tff[0],cftc_contract_market_code:code,market_and_exchange_names:market}));assert.equal(parseTff(rows,now).rows.length,6);assert.deepEqual(parseTff(rows,now).missingCodes,[]);assert.throws(()=>parseTff([{...rows[0],market_and_exchange_names:"UST 2Y NOTE - CHICAGO BOARD OF TRADE"}],now),/TFF_IDENTITY/);});
 
 test("market-only leased runs bootstrap weekly stress independently without requerying other macro providers",async()=>{let calls=0;const transport=async(u:any)=>{calls++;assert.equal(String(u),String(stressUrl(now)));return new Response("observation_date,NFCI,ANFCI,STLFSI4\n2026-12-04,-0.4,-0.2,0.1");};const cache={keylessMacro:{version:1,sources:{tic:{status:"UPDATED",value:{fixture:true}}}}};const r=await collectKeylessMacro(cache,transport,now,undefined,true);assert.deepEqual(r.statuses,{financialStress:"UPDATED"});assert.deepEqual(r.cache.keylessMacro.sources.tic,cache.keylessMacro.sources.tic);assert.equal(readKeylessMacro(r.cache,now).financialStress.value.series[2].latest.value,0.1);const later=await collectKeylessMacro(r.cache,transport,new Date(+now+3600000),undefined,true);assert.equal(later.statuses.financialStress,"COOLDOWN");assert.equal(calls,1);});
+
+test("stress refresh detects a new release checkpoint but preserves cooldown",()=>{
+ const prev={attemptedAt:"2026-12-09T07:59:00Z",value:{series:["NFCI","ANFCI","STLFSI4"].map(id=>({id,latest:{date:"2026-11-27"}}))}};
+ assert.equal(stressReleaseRefreshDue(prev,new Date("2026-12-09T14:00:00Z")),false);
+ assert.equal(stressReleaseRefreshDue(prev,new Date("2026-12-09T16:00:00Z")),true);
+ assert.equal(stressReleaseRefreshDue({...prev,attemptedAt:"2026-12-09T15:01:00Z"},new Date("2026-12-09T22:00:00Z")),false);
+ assert.equal(stressReleaseRefreshDue({...prev,value:{series:prev.value.series.map(r=>({...r,latest:{date:"2026-12-04"}}))}},new Date("2026-12-09T16:00:00Z")),false);
+});

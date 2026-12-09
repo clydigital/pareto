@@ -18,6 +18,7 @@ import {prepareHostedPacket} from "../research/hosted-packet.ts";
 import {collectionHealth} from "../research/collection-health.ts";
 import {collectHostedMarket} from "./hosted-market-pilot.ts";
 import {collectBulkMarket} from "../collectors/massive-bulk-market.ts";
+import {collectAlpacaQuotes} from "../collectors/alpaca-quotes.ts";
 import {officialDashboard} from "../research/official-dashboard.ts";
 import {readEarningsArchive} from "../core/earnings-archive.ts";
 import {sharedMarket} from "../web/shared-market.js";
@@ -139,6 +140,7 @@ try{
  let bulkStatus=l.marketDue?bulkActivation.status:"NOT_DUE",bulkDetail="";
  if(l.marketDue&&bulkActivation.eligible){try{const b=await collectBulkMarket(market.cache,process.env,fetch);market.cache=b.cache;bulkStatus=b.status;bulkDetail=[b.session,b.reason].filter(Boolean).join(" · ");}catch{bulkStatus="FAILED";bulkDetail="COLLECTOR_EXCEPTION";}}
  await stage("GROUPED_CLOSES",bulkStatus,bulkDetail);
+ if(l.marketDue&&!recovery&&Date.now()-workerStarted<180000){try{const q=await collectAlpacaQuotes(market.cache,process.env,fetch);market.cache=q.cache;await stage("ALPACA_QUOTES",q.status);}catch{await stage("ALPACA_QUOTES","FAILED");}}
  // Reserve a bounded early slot so optional feeds are not silently starved by slow macro refresh.
  if(!recovery&&Date.now()-workerStarted<180000){try{const social=await collectKeylessSocial(market.cache,fetch,new Date());market.cache=social.cache;await stage("KEYLESS_SOCIAL","CHECKED",Object.entries(social.statuses).map(([k,v])=>k+" "+v).join(" · "));}catch{await stage("KEYLESS_SOCIAL","FAILED");}}
  else if(!recovery)await stage("KEYLESS_SOCIAL","DEFERRED","TIME_BUDGET");
