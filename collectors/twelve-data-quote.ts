@@ -3,7 +3,7 @@ import {expectedCompletedUsWeekdaySessionDay} from "../core/bluebelly-daily-repo
 import {PILOT_ETFS} from "./us-etf-history.ts";
 export const QUOTE_SYMBOLS=[...PILOT_ETFS,"DIA","IGV","NVDA","MSFT","AVGO","MU","ORCL","GRAB","PWR","TSLA","TTWO","SMR","XYL","NUKZ"] as const;
 export type QuoteSymbol=typeof QUOTE_SYMBOLS[number];
-export type CurrentQuote={symbol:QuoteSymbol;price:number;previousClose:number|null;changePct:number|null;observedAt:string;session:string;retrievedAt:string;source:"Twelve Data";status:"RECENT"|"LAST_SESSION"|"STALE"};
+export type CurrentQuote={symbol:QuoteSymbol;price:number;previousClose:number|null;changePct:number|null;observedAt:string;session:string;retrievedAt:string;source:"Twelve Data"|"Alpaca IEX";status:"RECENT"|"LAST_SESSION"|"STALE"};
 const num=(v:unknown)=>typeof v==="number"?v:typeof v==="string"&&v.trim()?Number(v):NaN;
 const obj=(v:unknown):Record<string,unknown>=>v!==null&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const clock=new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
