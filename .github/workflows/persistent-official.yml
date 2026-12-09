@@ -5,7 +5,7 @@ on:
       mode:
         description: "Check storage, collect official research, or diagnose keyless source retrieval"
         type: choice
-        options: [check, collect, probe]
+        options: [check, collect, probe, xwire]
         default: check
       approve:
         description: "Confirm source terms and private retention (collect only)"
@@ -26,6 +26,8 @@ on:
     - cron: '35 1 * * *'
     - cron: '30 4 * * *'
     - cron: '30 10 * * *'
+    # X-only lane: every two hours, independent of market/official cooldown.
+    - cron: '7 */2 * * *'
     # Conditional checks 103 minutes later: 11:18, 14:13, 20:13 MYT.
     # The worker reads a private receipt and skips without provider calls when covered.
     - cron: '18 3 * * *'
@@ -34,18 +36,18 @@ on:
   push:
     branches: [main]
     # Push checks apply an explicitly staged maintenance seed only; no collection.
-    paths: ['.github/workflows/persistent-official.yml', 'jobs/market-seed.ts', 'jobs/creator-discovery.py', 'jobs/private-cache-repack.ts', 'jobs/persistent-official-oidc.ts', 'jobs/hosted-market-pilot.ts', 'collectors/four-hour.ts', 'collectors/twelve-data-history.ts', 'collectors/massive-bulk-market.ts', 'collectors/incremental-history.ts', 'research/collection-watchdog.ts', 'web/collection-schedule.js']
+    paths: ['.github/workflows/persistent-official.yml', 'jobs/market-seed.ts', 'jobs/creator-discovery.py', 'jobs/private-cache-repack.ts', 'jobs/persistent-official-oidc.ts', 'jobs/hosted-market-pilot.ts', 'jobs/hosted-x-wire.ts', 'storage/x-wire-lane.sql', 'collectors/four-hour.ts', 'collectors/twelve-data-history.ts', 'collectors/massive-bulk-market.ts', 'collectors/incremental-history.ts', 'research/collection-watchdog.ts', 'web/collection-schedule.js']
 permissions:
   contents: read
   id-token: write
 concurrency:
   # GitHub replaces an already-pending run in the same group. A push check must
   # not evict a scheduled collection. The database lease still fences all writes.
-  group: pareto-private-official-${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'collect')) && 'collect' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'probe') && 'probe' || 'check' }}
+  group: pareto-private-official-${{ (github.event_name == 'schedule' && github.event.schedule == '7 */2 * * *' || github.event_name == 'workflow_dispatch' && inputs.mode == 'xwire' || github.event_name == 'push' && contains(github.event.head_commit.message, '[x-wire-refresh]')) && 'xwire' || (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'collect')) && 'collect' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'probe') && 'probe' || 'check' }}
   cancel-in-progress: false
 jobs:
   official:
-    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.mode != 'probe') && (github.event_name != 'schedule' || vars.PARETO_AUTO_OFFICIAL != 'no')
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.mode != 'probe') && (github.event_name != 'schedule' || vars.PARETO_AUTO_OFFICIAL != 'no') && !(github.event_name == 'schedule' && github.event.schedule == '7 */2 * * *' || github.event_name == 'workflow_dispatch' && inputs.mode == 'xwire' || github.event_name == 'push' && contains(github.event.head_commit.message, '[x-wire-refresh]'))
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -96,6 +98,25 @@ jobs:
           name: creator-discovery
           path: creator-discovery.json
           retention-days: 7
+
+  x-wire:
+    # Same reviewed main workflow and OIDC identity; no market or macro calls.
+    if: github.ref == 'refs/heads/main' && vars.PARETO_AUTO_X != 'no' && (github.event_name == 'schedule' && github.event.schedule == '7 */2 * * *' || github.event_name == 'workflow_dispatch' && inputs.mode == 'xwire' || github.event_name == 'push' && contains(github.event.head_commit.message, '[x-wire-refresh]')) && (github.event_name != 'workflow_dispatch' || inputs.approve)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Collect and commit X Wire only
+        run: node --experimental-strip-types jobs/persistent-official-oidc.ts
+        env:
+          PARETO_PERSIST_MODE: xwire
+          PARETO_OFFICIAL_APPROVED: yes
+          PARETO_X_AUTO: yes
 
   source-probe:
     # Manual diagnostic only: no storage, OIDC, credentials, or scheduled run.

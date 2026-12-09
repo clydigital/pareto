@@ -58,3 +58,16 @@ test("X archive freshness uses publication not retrieval and exact original evid
  assert.equal(out.mixed.posts[0].verified,false);assert.equal(out.mixed.posts[1].text,"Verified archive fixture");
  assert.equal(out.noArchive.status,"STALE_FALLBACK");assert.equal(out.noArchive.verifiedCount,0);
 });
+
+test("priority accounts are refreshed independently after 90 minutes; blocked provider backs off",async()=>{
+ const calls:string[]=[];
+ const empty=(async(url:URL|string)=>{calls.push(new URL(String(url)).pathname.split("/")[3]);return new Response(JSON.stringify({code:200,results:[]}));}) as typeof fetch;
+ const first=await collectHostedX({version:1,entries:{}},env,empty,()=>now);assert.equal(first.requests,7);
+ calls.length=0;
+ const later=new Date(+now+2*3600000);
+ const second=await collectHostedX(first.cache,env,empty,()=>later);assert.equal(second.requests,7);assert.deepEqual(calls.slice(0,3),["KobeissiLetter","FirstSquawk","zerohedge"]);
+ assert.ok(!calls.includes("HFI_Research"));
+ const blocked=(async()=>new Response("",{status:429})) as typeof fetch;
+ const b=await collectHostedX(second.cache,env,blocked,()=>new Date(+later+2*3600000));assert.equal(b.requests,1);
+ const q=await collectHostedX(b.cache,env,empty,()=>new Date(+later+3*3600000));assert.equal(q.status,"PROVIDER_BACKOFF");assert.equal(q.requests,0);
+});
