@@ -145,6 +145,9 @@ try{
  if(!recovery&&Date.now()-workerStarted<180000){try{const k=await collectKeylessMacro(market.cache,fetch,new Date(),process.env.SEC_USER_AGENT,!l.officialDue);market.cache=k.cache;await stage(l.officialDue?"KEYLESS_MACRO":"FINANCIAL_STRESS","CHECKED",Object.entries(k.statuses).map(([a,b])=>a+" "+b).join(" · "));}catch{await stage(l.officialDue?"KEYLESS_MACRO":"FINANCIAL_STRESS","FAILED");}}
  else if(!recovery&&l.officialDue)await stage("KEYLESS_MACRO","DEFERRED","TIME_BUDGET");
  if(l.marketDue||l.officialDue){try{const breadth=await collectIndexBreadth(market.cache,fetch,new Date());market.cache=breadth.cache;await stage("INDEX_BREADTH",breadth.status);}catch{await stage("INDEX_BREADTH","FAILED");}}
+ // Early bounded RSS slot after core close, stress and breadth checks, before slow history/macro requests.
+ if(!recovery&&Date.now()-workerStarted<350000){try{const rss=await collectIndustryRss(market.cache,fetch,new Date());market.cache=rss.cache;await stage("INDUSTRY_RSS",rss.status,Object.entries(rss.statuses).map(([id,status])=>id+" "+status).join(" · "));}catch{await stage("INDUSTRY_RSS","FAILED");}}
+ else if(!recovery)await stage("INDUSTRY_RSS","DEFERRED","TIME_BUDGET");
  if(l.marketDue&&activation.eligible){try{market=await collectHostedMarket(market.cache,process.env,fetch);}catch{market={cache:market.cache,receipt:{status:"FAILED",attempts:null,results:[]}};}}
  await stage("INDIVIDUAL_MARKET",market.receipt.status,"attempts "+(market.receipt.attempts??"unknown"));
  if(l.officialDue){
@@ -160,7 +163,6 @@ try{
  if(l.officialDue&&!recovery&&Date.now()-workerStarted<365000){try{const q=await collectQuantPublic(market.cache,fetch,new Date());market.cache=q.cache;await stage("QUANT_PUBLIC","CHECKED",Object.entries(q.status).map(([a,b])=>a+" "+b).join(" · "));}catch{await stage("QUANT_PUBLIC","FAILED");}}
  await stage("OFFICIAL_MACRO",l.officialDue?"ATTEMPTED":"NOT_DUE","receipts "+receipt.results.length+" · unavailable/deferred "+receipt.results.filter(r=>!["CACHED","UPDATED","UNCHANGED"].includes(r.status)).length);
   // Optional licensed news discovery uses existing private lane and remaining time budget.
- if(!recovery&&Date.now()-workerStarted<350000){try{const rss=await collectIndustryRss(market.cache,fetch,new Date());market.cache=rss.cache;await stage("INDUSTRY_RSS",rss.status,Object.entries(rss.statuses).map(([id,status])=>id+" "+status).join(" · "));}catch{await stage("INDUSTRY_RSS","FAILED");}}
  if(!recovery&&Date.now()-workerStarted<365000){try{const n=await collectStocktwitsNews(market.cache,process.env,fetch,new Date());market.cache=n.cache;await stage("STOCKTWITS_NEWS",n.status);}catch{await stage("STOCKTWITS_NEWS","FAILED");}}
 
   // X Wire has its own two-hour lease-backed lane; macro does not duplicate it.
