@@ -1,0 +1,44 @@
+name: Marketaux authentication probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pareto-marketaux-auth-probe
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify one API request without retaining content
+        env:
+          MARKETAUX_API_KEY: ${{ secrets.MARKETAUX_API_KEY }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request, urllib.parse, urllib.error
+          from datetime import datetime, timezone, timedelta
+          key=os.environ.get("MARKETAUX_API_KEY","").strip()
+          if not key:
+              print("MARKETAUX_PROBE ACCESS_REQUIRED"); raise SystemExit(1)
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          params={"api_token":key,"language":"en","limit":3,"group_similar":"true","published_after":(datetime.now(timezone.utc)-timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%S")}
+          url="https://api.marketaux.com/v1/news/all?"+urllib.parse.urlencode(params)
+          try:
+              with urllib.request.build_opener(NoRedirect()).open(url,timeout=15) as response:
+                  body=response.read(2000001)
+                  if len(body)>2000000: raise ValueError("size")
+                  data=json.loads(body)
+              rows=data.get("data")
+              if not isinstance(rows,list): raise ValueError("schema")
+              valid=[r for r in rows if isinstance(r,dict) and isinstance(r.get("uuid"),str) and isinstance(r.get("url"),str) and isinstance(r.get("published_at"),str)]
+              if rows and not valid: raise ValueError("rows")
+              print("MARKETAUX_PROBE "+json.dumps({"status":"VALID","returned":len(rows),"validated":len(valid),"entity_rows":sum(bool(r.get("entities")) for r in valid)}))
+          except urllib.error.HTTPError as e:
+              print("MARKETAUX_PROBE HTTP_"+str(e.code)); raise SystemExit(1) from None
+          except Exception:
+              print("MARKETAUX_PROBE NETWORK_OR_SCHEMA_FAILURE"); raise SystemExit(1) from None
+          PY
