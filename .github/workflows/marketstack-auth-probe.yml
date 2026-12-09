@@ -1,0 +1,51 @@
+name: Marketstack authentication probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/marketstack-auth-probe.yml']
+permissions:
+  contents: read
+concurrency:
+  group: pareto-marketstack-auth-probe
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Add one-shot Marketstack EOD auth probe')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify one EOD request without retaining prices
+        env:
+          MARKETSTACK_API_KEY: ${{ secrets.MARKETSTACK_API_KEY }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, json, math, datetime, urllib.request, urllib.parse, urllib.error
+          key=os.environ.get("MARKETSTACK_API_KEY","").strip()
+          if not key:
+              print("MARKETSTACK_PROBE ACCESS_REQUIRED"); raise SystemExit(1)
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          params={"access_key":key,"symbols":"AAPL","exchange":"XNAS","limit":1,"sort":"DESC"}
+          url="https://api.apilayer.net/marketstack/v2/eod?"+urllib.parse.urlencode(params)
+          def positive(v):
+              return type(v) in (int,float) and math.isfinite(v) and v>0
+          try:
+              with urllib.request.build_opener(NoRedirect()).open(url,timeout=15) as response:
+                  body=response.read(65537)
+                  if len(body)>65536: raise ValueError("size")
+                  result=json.loads(body)
+              rows=result.get("data")
+              if not isinstance(rows,list) or len(rows)!=1: raise ValueError("schema")
+              r=rows[0]
+              if r.get("symbol")!="AAPL" or r.get("exchange")!="XNAS": raise ValueError("identity")
+              datetime.date.fromisoformat(r["date"][:10])
+              if not all(positive(r.get(k)) for k in ("open","high","low","close")): raise ValueError("ohlc")
+              if not r["low"]<=min(r["open"],r["close"])<=max(r["open"],r["close"])<=r["high"]: raise ValueError("bounds")
+              print("MARKETSTACK_PROBE "+json.dumps({"status":"VALID","rows":1,"adjusted_close_present":positive(r.get("adj_close")),"price_data_retained":False}))
+          except urllib.error.HTTPError as e:
+              print("MARKETSTACK_PROBE HTTP_"+str(e.code)); raise SystemExit(1) from None
+          except Exception:
+              print("MARKETSTACK_PROBE NETWORK_OR_SCHEMA_FAILURE"); raise SystemExit(1) from None
+          PY
