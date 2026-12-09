@@ -17,3 +17,9 @@ test("stale or mixed-source observations do not recover comparisons",()=>{
  const mixed={...bulk,rows:bulk.rows.map(r=>r.symbol==="SPY"?{...r,source:"another source"}:r)} as typeof bulk;
  assert.equal(recoverBulkRadarWindows(base,mixed,session),base);
 });
+
+test("stale complete price history cannot mask a newer same-source short window",()=>{
+ const base=buildDivergenceRadar([],[],now),stale={...base,checks:base.checks.map(c=>c.id==="energy"?{...c,historyAvailable:true,asOf:"2026-12-03",windows:[{window:"5D" as const,left:2,right:1,gap:1,asOf:"2026-12-03"}]}:c)};
+ const c=recoverBulkRadarWindows(stale,bulk,session).checks.find(x=>x.id==="energy")!;
+ assert.equal(c.asOf,session);assert.equal(c.historyAvailable,false);assert.equal(c.windowBasis,"BULK_COMPLETED_CLOSE");assert.equal(c.windows.length,3);
+});
