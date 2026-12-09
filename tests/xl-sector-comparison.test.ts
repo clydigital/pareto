@@ -36,3 +36,21 @@ test("private fallback refuses mismatched source URLs and never uses quote chang
  assert.equal(evaluate(data,'xlComparisonModel(snapshot,1,"Absolute").values.length'),0);
  assert.equal(evaluate(data,'xlComparisonModel(snapshot,5,"Absolute").values.length'),1);
 });
+
+test("the entire 33-cell matrix stays identical across chart windows for every benchmark",()=>{
+ const symbols=["XLB","XLC","XLE","XLF","XLI","XLK","XLP","XLRE","XLU","XLV","XLY"];
+ const all={...fixture,bulkMarket:{session,source,rows:[row("SPY",2),row("RSP",1),row("QQQ",3),...symbols.map((s,i)=>({...row(s,0),returns:{1:i-5,3:5-i,5:(i%3)*4-i}}))]}};
+ for(const b of ["Absolute","SPY","RSP","QQQ"]){
+  const matrices=[1,3,5].map(n=>evaluate(all,`xlWindow=${n};xlBenchmark=${JSON.stringify(b)};sectorComparison().split('<div class="xl-heatmap">')[1].split('<details class="xl-details">')[0]`));
+  assert.ok(matrices[0]);assert.equal(matrices[0],matrices[1]);assert.equal(matrices[0],matrices[2]);
+  const model=evaluate(all,`xlComparisonModel(snapshot,1,${JSON.stringify(b)})`);
+  assert.equal(model.cells,33);assert.equal(JSON.stringify(model.matrixRows.map((r:any)=>r.s)),JSON.stringify(symbols));
+  assert.notEqual(evaluate(all,`xlComparisonModel(snapshot,1,${JSON.stringify(b)}).rows[0].s`),evaluate(all,`xlComparisonModel(snapshot,3,${JSON.stringify(b)}).rows[0].s`));
+ }
+});
+test("missing selected-window data cannot hide the other two matrix columns",()=>{
+ const data={expectedSession:session,publicResearch:true,collectionSummary:{prices:1},rows:[{symbol:"SPY",sourceUrl:"https://example.com/price",session,status:"INDICATIVE",price:100,returns:{5:1}},{symbol:"XLK",sourceUrl:"https://example.com/price",session,status:"INDICATIVE",price:100,returns:{5:2}}]};
+ const a=evaluate(data,'xlWindow=1;sectorComparison().split(\'<div class="xl-heatmap">\')[1].split(\'<details class="xl-details">\')[0]');
+ const b=evaluate(data,'xlWindow=5;sectorComparison().split(\'<div class="xl-heatmap">\')[1].split(\'<details class="xl-details">\')[0]');
+ assert.ok(a);assert.equal(a,b);assert.match(a,/2\.00%/);
+});
