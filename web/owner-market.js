@@ -186,14 +186,22 @@ async function readPersonalAdanos(t){
   return Array.isArray(rows)&&rows.length===1?ownerAdanos(rows[0]?.payload):null;
  }catch{return null;}
 }
+// Independent of market snapshot freshness. No client writes or public cache.
+async function readManualQuantVault(t){
+ try {
+  const rows=await request("/rest/v1/pareto_quant_review_vault?select=study_id,review_key,title,stage,recorded_at,evidence_date,protocol_version,sample_min,gates,summary,blockers,receipt_url&order=recorded_at.desc,study_id.asc,review_key.asc&limit=100",t);
+  if(!Array.isArray(rows)||rows.length>100)return null;
+  return rows;
+ }catch{return null;}
+}
 export async function readOptionalOwnerMarket(base){
  if(token&&expires-Date.now()<=60000)await renew();
  const t=token,e=epoch;if(!t||Date.now()>=expires)return {...base,marketAccess:accessState};
- try{const [row,personalAdanos]=await Promise.all([ownerRow(t),readPersonalAdanos(t)]);if(e!==epoch||t!==token||Date.now()>=expires)return base;
+ try{const [row,personalAdanos,quantVault]=await Promise.all([ownerRow(t),readPersonalAdanos(t),readManualQuantVault(t)]);if(e!==epoch||t!==token||Date.now()>=expires)return base;
  let next=overlayOwnerMarket(base,row);accessState=next.privateMarket?"CONNECTED":"SESSION_MISMATCH";
  if(next.privateMarket){next={...next,sharedMarket:sharedMarket(next)};if(personalAdanos)next.adanosSentiment=personalAdanos;}
  status("Sign out",next.privateMarket?"Owner-only snapshot "+next.privateMarket.asOf:"Owner snapshot session mismatch; awaiting refreshed data");
- return {...next,marketAccess:accessState};
+ return {...next,marketAccess:accessState,quantVaultAccess:"OWNER",quantVault};
  }catch{if(e===epoch){accessState="READ_FAILED";status("Sign out","Owner read unavailable; refresh to retry.");}return {...base,marketAccess:e===epoch?accessState:"SIGNED_OUT"};}
 }
 export function initOwnerMarket(){
