@@ -31,7 +31,7 @@ export async function collectKeylessSocial(cache:any,transport:typeof fetch,now:
    if(r.status===429||r.status===401||r.status===403){status=r.status===429?"RATE_LIMITED":"ACCESS_DENIED";const retry=r.headers.get("retry-after"),seconds=retry&&/^\d+$/.test(retry)?Number(retry):0;blockedUntil=new Date(+now+Math.min(7*24*HOUR,Math.max(24*HOUR,seconds*1000,retry?Date.parse(retry)-+now||0:0))).toISOString();}
    else if(r.ok){fresh=parseSocial(provider,await bounded(r));successAt=now.toISOString();status=fresh.length?"UPDATED":"EMPTY";}
    else status="HTTP_FAILED";
-  }catch{status="FAILED";}
+  }catch(e){const name=e instanceof Error?e.name:"",message=e instanceof Error?e.message:"";status=name==="TimeoutError"||name==="AbortError"?"TIMEOUT":["INVALID_SCHEMA","INVALID_ROWS","SIZE"].includes(message)?message:"NETWORK_OR_PARSE_FAILED";}
   next[provider]={status,attemptedAt:now.toISOString(),successAt,blockedUntil,rows:fresh};statuses[provider]=status;
  }
  const candidate={...cache,keylessSocial:next};return Buffer.byteLength(JSON.stringify(candidate))<=4800000?{cache:candidate,statuses}:{cache,statuses:{tradestie:"SIZE_LIMIT",apewisdom:"SIZE_LIMIT"}};
