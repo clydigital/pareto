@@ -140,6 +140,8 @@ try{
  // Reserve a bounded early slot so optional feeds are not silently starved by slow macro refresh.
  if(!recovery&&Date.now()-workerStarted<180000){try{const social=await collectKeylessSocial(market.cache,fetch,new Date());market.cache=social.cache;await stage("KEYLESS_SOCIAL","CHECKED",Object.entries(social.statuses).map(([k,v])=>k+" "+v).join(" · "));}catch{await stage("KEYLESS_SOCIAL","FAILED");}}
  else if(!recovery)await stage("KEYLESS_SOCIAL","DEFERRED","TIME_BUDGET");
+ if(!recovery&&l.officialDue&&Date.now()-workerStarted<180000){try{const k=await collectKeylessMacro(market.cache,fetch,new Date(),process.env.SEC_USER_AGENT);market.cache=k.cache;await stage("KEYLESS_MACRO","CHECKED",Object.entries(k.statuses).map(([a,b])=>a+" "+b).join(" · "));}catch{await stage("KEYLESS_MACRO","FAILED");}}
+ else if(!recovery&&l.officialDue)await stage("KEYLESS_MACRO","DEFERRED","TIME_BUDGET");
  if(l.marketDue||l.officialDue){try{const breadth=await collectIndexBreadth(market.cache,fetch,new Date());market.cache=breadth.cache;await stage("INDEX_BREADTH",breadth.status);}catch{await stage("INDEX_BREADTH","FAILED");}}
  if(l.marketDue&&activation.eligible){try{market=await collectHostedMarket(market.cache,process.env,fetch);}catch{market={cache:market.cache,receipt:{status:"FAILED",attempts:null,results:[]}};}}
  await stage("INDIVIDUAL_MARKET",market.receipt.status,"attempts "+(market.receipt.attempts??"unknown"));
@@ -153,8 +155,6 @@ try{
  if(l.officialDue){try{const e=await collectEcbReference(market.cache,fetch,new Date());market.cache=e.cache;await stage("ECB_REFERENCE_FX",e.status);}catch{await stage("ECB_REFERENCE_FX","FAILED");}}
  if(l.officialDue&&Date.now()-workerStarted<390000){try{const p=await collectPublicOpportunities(market.cache,fetch,new Date());market.cache=p.cache;await stage("PUBLIC_OPPORTUNITIES","CHECKED",Object.entries(p.statuses).map(([k,v])=>k+" "+v).join(" · "));}catch{await stage("PUBLIC_OPPORTUNITIES","FAILED");}}
  if(l.officialDue&&Date.now()-workerStarted<390000){try{const q=await collectOfficialExtensions(market.cache,fetch,new Date(),process.env.SEC_USER_AGENT);market.cache=q.cache;await stage("OFFICIAL_EXTENSIONS","CHECKED",Object.entries(q.statuses).map(([k,v])=>k+" "+v).join(" · "));}catch{await stage("OFFICIAL_EXTENSIONS","FAILED");}}
- if(!recovery&&l.officialDue&&Date.now()-workerStarted<340000){try{const k=await collectKeylessMacro(market.cache,fetch,new Date());market.cache=k.cache;await stage("KEYLESS_MACRO","CHECKED",Object.entries(k.statuses).map(([a,b])=>a+" "+b).join(" · "));}catch{await stage("KEYLESS_MACRO","FAILED");}}
- else if(!recovery&&l.officialDue)await stage("KEYLESS_MACRO","DEFERRED","TIME_BUDGET");
  await stage("OFFICIAL_MACRO",l.officialDue?"ATTEMPTED":"NOT_DUE","receipts "+receipt.results.length+" · unavailable/deferred "+receipt.results.filter(r=>!["CACHED","UPDATED","UNCHANGED"].includes(r.status)).length);
   // Optional licensed news discovery uses existing private lane and remaining time budget.
  if(!recovery&&Date.now()-workerStarted<365000){try{const n=await collectStocktwitsNews(market.cache,process.env,fetch,new Date());market.cache=n.cache;await stage("STOCKTWITS_NEWS",n.status);}catch{await stage("STOCKTWITS_NEWS","FAILED");}}

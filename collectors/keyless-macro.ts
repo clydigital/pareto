@@ -1,6 +1,6 @@
 import {boundedText,officialFailure,OfficialSourceError} from "./official-sources.ts";
 const H=3600000,D=24*H;
-export const MACRO_KEYLESS_URLS={tic:"https://ticdata.treasury.gov/resource-center/data-chart-center/tic/Documents/slt_table5.txt",tff:"https://publicreporting.cftc.gov/resource/gpe5-46if.json",fedPolicy:"https://www.federalreserve.gov/feeds/press_monetary.xml",fedSpeech:"https://www.federalreserve.gov/feeds/speeches_and_testimony.xml"} as const;
+export const MACRO_KEYLESS_URLS={tic:"https://ticdata.treasury.gov/resource-center/data-chart-center/tic/Documents/slt_table5.txt",tff:"https://publicreporting.cftc.gov/resource/gpe5-46if.json",fedPolicy:"https://www.federalreserve.gov/feeds/press_monetary.xml",fedSpeech:"https://www.federalreserve.gov/feeds/speeches_and_testimony.xml",financialStress:"https://fred.stlouisfed.org/graph/fredgraph.csv",secPress:"https://www.sec.gov/news/pressreleases.rss",secSuspensions:"https://www.sec.gov/enforcement-litigation/trading-suspensions/rss"} as const;
 type Source=keyof typeof MACRO_KEYLESS_URLS;
 const specs={"099741":"EURO FX","097741":"JAPANESE YEN","096742":"BRITISH POUND","043602":"10-YEAR","13874+":"S&P 500","20974+":"NASDAQ"} as const;
 const validDate=(s:string,now:Date)=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s&&Date.parse(s)<=+now;
@@ -25,24 +25,33 @@ export function parseTff(raw:any,now:Date){
  return {scope:"FUTURES_ONLY",rows:rows.sort((a,b)=>b.date.localeCompare(a.date)||a.code.localeCompare(b.code)),missingCodes:Object.keys(specs).filter(k=>!rows.some(r=>r.code===k))};
 }
 const plain=(s:string)=>s.replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/,"$1").replace(/&(?:amp|lt|gt|quot|apos|#39);/g,x=>({"&amp;":"&","&lt;":"<","&gt;":">","&quot;":"\"","&apos;":"'","&#39;":"'"}[x]??x)).trim();
-export function parseFed(raw:string,now:Date){
+export function parseFed(raw:string,now:Date,publisher:"fed"|"sec"="fed"){
  if(!/<rss(?:\s|>)/i.test(raw)||/<!DOCTYPE|<!ENTITY/i.test(raw))throw Error("RSS_ENVELOPE");
  const blocks=[...raw.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi)];if(blocks.length>300)throw Error("RSS_COUNT");
  const seen=new Set<string>(),rows=[];
  for(const [,block] of blocks){const tag=(k:string)=>plain(block.match(new RegExp("<"+k+"(?:\\s[^>]*)?>([\\s\\S]*?)</"+k+">","i"))?.[1]??"");const title=tag("title"),link=tag("link"),published=Date.parse(tag("pubDate"));let url:URL;try{url=new URL(link);}catch{continue;}
- if(url.protocol!=="https:"||url.hostname!=="www.federalreserve.gov"||url.username||url.password||url.port||!url.pathname.startsWith("/newsevents/")||!title||title.length>400||/[<>]/.test(title)||!Number.isFinite(published)||published>+now+60000||+now-published>14*D)continue;
+ if(url.protocol!=="https:"||url.hostname!==(publisher==="fed"?"www.federalreserve.gov":"www.sec.gov")||url.username||url.password||url.port||!(publisher==="fed"?url.pathname.startsWith("/newsevents/"):["/news/press-release/","/newsroom/press-releases/","/news/pressreleases/","/enforcement-litigation/trading-suspensions/","/litigation/suspensions/"].some(p=>url.pathname.startsWith(p)))||!title||title.length>400||/[<>]/.test(title)||!Number.isFinite(published)||published>+now+60000||+now-published>14*D)continue;
  const canonical=url.origin+url.pathname;if(seen.has(canonical))continue;seen.add(canonical);rows.push({url:canonical,title,publishedAt:new Date(published).toISOString()});}
  return rows.sort((a,b)=>b.publishedAt.localeCompare(a.publishedAt)).slice(0,25);
 }
-const hours:Record<Source,number>={tic:24,tff:24,fedPolicy:6,fedSpeech:6};
+export const STRESS_SERIES=["NFCI","ANFCI","STLFSI4"] as const;
+export function stressUrl(now:Date){const u=new URL(MACRO_KEYLESS_URLS.financialStress);u.searchParams.set("id",STRESS_SERIES.join(","));u.searchParams.set("cosd",new Date(+now-400*D).toISOString().slice(0,10));return u;}
+export function parseFinancialStress(raw:string,now:Date){
+ const lines=raw.replace(/^\uFEFF/,"").trim().split(/\r?\n/),header=lines.shift()?.split(",")??[];
+ if(!["observation_date","DATE"].includes(header[0])||header.length!==4||new Set(header.slice(1)).size!==3||STRESS_SERIES.some(s=>!header.includes(s))||!lines.length||lines.length>65)throw Error("STRESS_SCHEMA");
+ const seen=new Set<string>(),series=STRESS_SERIES.map(id=>({id,observations:[] as {date:string;value:number}[]}));
+ for(const line of lines){const a=line.split(","),date=a[0];if(a.length!==4||!validDate(date,now)||new Date(date).getUTCDay()!==5||seen.has(date))throw Error("STRESS_DATE");seen.add(date);for(const s of series){const v=a[header.indexOf(s.id)].trim();if(v===""||v===".")continue;const value=n(v);if(!Number.isFinite(value)||Math.abs(value)>100)throw Error("STRESS_VALUE");s.observations.push({date,value});}}
+ return {basis:"WEEKLY_CURRENT_VINTAGE",series:series.map(s=>{const obs=s.observations.sort((a,b)=>b.date.localeCompare(a.date)),latest=obs[0]??null,prior=obs[1]??null;return {id:s.id,sourceUrl:"https://fred.stlouisfed.org/series/"+s.id,latest,change1w:latest&&prior&&Date.parse(latest.date)-Date.parse(prior.date)===7*D?latest.value-prior.value:null,observations:obs.slice(0,53)};})};
+}
+const hours:Record<Source,number>={tic:24,tff:24,fedPolicy:6,fedSpeech:6,financialStress:24,secPress:6,secSuspensions:6};
 const safeClock=(v:any,now:Date)=>typeof v==="string"&&Number.isFinite(Date.parse(v))&&Date.parse(v)<=+now+60000?v:null;
-export async function collectKeylessMacro(cache:any,transport:typeof fetch,now:Date){
+export async function collectKeylessMacro(cache:any,transport:typeof fetch,now:Date,secAgent?:string){
  const store={...(cache.keylessMacro?.version===1?cache.keylessMacro.sources:{})},statuses:Record<string,string>={};
  const results=await Promise.all((Object.keys(MACRO_KEYLESS_URLS) as Source[]).map(async id=>{
- const prev=store[id]??{},last=safeClock(prev.attemptedAt,now);if(last&&+now-Date.parse(last)<hours[id]*H||Number.isFinite(Date.parse(prev.blockedUntil))&&Date.parse(prev.blockedUntil)>+now&&Date.parse(prev.blockedUntil)<=+now+7*D)return {id,status:"COOLDOWN",next:null};
+ const prev=store[id]??{},isSec=id==="secPress"||id==="secSuspensions";if(isSec&&(!secAgent||!/@/.test(secAgent)||secAgent.length>=200))return {id,status:"CONTACT_REQUIRED",next:{...prev,status:"CONTACT_REQUIRED"}};const last=safeClock(prev.attemptedAt,now);if(last&&+now-Date.parse(last)<hours[id]*H||Number.isFinite(Date.parse(prev.blockedUntil))&&Date.parse(prev.blockedUntil)>+now&&Date.parse(prev.blockedUntil)<=+now+7*D)return {id,status:"COOLDOWN",next:null};
  let next:any={...prev,attemptedAt:now.toISOString(),status:"FAILED",blockedUntil:null};
- try{const body=await boundedText(id==="tff"?tffUrl():new URL(MACRO_KEYLESS_URLS[id]),transport,{Accept:id==="tff"?"application/json":id==="tic"?"text/plain":"application/rss+xml, application/xml, text/xml","User-Agent":"Pareto research (+https://github.com/clydigital/pareto)"},id==="tff"?1800000:400000,undefined,10000);
- const value=id==="tic"?parseTic(body,now):id==="tff"?parseTff(JSON.parse(body),now):parseFed(body,now);
+ try{const body=await boundedText(id==="tff"?tffUrl():id==="financialStress"?stressUrl(now):new URL(MACRO_KEYLESS_URLS[id]),transport,{Accept:id==="tff"?"application/json":id==="tic"?"text/plain":id==="financialStress"?"text/csv":"application/rss+xml, application/xml, text/xml","User-Agent":isSec?secAgent!:"Pareto research (+https://github.com/clydigital/pareto)"},id==="tff"?1800000:400000,undefined,10000);
+ const value=id==="tic"?parseTic(body,now):id==="tff"?parseTff(JSON.parse(body),now):id==="financialStress"?parseFinancialStress(body,now):parseFed(body,now,isSec?"sec":"fed");
  next={...next,value,successAt:now.toISOString(),status:Array.isArray(value)&&!value.length?"EMPTY":"UPDATED"};
  }catch(e){next.status=officialFailure(e);if(e instanceof OfficialSourceError&&[401,403,429].includes(e.httpStatus??0))next.blockedUntil=new Date(+now+D).toISOString();}
  return {id,status:next.status,next};}));
@@ -51,5 +60,5 @@ export async function collectKeylessMacro(cache:any,transport:typeof fetch,now:D
 }
 export function readKeylessMacro(cache:any,now:Date){
  const store=cache?.keylessMacro?.version===1?cache.keylessMacro.sources:{};
- return Object.fromEntries((Object.keys(MACRO_KEYLESS_URLS) as Source[]).map(id=>{const p=store?.[id],successAt=safeClock(p?.successAt,now),maxAge=id==="tic"?45*D:id==="tff"?10*D:24*H;return [id,{status:!p?"UNAVAILABLE":successAt&&+now-Date.parse(successAt)>maxAge?"STALE":p.status,attemptedAt:safeClock(p?.attemptedAt,now),successAt,sourceUrl:MACRO_KEYLESS_URLS[id],value:successAt&&+now-Date.parse(successAt)<=maxAge?p.value??null:null}];}));
+ return Object.fromEntries((Object.keys(MACRO_KEYLESS_URLS) as Source[]).map(id=>{const p=store?.[id],successAt=safeClock(p?.successAt,now),maxAge=id==="tic"?45*D:id==="tff"||id==="financialStress"?10*D:24*H;return [id,{status:!p?"UNAVAILABLE":successAt&&+now-Date.parse(successAt)>maxAge?"STALE":p.status,attemptedAt:safeClock(p?.attemptedAt,now),successAt,sourceUrl:MACRO_KEYLESS_URLS[id],value:successAt&&+now-Date.parse(successAt)<=maxAge?p.value??null:null}];}));
 }
