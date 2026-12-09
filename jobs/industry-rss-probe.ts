@@ -1,11 +1,10 @@
 // Read-only live diagnostic; no private store, secrets, news text or raw XML output.
 import {INDUSTRY_FEEDS,parseIndustryFeed} from "../collectors/industry-rss.ts";
 const now=new Date();
-const candidate={...INDUSTRY_FEEDS.find(f=>f.id==="memory")!,id:"memory-official",url:"https://www.trendforce.com/feed/Semiconductors.html"};
-const feeds=[...INDUSTRY_FEEDS,candidate];
+const feeds=INDUSTRY_FEEDS;
 const H={"User-Agent":"Pareto research (+https://github.com/clydigital/pareto)","Accept":"application/rss+xml, application/atom+xml, application/xml, text/xml"};
 const safeLocation=(loc:string|null,base:string)=>{try{const u=new URL(loc??"",base);return loc?u.origin+u.pathname:null}catch{return null}};
-async function probe(f:typeof candidate){
+async function probe(f:(typeof INDUSTRY_FEEDS)[number]){
  const report:any={id:f.id,checkedAt:now.toISOString(),endpoint:new URL(f.url).origin+new URL(f.url).pathname};
  try{
   const response=await fetch(f.url,{headers:H,redirect:"manual",signal:AbortSignal.timeout(8000)});
