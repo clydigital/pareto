@@ -52,3 +52,14 @@ test("signed-out breadth shows connection action rather than zero source coverag
  const failed=runInNewContext(code+"marketBreadthPanel(fixture)",{...ctx,fixture:{...ctx.fixture,marketAccess:"READ_FAILED"}});
  assert.match(failed,/data-exchangeretry="yes"/);assert.doesNotMatch(failed,/No verified source reading/);
 });
+
+test("daily screener uses all current native and guarded bridge histories, not only the 45 shared symbols",()=>{
+ const band={period:50,ema:95,lower:93,upper:97,warmup:"READY",band:"above_upper"};
+ const input={...fixture,universeDaily:{session,rows:[{symbol:"AMZN",session,technicalClose:100,basis:"PROVISIONAL_CLOSE_BRIDGE",stochRsiD:12,bands:[band]},{symbol:"TLT",session,technicalClose:100,basis:"NATIVE_HISTORY",stochRsiD:81,bands:[band]},{symbol:"SPY",session:"2026-12-03",technicalClose:100,basis:"NATIVE_HISTORY",stochRsiD:99,bands:[band]}]}};
+ const sc=app.slice(app.indexOf("function screenerModel("),app.indexOf("function brokerSymbol("));
+ const rows=runInNewContext(code+sc+"screenerModel(fixture)",{fixture:input});
+ assert.equal(rows.find((r:any)=>r.symbol==="AMZN").d,12);assert.equal(rows.find((r:any)=>r.symbol==="AMZN").kind,"Provisional");assert.equal(rows.find((r:any)=>r.symbol==="AMZN").reclaim,false);
+ assert.equal(rows.find((r:any)=>r.symbol==="TLT").kind,"Native");assert.equal(rows.find((r:any)=>r.symbol==="SPY").d,null);
+ const receipt=runInNewContext(code+"dailyCloseDesk(fixture)",{fixture:{...input,technicalChanges:{items:[{id:"x",asOf:session,frame:"1D"},{id:"y",asOf:"2026-12-03",frame:"1D"}]},radar:{checks:[{windows:[{window:"1D",left:2,right:1,gap:1,asOf:session}]}]}}});
+ assert.equal(receipt.native,1);assert.equal(receipt.provisional,1);assert.equal(receipt.nativeChanges,1);assert.equal(receipt.relationships[0],1);assert.equal(receipt.current,3);
+});

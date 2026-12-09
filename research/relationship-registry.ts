@@ -41,11 +41,12 @@ export function reviewRelationships(radar:RadarRead,now:Date){
   const m=mixedRule(c.id),price=m?value(c,"5D price return","%"):null,level=m?value(c,"5D level change",m.unit):null;
   const tension=!!m&&price!==null&&level!==null&&price*level>0&&Math.abs(price)>=m.minPrice&&Math.abs(level)>=m.minLevel;
   const usable=!!asOf&&c.historyAvailable&&sources.length>0;
-  const status=!usable?"UNAVAILABLE":!current?"DATED_ONLY":m&&tension&&leads.length?"CONDITIONAL_TENSION":!m&&leads.length?"MEASURED_CHANGE":"NO_TRIGGER";
+  const shortWindow=current&&c.windowBasis==="BULK_COMPLETED_CLOSE"&&sources.length>0&&c.windows.some(w=>w.asOf===expected&&[w.left,w.right,w.gap].every(Number.isFinite));
+  const status=shortWindow&&!usable?"SHORT_WINDOW_ONLY":!usable?"UNAVAILABLE":!current?"DATED_ONLY":m&&tension&&leads.length?"CONDITIONAL_TENSION":!m&&leads.length?"MEASURED_CHANGE":"NO_TRIGGER";
   // A same-direction heuristic is not a verified event contradiction.
   // No invented event time or primary-source receipt IDs; source day precision.
   const observations=usable?c.metrics.filter(x=>Number.isFinite(x.value)).slice(0,24):[];
-  return [{...d,asOf,expectedSession:expected,status,sources,observations,windows:usable?c.windows:[],observedSummary:leads.map(l=>l.summary).join(" ").slice(0,800),candidateEventKey:asOf?"relationship:"+c.id+":"+asOf:null,evidenceClass:"INDICATIVE_MEASUREMENT",rights:"LOCAL_ONLY",nextAction:status==="CONDITIONAL_TENSION"||status==="MEASURED_CHANGE"?"INVESTIGATE":status==="UNAVAILABLE"||status==="DATED_ONLY"?"CHECK_COVERAGE":"NO_ACTION"}];
+  return [{...d,asOf,expectedSession:expected,status,sources,observations,windows:usable||shortWindow?c.windows:[],observedSummary:leads.map(l=>l.summary).join(" ").slice(0,800),candidateEventKey:asOf?"relationship:"+c.id+":"+asOf:null,evidenceClass:"INDICATIVE_MEASUREMENT",rights:"LOCAL_ONLY",nextAction:status==="CONDITIONAL_TENSION"||status==="MEASURED_CHANGE"?"INVESTIGATE":["UNAVAILABLE","DATED_ONLY","SHORT_WINDOW_ONLY"].includes(status)?"CHECK_COVERAGE":"NO_ACTION"}];
  });
  // Preserve one lead per relationship, diversify families, at most four
  // candidate questions. Actual attention allocation happens after research
@@ -53,5 +54,5 @@ export function reviewRelationships(radar:RadarRead,now:Date){
  const candidates=records.filter(r=>r.nextAction==="INVESTIGATE").sort((a,b)=>Number(b.status==="CONDITIONAL_TENSION")-Number(a.status==="CONDITIONAL_TENSION")||a.id.localeCompare(b.id));
  const familiesSeen=new Set<string>(),first= candidates.filter(r=>{if(familiesSeen.has(r.family))return false;familiesSeen.add(r.family);return true;});
  const shortlist=[...first,...candidates.filter(r=>!first.includes(r))].slice(0,4).map(r=>r.id);
- return {version:RELATIONSHIP_VERSION,asOf:now.toISOString(),expectedSession:expected,records,shortlist,coverage:{total:records.length,current:records.filter(r=>!["UNAVAILABLE","DATED_ONLY"].includes(r.status)).length,dated:records.filter(r=>r.status==="DATED_ONLY").length,missing:records.filter(r=>r.status==="UNAVAILABLE").length,candidates:candidates.length},status:"SHADOW_LOCAL_ONLY"};
+ return {version:RELATIONSHIP_VERSION,asOf:now.toISOString(),expectedSession:expected,records,shortlist,coverage:{total:records.length,current:records.filter(r=>!["UNAVAILABLE","DATED_ONLY","SHORT_WINDOW_ONLY"].includes(r.status)).length,shortWindowCurrent:records.filter(r=>r.status==="SHORT_WINDOW_ONLY").length,dated:records.filter(r=>r.status==="DATED_ONLY").length,missing:records.filter(r=>r.status==="UNAVAILABLE").length,candidates:candidates.length},status:"SHADOW_LOCAL_ONLY"};
 }
