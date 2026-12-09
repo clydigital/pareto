@@ -16,3 +16,4 @@ jobs:
           node-version: '22'
       - run: npm test
       - run: python3 jobs/creator-discovery.py --test
+      - run: python3 jobs/yfinance-research.py --test
