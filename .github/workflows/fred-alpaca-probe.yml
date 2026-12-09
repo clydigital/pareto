@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   probe:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Verify FRED and Alpaca credentials once')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event.head_commit.message == 'Verify FRED and Alpaca credentials once' || github.event.head_commit.message == 'Check full Alpaca quote roster and weekly observation dates'))
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -40,7 +40,11 @@ jobs:
               return sum(finite(x.get("value")) for x in json.loads(raw)["observations"])
           def stress(raw):
               rows=list(csv.DictReader(io.StringIO(raw.decode("utf-8-sig"))))
-              return len(rows) if all(any(finite(x.get(c)) for x in rows) for c in ["NFCI","ANFCI","STLFSI4"]) else 0
+              cols=["NFCI","ANFCI","STLFSI4"]
+              for col in cols:
+                  dates=[x.get("observation_date",x.get("DATE","")) for x in rows if finite(x.get(col))]
+                  if dates: print("STRESS_OBS "+col+" "+max(dates))
+              return len(rows) if all(any(finite(x.get(c)) for x in rows) for c in cols) else 0
           def alpaca(raw):
               return sum(finite(x.get("c")) and float(x["c"])>0 for x in json.loads(raw)["bars"]["SPY"])
           f=os.getenv("FRED_API_KEY","").strip()
@@ -56,4 +60,25 @@ jobs:
               p.submit(check,"FRED_STRESS_CSV","https://fred.stlouisfed.org/graph/fredgraph.csv",{"id":"NFCI,ANFCI,STLFSI4","cosd":day(45),"coed":day(2)},{"Accept":"text/csv"},stress)
               if a and b: p.submit(check,"ALPACA_HISTORY","https://data.alpaca.markets/v2/stocks/bars",{"symbols":"SPY","timeframe":"1Day","start":day(14),"end":day(2),"feed":"iex","limit":20},{"APCA-API-KEY-ID":a,"APCA-API-SECRET-KEY":b},alpaca)
               else: print("ALPACA_HISTORY NO_CREDENTIAL")
+          roster="SPY,RSP,QQQ,IWM,SMH,SOXX,GLD,UUP,XLB,XLC,XLE,XLF,XLI,XLK,XLP,XLRE,XLU,XLV,XLY,SHY,IEF,TLT,TIP,HYG,LQD,DIA,IGV,NVDA,MSFT,AVGO,MU,ORCL,GRAB,PWR,TSLA,TTWO,SMR,XYL,NUKZ".split(",")
+          def snapshot(raw):
+              payload=json.loads(raw)
+              if not isinstance(payload,dict): return 0
+              tnow=datetime.datetime.now(datetime.timezone.utc)
+              from zoneinfo import ZoneInfo
+              et=ZoneInfo("America/New_York")
+              recent=0; valid=0; dates={}
+              for s in roster:
+                  t=payload.get(s,{}).get("latestTrade",{})
+                  try:
+                      dt=datetime.datetime.fromisoformat(t["t"].replace("Z","+00:00"))
+                      if dt>tnow or not finite(t.get("p")) or float(t["p"])<=0: continue
+                      valid+=1
+                      day=dt.astimezone(et).date().isoformat()
+                      dates[day]=dates.get(day,0)+1
+                      if (tnow-dt).total_seconds()<=900: recent+=1
+                  except (KeyError,TypeError,ValueError): continue
+              print("ALPACA_ROSTER "+json.dumps({"requested":len(roster),"valid_trade_records":valid,"within_15m":recent,"observation_days_ET":dates,"capture":tnow.isoformat()}))
+              return valid
+          if a and b: check("ALPACA_SNAPSHOTS","https://data.alpaca.markets/v2/stocks/snapshots",{"symbols":",".join(roster),"feed":"iex"},{"APCA-API-KEY-ID":a,"APCA-API-SECRET-KEY":b},snapshot)
           PY
