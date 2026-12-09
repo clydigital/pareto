@@ -1,5 +1,5 @@
 import test from "node:test";import assert from "node:assert/strict";
-import {bulkSessions,parseGroupedDay,readBulkMarket,collectBulkMarket} from "../collectors/massive-bulk-market.ts";
+import {bulkSessions,parseGroupedDay,readBulkMarket,collectBulkMarket,groupedReleaseDue} from "../collectors/massive-bulk-market.ts";
 const now=new Date("2026-12-05T12:00:00Z"),sessions=bulkSessions(now);
 const raw=(day:string,price=100)=>({status:"OK",adjusted:false,results:[{T:"XLK",c:price,t:Date.parse(day+"T21:00:00Z")},{T:"SPY",c:200,t:Date.parse(day+"T21:00:00Z")},{T:"PRIVATE",c:5,t:Date.parse(day+"T21:00:00Z")}]});
 test("six official sessions skip Thanksgiving and validate grouped price identity",()=>{
@@ -56,4 +56,32 @@ test("new session wins over partial older sessions without adding requests",asyn
  let calls=0;const transport=(async(url:URL|string)=>{calls++;const d=new URL(String(url)).pathname.split("/").at(-1)!;assert.equal(d,sessions[0]);return new Response(JSON.stringify(raw(d)),{status:200});}) as typeof fetch;
  const next=await collectBulkMarket(cache,{PARETO_MARKET_APPROVED:"yes",PARETO_BULK_MARKET:"yes",MASSIVE_API_KEY:"fixture"},transport,()=>now);
  assert.equal(calls,1);assert.equal(next.status,"ACQUIRED");
+});
+
+test("provider EOD release clock is ET and handles winter and summer",()=>{
+ assert.equal(groupedReleaseDue("2026-12-08",new Date("2026-12-09T01:14:59Z")),false);
+ assert.equal(groupedReleaseDue("2026-12-08",new Date("2026-12-09T01:15:00Z")),true);
+ assert.equal(groupedReleaseDue("2026-07-20",new Date("2026-07-21T00:14:59Z")),false);
+ assert.equal(groupedReleaseDue("2026-07-20",new Date("2026-07-21T00:15:00Z")),true);
+ assert.equal(groupedReleaseDue("2026-12-07",new Date("2026-12-08T22:00:00Z")),true);
+});
+test("early collection never reserves latest session cooldown; it collects latest after release",async()=>{
+ const early=new Date("2026-12-08T22:00:00Z"),ready=new Date("2026-12-09T01:15:00Z"),latest=bulkSessions(early)[0];
+ assert.equal(latest,"2026-12-08");
+ const env={PARETO_MARKET_APPROVED:"yes",PARETO_BULK_MARKET:"yes",MASSIVE_API_KEY:"fixture"};
+ const days=Object.fromEntries(bulkSessions(early).slice(1).map(session=>[session,{session,retrievedAt:early.toISOString(),closes:Object.fromEntries(BULK_SYMBOLS.map(s=>[s,100]))}]));
+ const cache={version:1,entries:{"bulk-market":{value:{days,attempts:{}}}}};let calls=0;
+ const transport=(async(url:URL|string)=>{calls++;assert.equal(new URL(String(url)).pathname.split("/").at(-1),latest);return new Response(JSON.stringify(raw(latest)),{status:200});}) as typeof fetch;
+ const before=await collectBulkMarket(cache,env,transport,()=>early);
+ assert.equal(before.status,"NOT_DUE");assert.equal(before.reason,"WAITING_PROVIDER_EOD");assert.equal(calls,0);
+ const after=await collectBulkMarket(before.cache,env,transport,()=>ready);
+ assert.equal(after.status,"ACQUIRED");assert.equal(after.session,latest);assert.equal(calls,1);
+});
+test("safe grouped failure diagnostics distinguish HTTP and parse errors without leaking bodies",async()=>{
+ const env={PARETO_MARKET_APPROVED:"yes",PARETO_BULK_MARKET:"yes",MASSIVE_API_KEY:"fixture"},cache={version:1,entries:{}};
+ for(const [code,body,reason] of [[403,"private response","HTTP_403"],[429,"private response","HTTP_429"],[200,"not json","INVALID_JSON"],[200,JSON.stringify({status:"OK",adjusted:true,results:[]}),"INVALID_GROUPED_RESPONSE"]] as const){
+  let calls=0;const transport=(async()=>{calls++;return new Response(body,{status:code});}) as typeof fetch;
+  const r=await collectBulkMarket(cache,env,transport,()=>now);
+  assert.equal(r.status,"UNAVAILABLE");assert.equal(r.reason,reason);assert.equal(calls,1);assert.ok(!JSON.stringify(r).includes("private response"));
+ }
 });
