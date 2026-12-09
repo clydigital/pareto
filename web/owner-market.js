@@ -31,6 +31,22 @@ export function ownerStocktwitsNews(value,now=Date.now()){
  }
  return {status,successAt,attemptedAt,rows};
 }
+// Adanos is a private supplemental sentiment source, not a price/position feed.
+export function ownerAdanos(value,now=Date.now()){
+ if(value?.version!==1||value?.licensedForPrivateDisplay!==true||!Array.isArray(value.rows)||value.rows.length>50||!Number.isFinite(now))return null;
+ const stamp=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(Date.parse(x)).toISOString()===(x.includes(".")?x:x.slice(0,-1)+".000Z");
+ const day=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(Date.parse(x)).toISOString().slice(0,10)===x;
+ const num=(x,min,max)=>typeof x==="number"&&Number.isFinite(x)&&x>=min&&x<=max;
+ const seen=new Set(),rows=[];
+ for(const x of value.rows){
+  if(!x||typeof x.symbol!=="string"||!/^[A-Z][A-Z0-9.\-]{0,14}$/.test(x.symbol)||!["reddit","x","news"].includes(x.source)||!day(x.from)||!day(x.to)||x.from>x.to||Date.parse(x.to)-Date.parse(x.from)>29*86400000||!stamp(x.retrievedAt)||Date.parse(x.retrievedAt)>now||x.to>x.retrievedAt.slice(0,10)||!Number.isSafeInteger(x.mentions)||x.mentions<0||!num(x.buzz,0,100)||!num(x.sentiment,-1,1)||!num(x.bullishPct,0,100)||!num(x.bearishPct,0,100)||x.bullishPct+x.bearishPct>100||!["rising","falling","stable"].includes(x.trend))return null;
+  const key=[x.symbol,x.source,x.from,x.to].join("|");if(seen.has(key))return null;seen.add(key);
+  const expiresAt=Math.min(Date.parse(x.retrievedAt)+72*3600000,Date.parse(x.to)+5*86400000);
+  if(now>=expiresAt)continue;
+  rows.push({symbol:x.symbol,source:x.source,from:x.from,to:x.to,retrievedAt:x.retrievedAt,mentions:x.mentions,buzz:x.buzz,sentiment:x.sentiment,bullishPct:x.bullishPct,bearishPct:x.bearishPct,trend:x.trend,expiresAt});
+ }
+ return {rows,state:rows.length?"DATED":"NO_RECENT_OBSERVATIONS"};
+}
 export function overlayOwnerMarket(base,row,now=Date.now()){
  const s=row?.snapshot;
  if(!s||s.version!==1||s.hostedScope!=="MARKET_AND_OFFICIAL"||!Number.isSafeInteger(row.revision)||row.revision<1||!Number.isFinite(Date.parse(s.generatedAt))||Date.parse(s.generatedAt)>now+60000||!date(s.expectedSession)||!Array.isArray(s.rows)||s.rows.length>100||s.rows.some(r=>!r||typeof r.symbol!=="string"||!Array.isArray(r.momentum)))return base;
@@ -39,6 +55,8 @@ export function overlayOwnerMarket(base,row,now=Date.now()){
  // Never copy private account state, full snapshot, raw feeds or auth tokens
  // into the public research model or persist it in public caches.
  const market=Object.fromEntries(marketKeys.filter(k=>Object.hasOwn(s,k)).map(k=>[k,s[k]]));
+ const adanos=ownerAdanos(s.adanosSentiment,now);
+ if(adanos)market.adanosSentiment=adanos;
  // Age individual live quotes as well as Compass; keep completed closes separate.
  market.rows=market.rows.map(r=>{const q=r.quote;if(!q)return r;const at=Date.parse(q.observedAt);if(!Number.isFinite(at)||at>now||!Number.isFinite(q.price)||q.price<=0)return {...r,quote:null};return q.status==="RECENT"&&now-at>15*60000?{...r,quote:{...q,status:"STALE",changePct:null}}:r;});
  market.quoteCoverage={available:market.rows.filter(r=>["RECENT","LAST_SESSION"].includes(r.quote?.status)).length,total:market.rows.length};

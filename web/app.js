@@ -684,7 +684,10 @@ function sentiSensePanel(compact=false){
  const tones={BULLISH:"#39835d",BEARISH:"#b85850",NEUTRAL:"#888",MIXED:"#a47d35",UNKNOWN:"#888"};
  const cards=rows.map(x=>'<article class="ps-card"><div class="small">'+esc(x.kind)+' · '+esc(x.asOf)+' · '+esc(x.freshness)+'</div><h3>'+esc(x.label)+'</h3><div style="border-left:4px solid '+tones[x.stance]+';padding-left:10px"><b>'+esc(x.stance)+'</b></div><p>'+esc(x.note)+'</p></article>').join("");
  const context='<div class="inside"><p class="small">'+esc(p.state)+' · '+p.rows.length+' dated observations'+(p.reportDay?' · research '+esc(p.reportDay):"")+' · <a href="https://sentisense.ai/" target="_blank" rel="noopener noreferrer">SentiSense</a> '+(p.marker?btn("Source report","report",p.marker):"")+'</p></div>';
- return card("Sentiment intelligence · SentiSense",context+(rows.length?'<div class="ps-grid">'+cards+'</div>':empty("Awaiting a delivered sentiment report. Check Data Health for packet and delivery diagnostics.")),"Qualitative research context, not live quotes or trade signals. Observation and report dates differ; older evidence cannot confirm the current session. No sentiment-only rank uplift.");
+ const adanos=snapshot.marketAccess==="CONNECTED"&&snapshot.privateMarket?snapshot.adanosSentiment:null;
+ const social=(adanos?.rows??[]).filter(x=>Number.isFinite(x.expiresAt)&&x.expiresAt>Date.now());
+ const overlay=adanos?'<div class="inside"><h3>Adanos · cross-platform context</h3><p class="small">Owner-only · UTC inclusive source windows, not exchange-session-aligned. Buzz is attention, not trading volume or positioning.</p>'+(social.length?'<div data-adanos-table style="overflow-x:auto"><table><thead><tr><th>Asset / source</th><th>Window UTC</th><th>Buzz / trend</th><th>Mentions</th><th>Net bullish</th></tr></thead><tbody>'+social.slice(0,compact?6:20).map(x=>'<tr data-adanos-expiry="'+esc(x.expiresAt)+'"><td><b>'+esc(x.symbol)+'</b> · '+esc(x.source)+'</td><td>'+esc(x.from)+' – '+esc(x.to)+'</td><td>'+esc(x.buzz)+' / '+esc(x.trend)+'</td><td>'+esc(x.mentions)+'</td><td>'+esc((x.bullishPct-x.bearishPct>0?"+":"")+(x.bullishPct-x.bearishPct).toFixed(1))+' pp</td></tr>').join("")+'</tbody></table></div><p data-adanos-empty hidden>No recent eligible Adanos observations.</p><p class="small">Net bullish = bullish minus bearish share; not the provider sentiment score. Cross-source overlap is not independent evidence.</p>':empty("No recent eligible Adanos observations."))+'</div>':snapshot.marketAccess==="CONNECTED"&&snapshot.privateMarket?'<div class="inside"><p class="small">Adanos: awaiting authorized private snapshot. No public feed or automatic score changes.</p></div>':"";
+ return card("Sentiment intelligence",context+(rows.length?'<div class="ps-grid">'+cards+'</div>':empty("Awaiting a delivered sentiment report. Check Data Health for packet and delivery diagnostics."))+overlay,"Qualitative research context, not live quotes or trade signals. Observation and report dates differ; older evidence cannot confirm the current session. No sentiment-only rank uplift.");
 }
 function sentiSenseHealth(){
  const p=readSentiSense(snapshot.researchVault?.reports,snapshot.expectedSession);
@@ -1564,9 +1567,18 @@ function calculate(k){const n=id=>$(id)?.value.trim()?Number($(id).value):NaN,po
 
 // Poll the owner-only snapshot, never the external providers. Avoid interrupting
 // calculators, open detail dialogs, or hidden tabs. Auth expiry still clears private data.
+// Age visible sentiment rows locally, even while normal snapshot polling is paused.
+function expireAdanosRows(now=Date.now()){
+ for(const row of document.querySelectorAll("[data-adanos-expiry]")){
+  if(Number(row.dataset.adanosExpiry)<=now)row.remove();
+ }
+ for(const table of document.querySelectorAll("[data-adanos-table]")){
+  if(!table.querySelector("[data-adanos-expiry]")){table.hidden=true;const note=table.nextElementSibling;if(note?.hasAttribute("data-adanos-empty"))note.hidden=false;}
+ }
+}
 function pollPrivateSnapshot(){
  if(typeof window.paretoReadSnapshot!=="function"||document.visibilityState!=="visible"||$("drawer").open||page==="research-tools"||document.activeElement?.matches?.("input,textarea,select"))return;
  refresh();
 }
 const initial=location.hash.slice(1);if(initial==="live-markets"){page="markets";location.hash="markets";}else if(initial==="ideas-today"){page="hotpicks";location.hash="hotpicks";}else if(pages.some(p=>p.id===initial))page=initial;else if(typeof window.paretoReadSnapshot==="function")page="overview";render();refresh();
-if(typeof window.setInterval==="function"){window.setInterval(pollPrivateSnapshot,5*60000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")pollPrivateSnapshot();});}
+if(typeof window.setInterval==="function"){window.setInterval(pollPrivateSnapshot,5*60000);window.setInterval(expireAdanosRows,15000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){expireAdanosRows();pollPrivateSnapshot();}});}
