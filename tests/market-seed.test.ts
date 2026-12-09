@@ -9,3 +9,28 @@ test("mismatched reference rejected",()=>{assert.throws(()=>importMarketSeed(cac
 
 import {parseTwelveHistory} from "../collectors/twelve-data-history.ts";
 test("manual seed stores packed history without changing validated observations",()=>{const v=importMarketSeed(cache,seed,now),h=v.payload.entries["market-pilot"].value.history.SPY;assert.match(h.payload.format,/^PACKED_OHLC_/);assert.equal(h.payload.values,undefined);assert.equal(parseTwelveHistory("SPY",h,now).bars.length,csv.split("\n").length-1);});
+
+test("US-listed TSM ADR is admitted only with its exact provider identity",()=>{
+ const adr={...r,symbol:"TSM",requestMic:"XNYS",reference:{...r.reference,symbol:"TSM",instrument_type:"American Depositary Receipt",mic_code:"XNYS"}};
+ const result=importMarketSeed(cache,{...seed,records:[adr]},now);
+ assert.equal(result.results[0].status,"ACQUIRED");
+ assert.equal(result.payload.entries["market-pilot"].value.history.TSM.payload.meta.type,"American Depositary Receipt");
+ assert.throws(()=>importMarketSeed(cache,{...seed,records:[{...adr,reference:{...adr.reference,instrument_type:"Common Stock"}}]},now));
+});
+test("newer connector seed cannot replace a parseable explicit split baseline",()=>{
+ const previous=importMarketSeed(cache,seed,now).payload;
+ const old=previous.entries["market-pilot"].value.history.SPY;
+ old.adjustmentRequested="splits";old.provenance="DIRECT_TIME_SERIES_EXPLICIT_ADJUST";
+ const newer={...r,csv:r.csv.replace("2026-10-01;","2026-10-02;")};
+ const result=importMarketSeed(previous,{...seed,id:"connector-newer",records:[newer]},now);
+ assert.equal(result.results[0].status,"RETAINED_VERIFIED_BASELINE");
+ assert.deepEqual(result.payload.entries["market-pilot"].value.history.SPY,old);
+});
+test("newer but shorter connector history retains longer parseable baseline",()=>{
+ const previous=importMarketSeed(cache,seed,now).payload;
+ const old=previous.entries["market-pilot"].value.history.SPY;
+ const shorter={...r,csv:r.csv.split("\n").slice(0,32).join("\n").replace("2026-10-01;","2026-10-02;")};
+ const result=importMarketSeed(previous,{...seed,id:"connector-shorter",records:[shorter]},now);
+ assert.equal(result.results[0].status,"RETAINED_LONGER_HISTORY");
+ assert.deepEqual(result.payload.entries["market-pilot"].value.history.SPY,old);
+});
