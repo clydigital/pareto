@@ -72,3 +72,11 @@ test("full EMA scanner labels D/W/M readiness, prior anchors and bridge evidence
  assert.equal(m.rows.length,2);assert.equal(m.coverage.D.native,1);assert.equal(m.coverage.D.provisional,1);assert.equal(m.coverage.W.native,0);assert.equal(m.coverage.W.provisional,1);assert.equal(m.coverage.M.provisional,0);assert.equal(m.rows[0].frames.M,null);
  assert.equal(runInNewContext(code+helper+"universeEmaModel(fixture,50)",{fixture:{...input,privateMarket:null}}),null);
 });
+
+test("daily Stoch RSI shows exact new-session K/D change and refuses stale detail",()=>{
+ const input={...fixture,universeDaily:{session,rows:[{symbol:"AMZN",session,technicalClose:100,basis:"PROVISIONAL_CLOSE_BRIDGE",stochRsiD:12,bands:[],dailyStochRsi:{frame:"D",status:"INDICATIVE",asOf:session,d:12,k:15,deltaD:3,zone:"OVERSOLD",cross:"BULLISH"}},{symbol:"TLT",session,technicalClose:100,basis:"NATIVE_HISTORY",stochRsiD:80,bands:[],dailyStochRsi:{frame:"D",status:"INDICATIVE",asOf:"2026-12-03",d:80,deltaD:99,cross:"BEARISH"}}]}};
+ const sc=app.slice(app.indexOf("function screenerModel("),app.indexOf("function brokerSymbol("));
+ const rows=runInNewContext(code+sc+"screenerModel(fixture)",{fixture:input});
+ assert.equal(rows.find((r:any)=>r.symbol==="AMZN").momentum.deltaD,3);assert.equal(rows.find((r:any)=>r.symbol==="AMZN").momentum.cross,"BULLISH");assert.equal(rows.find((r:any)=>r.symbol==="TLT").momentum.deltaD,undefined);
+ const daily=runInNewContext(code+"dailyCloseDesk(fixture)",{fixture:input}).dailyMomentum;assert.equal(daily.native,1);assert.equal(daily.provisional,1);assert.equal(daily.oversold,1);assert.equal(daily.overbought,1);
+});
