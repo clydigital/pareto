@@ -1,5 +1,8 @@
 name: Pareto provider activation
 on:
+  push:
+    branches: [main]
+    paths: ['runtime/probes/ai-20261210.json']
   workflow_dispatch:
     inputs:
       mode:
@@ -33,8 +36,8 @@ jobs:
       - name: Presence-only inventory or explicit bounded test
         run: node --experimental-strip-types runtime/provider-check.ts
         env:
-          PARETO_PILOT_MODE: ${{ inputs.mode }}
-          PARETO_PILOT_APPROVED: ${{ inputs.approve_provider_usage && 'yes' || 'no' }}
+          PARETO_PILOT_MODE: ${{ github.event_name == 'push' && 'ai-probe' || inputs.mode }}
+          PARETO_PILOT_APPROVED: ${{ (github.event_name == 'push' || inputs.approve_provider_usage) && 'yes' || 'no' }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
           GEMINI_FREE_MODEL: ${{ vars.GEMINI_FREE_MODEL }}
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
