@@ -53,3 +53,19 @@ test("developing bands use latest completed daily mark, separate from confirmed 
  const last=bars.at(-1)!;const next=developingPeriodBands([...bars.slice(0,-1),{...last,close:110}],session);
  assert.notEqual(next.find(b=>b.frame==="W"&&b.period===20)?.ema,w.ema);
 });
+
+import {extendedPeriodBands} from "../core/universe-daily.ts";
+test("extended source-period history validates three completed closes, rejects overlap mismatch and separates developing context",()=>{
+ const session="2026-12-08",now=new Date("2026-12-09T02:00:00Z"),rows=[];
+ for(let i=259;i>=0;i--)rows.push([new Date(Date.parse("2026-11-30")-i*7*86400000).toISOString().slice(0,10),100]);
+ const bars=["2026-11-20","2026-11-27","2026-12-04","2026-12-07"].map(day=>({time:Date.parse(day)/1000,close:100}));
+ const h={symbol:"SPY",source:"twelve-data",bars} as any;
+ const raw={version:1,symbol:"SPY",interval:"1week",provider:"Twelve Data",provenance:"CONNECTOR_PERIOD_CLOSE_PLUS_REFERENCE",retrievedAt:now.toISOString(),rows};
+ const a=extendedPeriodBands(raw,h,session,now,101);
+ assert.equal(a.sampleCount,260);assert.equal(a.anchorDay,"2026-12-04");assert.equal(a.confirmed.find(b=>b.period===50)?.warmup,"READY");assert.equal(a.developing.find(b=>b.period===50)?.anchorDay,session);
+ assert.equal(extendedPeriodBands({...raw,rows:rows.map((r,i)=>i===259?[r[0],110]:r)},h,session,now).confirmed.length,0);
+ assert.equal(extendedPeriodBands({...raw,symbol:"QQQ"},h,session,now).confirmed.length,0);
+ const rolled=extendedPeriodBands({...raw,rows:rows.slice(0,-1)}, {...h,bars:[{time:Date.parse("2026-11-13")/1000,close:100},...bars]},session,now);
+ assert.equal(rolled.sampleCount,260);assert.equal(rolled.anchorDay,"2026-12-04");
+ assert.equal(extendedPeriodBands({...raw,rows:[...rows,["2026-12-07",100]]},h,session,now).confirmed.length,0);
+});
