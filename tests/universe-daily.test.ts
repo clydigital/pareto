@@ -43,3 +43,10 @@ test("expansion reserves headroom and at most one new baseline per run",()=>{
  assert.ok(planHostedMarket(cache,now).filter(j=>j.lane==="history"&&extra.has(j.symbol)).length<=1);
  assert.equal(planHostedMarket({...cache,padding:"x".repeat(4700001)},now).filter(j=>j.lane==="history"&&extra.has(j.symbol)).length,0);
 });
+
+import {developingBands} from "../core/universe-daily.ts";
+test("developing bands use the latest validated daily close without changing confirmed anchors",()=>{
+ const bars=[];for(let i=0;i<900;i++)bars.push({time:(Date.parse(session)-i*86400000)/1000,close:100+i/10});bars.reverse();
+ const b=developingBands(bars,session);assert.ok(b.some(x=>x.frame==="W"&&x.period===20&&x.anchorDay===session&&x.basis==="DEVELOPING_COMPLETED_DAILY_MARK"));
+ assert.ok(b.some(x=>x.frame==="M"&&x.period===20&&x.warmup==="SHORT_WARMUP"));assert.equal(developingBands(bars,"2026-12-08").length,0);
+});
