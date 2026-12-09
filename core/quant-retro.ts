@@ -17,9 +17,9 @@ function stats(a:number[],excess:number[]=[],adverse:number[]=[]){
  return {n,positive:w,mean:rounded(avg(a)),median:n?rounded((s[Math.floor((n-1)/2)]+s[Math.floor(n/2)])/2):null,worst:n?rounded(s[0]):null,meanExcess:rounded(avg(excess)),benchmarkN:excess.length,meanAdverse:rounded(avg(adverse)),wilson95:n?[rounded(Math.max(0,mid-half)),rounded(Math.min(1,mid+half))]:null,smallSample:n<30};
 }
 function validWindow(b:Bar[],start:number,end:number){return end<b.length&&start>=0&&b.slice(start+1,end+1).every((x,i)=>Date.parse(x.date)-Date.parse(b[start+i].date)<=4*DAY);}
-function sessionOutcomes(b:Bar[],events:Event[],benchmark?:Bar[]){
+function sessionOutcomes(b:Bar[],events:Event[],benchmark?:Bar[],fixedGroups?:string[]){
  const bm=new Map(benchmark?.map(x=>[x.date,x])??[]);
- return [5,20,60].map(horizon=>({horizon,unit:"sessions",groups:[...new Set(events.map(x=>x.group))].map(group=>{
+ return [5,20,60].map(horizon=>({horizon,unit:"sessions",groups:(fixedGroups??[...new Set(events.map(x=>x.group))]).map(group=>{
   let last=-1,overlap=0,censored=0,gaps=0;const returns:number[]=[],adverse:number[]=[],excess:number[]=[];
   for(const e of events.filter(x=>x.group===group)){
    const i=e.index+1,j=e.index+horizon;if(j>=b.length){censored++;continue;}if(i<=last){overlap++;continue;}if(!validWindow(b,e.index,j)){gaps++;continue;}
@@ -100,4 +100,49 @@ export function revisedProductivityEvents(p:Point[],u:Point[],lo:Point[],hi:Poin
  const old=shift(end,-90),l1=lastAt(lo,end),h1=lastAt(hi,end),l0=lastAt(lo,old),h0=lastAt(hi,old);if(!l1||!h1||!l0||!h0)continue;
  result.push({quarter:b.date,availableOn:end,productivity:100*((b.value/a.value)**4-1),ulc:100*((y/x)**4-1),targetNow:(l1.value+h1.value)/2,target90d:(l0.value+h0.value)/2});
  }return result;
+}
+
+export const LEADERSHIP_SYMBOLS=["SPY","SMH","XLF","XLY","XLP","IWM","RSP"] as const;
+export const LEADERSHIP_CREDIT_SYMBOLS=[...LEADERSHIP_SYMBOLS,"HYG","LQD"] as const;
+const LEADERSHIP_PAIRS=[["SMH","SPY"],["XLF","SPY"],["XLY","XLP"],["IWM","SPY"],["RSP","SPY"]] as const;
+const leadershipGroups=["BROAD","MIXED","NARROW"];
+const creditGroups=["PROXY_WEAKENING","PROXY_FLAT","PROXY_STRENGTHENING"];
+// Registered exploratory version; reuse native histories, never an OAS substitute.
+// Each historical endpoint requires a common 21-session window, and future
+// outcomes cannot extend beyond the supplied completed-session cutoff.
+export function leadershipRebound(history:Record<string,Bar[]>,cutoff:string,includeCredit=false){
+ if(!validDate(cutoff))throw Error("INVALID_CUTOFF");
+ const symbols=includeCredit?LEADERSHIP_CREDIT_SYMBOLS:LEADERSHIP_SYMBOLS;
+ const aligned:Record<string,Bar[]>={};
+ for(const s of symbols){const b=history[s];if(!b||!barsValid(b))throw Error("INVALID_LEADERSHIP_HISTORY");aligned[s]=b.filter(x=>x.date<=cutoff);}
+ const spy=aligned.SPY;if(spy.length<252||symbols.some(s=>aligned[s].length<21))throw Error("INSUFFICIENT_LEADERSHIP");
+ const map=new Map(symbols.map(s=>[s,new Map(aligned[s].map(x=>[x.date,x]))]));
+ const scoreAt=(i:number)=>{
+  if(i<251||!validWindow(spy,i-251,i))return null;
+  const window=spy.slice(i-20,i+1);
+  if(symbols.some(s=>window.some(b=>!map.get(s)!.has(b.date))))return null;
+  const a=spy[i-20].date,d=spy[i].date,close=spy[i].close;
+  const ret=(s:string)=>100*(map.get(s)!.get(d)!.close/map.get(s)!.get(a)!.close-1);
+  const relative=LEADERSHIP_PAIRS.map(([l,r])=>({pair:l+"/"+r,changePp:rounded(ret(l)-ret(r)),positive:ret(l)>ret(r)}));
+  const score=relative.filter(x=>x.positive).length,group=score>=4?"BROAD":score<=1?"NARROW":"MIXED";
+  const spy20=ret("SPY"),above200=close>=spy.slice(i-199,i+1).reduce((sum,b)=>sum+b.close,0)/200;
+  const drawdown=100*(close/Math.max(...spy.slice(i-251,i+1).map(b=>b.close))-1);
+  const creditChange=includeCredit?100*((map.get("HYG")!.get(d)!.close/map.get("LQD")!.get(d)!.close)/(map.get("HYG")!.get(a)!.close/map.get("LQD")!.get(a)!.close)-1):null;
+  const credit=creditChange===null?null:creditChange<=-1?"PROXY_WEAKENING":creditChange>=1?"PROXY_STRENGTHENING":"PROXY_FLAT";
+  return {index:i,date:d,score,group,relative,spy20:rounded(spy20),above200,drawdown:rounded(drawdown),rebound:spy20>0&&!above200,drawdownRebound:spy20>0&&drawdown<=-5,credit,creditChange:rounded(creditChange)};
+ };
+ const weeks=completedWeeks(spy,cutoff),observed=weeks.flatMap(({index})=>{const x=scoreAt(index);return x?[x]:[];});
+ let latestAlignedDay:ReturnType<typeof scoreAt>=null;
+ for(let i=spy.length-1;i>=251;i--){const x=scoreAt(i);if(x){latestAlignedDay=x;break;}}
+ const latestCompletedWeek=observed.at(-1)??null;
+ // Same eligible weeks for all groups of the credit interaction; the
+ // unconditional comparator is restricted to this same rebound regime.
+ const groups=includeCredit?[...leadershipGroups.flatMap(l=>creditGroups.map(c=>l+"_"+c)),...leadershipGroups,...creditGroups,"ALL_REBOUNDS"]:[...leadershipGroups,"ALL_REBOUNDS"];
+ function outcomes(rows:typeof observed){
+  const events:Event[]=rows.flatMap(x=>[{index:x.index,group:x.group},{index:x.index,group:"ALL_REBOUNDS"},...(includeCredit&&x.credit?[{index:x.index,group:x.credit},{index:x.index,group:x.group+"_"+x.credit}]:[])]);
+  return sessionOutcomes(spy,events,undefined,groups);
+ }
+ const primary=observed.filter(x=>x.rebound);
+ return {basis:includeCredit?"LEADERSHIP_HYG_LQD_PRICE_RATIO":"ETF_RELATIVE_PRICE_LEADERSHIP",eligibleWeeks:observed.length,excludedWeeks:weeks.filter(x=>x.index>=251).length-observed.length,reboundWeeks:primary.length,latestAlignedDay,latestCompletedWeek,
+  outcomes:outcomes(primary),...(includeCredit?{}:{allWeeks:outcomes(observed),drawdownRebounds:outcomes(observed.filter(x=>x.drawdownRebound))})};
 }
