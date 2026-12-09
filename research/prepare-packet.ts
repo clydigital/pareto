@@ -36,6 +36,11 @@ export function preparePacket(model:Model,lane:Lane,now:Date,prior:unknown=[]){
  }
  // Preserve original source budget, then admit at most five bounded local-only additions.
  sourceCap=95;appendKeylessEvidence(model,now,add,gaps);
+ const rss=(model as any).industryRss;
+ if(rss?.scope==="PRIVATE_DISCOVERY_ONLY"){
+  const recent=Array.isArray(rss.rows)?rss.rows.length:0;
+  gaps.push("Industry RSS: "+recent+" private discovery leads; review owner News view, open publisher originals, verify supplier/customer exposure and new event roots. No automatic score, price or trade impact; no headline forwarded to model.");
+ }
  if(model.macro.coverage.available<model.macro.coverage.total)gaps.push("Incomplete macro coverage");
  if(model.compassQuoteCoverage.available<6)gaps.push("Incomplete compass coverage");
  if(model.coverage.available<model.coverage.total)gaps.push("Incomplete technical histories");

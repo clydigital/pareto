@@ -2,6 +2,7 @@ import {collectQuantPublic} from "../collectors/quant-public.ts";
 import {collectKeylessMacro} from "../collectors/keyless-macro.ts";
 import {collectKeylessSocial} from "../collectors/keyless-social.ts";
 import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
+import {collectIndustryRss} from "../collectors/industry-rss.ts";
 import {collectStocktwitsNews} from "../collectors/stocktwits-news.ts";
 import {collectOfficialExtensions} from "../collectors/official-extensions.ts";
 import {collectPublicOpportunities} from "../collectors/public-opportunities.ts";
@@ -159,6 +160,7 @@ try{
  if(l.officialDue&&!recovery&&Date.now()-workerStarted<365000){try{const q=await collectQuantPublic(market.cache,fetch,new Date());market.cache=q.cache;await stage("QUANT_PUBLIC","CHECKED",Object.entries(q.status).map(([a,b])=>a+" "+b).join(" · "));}catch{await stage("QUANT_PUBLIC","FAILED");}}
  await stage("OFFICIAL_MACRO",l.officialDue?"ATTEMPTED":"NOT_DUE","receipts "+receipt.results.length+" · unavailable/deferred "+receipt.results.filter(r=>!["CACHED","UPDATED","UNCHANGED"].includes(r.status)).length);
   // Optional licensed news discovery uses existing private lane and remaining time budget.
+ if(!recovery&&Date.now()-workerStarted<350000){try{const rss=await collectIndustryRss(market.cache,fetch,new Date());market.cache=rss.cache;await stage("INDUSTRY_RSS",rss.status,Object.entries(rss.statuses).map(([id,status])=>id+" "+status).join(" · "));}catch{await stage("INDUSTRY_RSS","FAILED");}}
  if(!recovery&&Date.now()-workerStarted<365000){try{const n=await collectStocktwitsNews(market.cache,process.env,fetch,new Date());market.cache=n.cache;await stage("STOCKTWITS_NEWS",n.status);}catch{await stage("STOCKTWITS_NEWS","FAILED");}}
 
   // X Wire has its own two-hour lease-backed lane; macro does not duplicate it.

@@ -1,0 +1,28 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {INDUSTRY_FEEDS,parseIndustryFeed,collectIndustryRss,readIndustryRss} from "../collectors/industry-rss.ts";
+const now=new Date("2026-12-10T00:00:00Z");
+const direct=INDUSTRY_FEEDS[0],google=INDUSTRY_FEEDS.find(x=>x.kind==="SEARCH")!;
+const rss=(title:string,link:string,source="",date="Wed, 09 Dec 2026 15:00:00 GMT")=>"<rss><channel><item><title>"+title+"</title><link>"+link+"</link><pubDate>"+date+"</pubDate>"+source+"<description>SECRET ARTICLE BODY</description></item></channel></rss>";
+test("metadata only; date and URL identity validated",()=>{
+ const r=parseIndustryFeed(rss("Uranium &amp; contracts","https://www.world-nuclear-news.org/articles/test?utm_source=rss"),direct,now);
+ assert.equal(r.length,1);assert.equal(r[0].title,"Uranium & contracts");assert.equal(r[0].url,"https://www.world-nuclear-news.org/articles/test");assert.ok(!JSON.stringify(r).includes("SECRET"));
+ assert.throws(()=>parseIndustryFeed(rss("Bad","https://evil.example/x"),direct,now));
+ assert.throws(()=>parseIndustryFeed("<!DOCTYPE rss><rss></rss>",direct,now));
+ assert.equal(parseIndustryFeed(rss("Old","https://www.world-nuclear-news.org/articles/old","","Tue, 01 Dec 2026 15:00:00 GMT"),direct,now).length,0);
+});
+test("Google source is a discovery wrapper; strips publisher suffix",()=>{
+ const rows=parseIndustryFeed(rss("New contract - Example","https://news.google.com/rss/articles/abc","<source>Example</source>"),google,now);
+ assert.equal(rows[0].publisher,"Example");assert.equal(rows[0].title,"New contract");assert.equal(rows[0].kind,"SEARCH");
+});
+test("bounded rotation, cooldown, deduplication and expiry",async()=>{
+ let calls=0;
+ const transport:typeof fetch=async input=>{calls++;const u=new URL(String(input));const g=u.hostname==="news.google.com";return new Response(rss("Same event",g?"https://news.google.com/rss/articles/abc":"https://"+u.hostname+"/articles/test",g?"<source>Example</source>":""));};
+ const a=await collectIndustryRss({version:1},transport,now);
+ assert.equal(calls,7);assert.equal(readIndustryRss(a.cache,now).rows.length,1);
+ const b=await collectIndustryRss(a.cache,transport,new Date(+now+1000));
+ assert.equal(calls,14);assert.equal(readIndustryRss(b.cache,new Date(+now+1000)).rows.length,1);
+ assert.equal(readIndustryRss(b.cache,new Date(+now+80*3600000)).rows.length,0);
+ const c=await collectIndustryRss(b.cache,async()=>new Response("",{status:429}),new Date(+now+7*3600000));
+ assert.equal(readIndustryRss(c.cache,new Date(+now+7*3600000)).rows.length,1);
+});
