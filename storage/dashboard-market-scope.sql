@@ -1,6 +1,6 @@
 begin;
 create or replace function public.pareto_cache_commit_dashboard(p_lease uuid,p_revision bigint,p_payload jsonb,p_snapshot jsonb) returns jsonb
-language plpgsql security invoker set search_path='' set statement_timeout='30s' as $
+language plpgsql security invoker set search_path='' set statement_timeout='30s' as $$
 declare result jsonb;
 begin
  if p_snapshot is null or jsonb_typeof(p_snapshot)<>'object' or p_snapshot->>'version' is distinct from '1'
