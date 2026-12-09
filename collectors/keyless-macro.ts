@@ -38,9 +38,10 @@ export const STRESS_SERIES=["NFCI","ANFCI","STLFSI4"] as const;
 export function stressUrl(now:Date){const u=new URL(MACRO_KEYLESS_URLS.financialStress);u.searchParams.set("id",STRESS_SERIES.join(","));u.searchParams.set("cosd",new Date(+now-400*D).toISOString().slice(0,10));return u;}
 export function parseFinancialStress(raw:string,now:Date){
  const lines=raw.replace(/^\uFEFF/,"").trim().split(/\r?\n/),header=lines.shift()?.split(",").map(v=>v.trim().replace(/^"([^"]*)"$/,"$1"))??[];
- if(!["observation_date","DATE"].includes(header[0])||header.length!==4||new Set(header.slice(1)).size!==3||STRESS_SERIES.some(s=>!header.includes(s))||!lines.length||lines.length>65)throw Error("STRESS_SCHEMA");
+ if(!["observation_date","DATE"].includes(header[0])||header.length!==4||new Set(header.slice(1)).size!==3||STRESS_SERIES.some(s=>!header.includes(s))||!lines.length||lines.length>5000)throw Error("STRESS_SCHEMA");
  const seen=new Set<string>(),series=STRESS_SERIES.map(id=>({id,observations:[] as {date:string;value:number}[]}));
- for(const line of lines){const a=line.split(",").map(v=>v.trim().replace(/^"([^"]*)"$/,"$1")),date=a[0];if(a.length!==4||!validDate(date,now)||new Date(date).getUTCDay()!==5||seen.has(date))throw Error("STRESS_DATE");seen.add(date);for(const s of series){const v=a[header.indexOf(s.id)].trim();if(v===""||v===".")continue;const value=n(v);if(!Number.isFinite(value)||Math.abs(value)>100)throw Error("STRESS_VALUE");s.observations.push({date,value});}}
+ for(const line of lines){const a=line.split(",").map(v=>v.trim().replace(/^"([^"]*)"$/,"$1")),date=a[0];if(a.length!==4||!validDate(date,now)||new Date(date).getUTCDay()!==5||seen.has(date))throw Error("STRESS_DATE");seen.add(date);for(const s of series){const v=a[header.indexOf(s.id)].trim();if(v===""||v===".")continue;const value=n(v);if(!Number.isFinite(value)||Math.abs(value)>100)throw Error("STRESS_VALUE");if(Date.parse(date)>=+now-400*D)s.observations.push({date,value});}}
+ if(!series.some(s=>s.observations.length))throw Error("STRESS_VALUE");
  return {basis:"WEEKLY_CURRENT_VINTAGE",series:series.map(s=>{const obs=s.observations.sort((a,b)=>b.date.localeCompare(a.date)),latest=obs[0]??null,prior=obs[1]??null;return {id:s.id,sourceUrl:"https://fred.stlouisfed.org/series/"+s.id,latest,change1w:latest&&prior&&Date.parse(latest.date)-Date.parse(prior.date)===7*D?latest.value-prior.value:null,observations:obs.slice(0,53)};})};
 }
 const hours:Record<Source,number>={tic:24,tff:24,fedPolicy:6,fedSpeech:6,financialStress:24,secPress:6,secSuspensions:6};
