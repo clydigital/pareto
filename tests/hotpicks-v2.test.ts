@@ -147,3 +147,17 @@ test("Hotpicks rank tabs render only the selected tier; all admitted cards remai
  const expired=Date.parse(validUntil),dated=pageFor("dated","Rank","",expired);assert.equal(keysOf(dated).length,20);for(const mode of ["Rank","Asset class","Setup"])for(const [rank,count] of [["a",3],["b",5],["c",12],["dated",20]] as const){const h=pageFor(rank,mode,"",expired);assert.equal(keysOf(h).length,count);assert.equal(new Set(keysOf(h)).size,count);assert.doesNotMatch(h,/class="hp-priority"/);assert.equal((h.match(/class="hp-status">Review due/g)??[]).length,count);}assert.match(dated,/Review due · Previous edition/);assert.doesNotMatch(dated,/class="hp-priority"/);
  assert.match(app,/hpRankTab=d.hprank;render\(\)/);assert.equal((html.match(/class="hp-rank-tab(?: active)?"/g)??[]).length,3);assert.equal((html.match(/id="hp-rank-control"/g)??[]).length,1);assert.match(html,/id="hp-section-a"[^>]*><div id="hp-rank-control"/);assert.doesNotMatch(html,/class="hp-rank-heading"/);assert.match(dated,/data-hprank="dated"/);assert.match(css,/\.hp-inline-rank \.hp-rank-tabs\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);assert.doesNotMatch(html,/<summary>Technical card, fundamentals/);assert.match(css,/\.hp-pick-grid\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
 });
+
+test("Hotpicks full-universe fallback is exact-symbol, dated and does not promote provisional signals",()=>{
+ const app=readFileSync(new URL("../web/app.js",import.meta.url),"utf8"),code=app.slice(app.indexOf("function hpTechnicalModel("),app.indexOf("function hpTechnicalCard("));
+ const b={frame:"D",period:50,anchorDay:session,warmup:"READY",lower:95,ema:100,upper:105};
+ const row={symbol:"UNSEEN",session,basis:"NATIVE_HISTORY",technicalClose:102,bands:[b],stochRsiD:55};
+ const s={publicResearch:true,privateMarket:{},expectedSession:session,rows:[],universeDaily:{session,rows:[row]}};
+ const read=(snapshot:any)=>runInNewContext(code+"\nhpTechnicalModel(snapshot,i)",{snapshot,i:idea});
+ const n=read(s);assert.equal(n.state,"COMPLETED");assert.equal(n.universe,true);assert.equal(n.bands[0].ema,100);
+ const p=read({...s,universeDaily:{session,rows:[{...row,basis:"PROVISIONAL_CLOSE_BRIDGE",higherBands:[{...b,frame:"W",anchorDay:"2026-11-27"}]}]},technicalChanges:{items:[{symbol:"UNSEEN",asOf:session}]}});
+ assert.equal(p.state,"PROVISIONAL");assert.equal(p.bands.length,1);assert.equal(p.signals.length,0);assert.equal(p.changes.length,0);
+ assert.equal(read({...s,universeDaily:{session,rows:[row,row]}}).state,"UNAVAILABLE");
+ assert.equal(read({...s,universeDaily:{session,rows:[{...row,session:"2026-11-27"}]}}).state,"UNAVAILABLE");
+ assert.equal(read({...s,privateMarket:null}).state,"OWNER_ACCESS");
+});
