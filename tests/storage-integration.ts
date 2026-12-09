@@ -254,3 +254,13 @@ assert.equal(beforeX,sql("select jsonb_build_object('macro',last_attempt_at,'mar
 assert.equal(beforeXDashboard,sql("select (snapshot-'xWire')::text from public.pareto_dashboard_snapshot;"));
 assert.equal(JSON.parse(sql("set role service_role;select public.pareto_cache_acquire_x();")).reason,"COOLDOWN");
 console.log("X Wire independent lane: shared fence, cooldown, unchanged macro/market data, owner boundary passed");
+
+// Large-cache admission regression; isolated test database only, no production filler.
+sql(readFileSync(new URL("../storage/official-cache-capacity-7mb.sql",import.meta.url),"utf8"));
+sql("update pareto_research_private.official_cache set lease=null,lease_until=null,payload=jsonb_build_object('version',1,'entries',jsonb_build_object('fixture',repeat('x',6500000)));update pareto_research_private.market_seed set seed=jsonb_build_object('id','connector-capacity-fixture','padding',repeat('x',100000));");
+const capacityLease=JSON.parse(sql("set role service_role;select public.pareto_cache_acquire_seed()-'payload'-'seed';"));
+assert.ok(capacityLease.lease);assert.equal(JSON.parse(sql("set role service_role;select public.pareto_cache_commit_dashboard("+lit(capacityLease.lease)+"::uuid,"+capacityLease.revision+",jsonb_build_object('version',1,'entries',jsonb_build_object('fixture',repeat('x',6999800))),(select snapshot from public.pareto_dashboard_snapshot where singleton));")).status,"COMMITTED");
+assert.equal(sql("select (octet_length(payload::text)>6900000)::text from pareto_research_private.official_cache;"),"true");
+assert.equal(JSON.parse(sql("set role service_role;select public.pareto_cache_acquire_seed()-'payload'-'seed';")).status,"DEFERRED");
+assert.equal(sql("select has_function_privilege('anon','public.pareto_cache_acquire_seed()','EXECUTE')::text;"),"false");
+console.log("7MB cache capacity: large commit, import ceiling and access boundary passed");

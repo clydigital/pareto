@@ -1,0 +1,3 @@
+# Private cache capacity — 9 December 2026
+
+Working cache 7,000,000 bytes; combined cache + pending seed admission 7,000,000 bytes; database hard JSONB bound 7,700,000 bytes. Existing individual seed maximum 600,000 bytes and owner snapshot maximum 2,000,000 bytes remain unchanged. Edge request/response safety caps 10,500,000/8,500,000 bytes account for the separate dashboard snapshot and serialization. Source response limits, quotas, leases, access controls and research eligibility are unchanged. Apply storage/official-cache-capacity-7mb.sql after historical capacity migrations and deploy storage/oidc-edge.ts with the existing OIDC auth module.
