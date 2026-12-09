@@ -1,4 +1,6 @@
 // Private history maintenance: connector-ema-backfill-20261209-batch-f
+import {extendedPeriodBands} from "../core/universe-daily.ts";
+import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
 import {importFourHourSeed} from "./four-hour-seed.ts";
 import {repackPrivateMarketCache} from "./private-cache-repack.ts";
 import {importBulkMarketSeed} from "../collectors/massive-bulk-market.ts";
@@ -10,6 +12,27 @@ const obj=(x:unknown):Record<string,any>=>x&&typeof x==="object"&&!Array.isArray
 const mics=new Set(["ARCX","XNYS","XNAS","XNGS","XNMS","XNCM","XASE","BATS","CBOE","IEXG"]);
 export function importMarketSeed(cache:unknown,raw:unknown,now:Date){
  const c=obj(cache),s=obj(raw);
+ if(s.kind==="TWELVE_PERIOD_CLOSE_CONNECTOR"){
+  if(c.version!==1||typeof s.id!=="string"||!/^connector-[A-Za-z0-9-]{1,80}$/.test(s.id)||!Number.isFinite(Date.parse(s.retrievedAt))||Date.parse(s.retrievedAt)>+now||!Array.isArray(s.records)||s.records.length<1||s.records.length>6)throw Error("Invalid period seed");
+  const p=marketInput(c),stored={...obj(c.higherPeriodHistory)},seen=new Set<string>(),results:{id:string;status:string}[]=[];
+  for(const x of s.records){
+   const r=obj(x),m=obj(r.reference),symbol=r.symbol as typeof HISTORY[number],id=symbol+"|"+r.interval;
+   if(!HISTORY.includes(symbol)||seen.has(id))throw Error("Invalid period identity");seen.add(id);
+   try{
+    const prior=obj(p.history[symbol]),meta=obj(obj(prior.payload).meta);
+    if(m.symbol!==symbol||m.currency!=="USD"||m.instrument_type!==historyAssetType(symbol)||!["United States","US"].includes(m.country)||m.exchange_timezone!=="America/New_York"||!mics.has(m.mic_code)||r.requestMic!==m.mic_code||meta.mic_code!==m.mic_code||!["1week","1month"].includes(r.interval))throw Error("Period reference mismatch");
+    const h=parseTwelveHistory(symbol,prior,now),record={version:1,symbol,interval:r.interval,provider:"Twelve Data",provenance:"CONNECTOR_PERIOD_CLOSE_PLUS_REFERENCE",mic:m.mic_code,retrievedAt:new Date(s.retrievedAt).toISOString(),rows:r.rows};
+    const validated=extendedPeriodBands(record,h,expectedHomeEtfSession(now),now);
+    if(!validated.confirmed.length)throw Error("Invalid or unmatched period closes");
+    const old=stored[symbol]?.[r.interval];if(old&&(Date.parse(old.retrievedAt)>Date.parse(record.retrievedAt)||old.rows?.length>record.rows?.length)){results.push({id,status:"RETAINED_LONGER_OR_NEWER"});continue;}
+    const next={...stored,[symbol]:{...obj(stored[symbol]),[r.interval]:record}};
+    if(Buffer.byteLength(JSON.stringify({...c,higherPeriodHistory:next}))>4900000){results.push({id,status:"CACHE_LIMIT_RETAINED"});continue;}
+    Object.assign(stored,next);results.push({id,status:"ACQUIRED"});
+   }catch{results.push({id,status:"UNAVAILABLE"});}
+  }
+  if(!results.some(r=>["ACQUIRED","RETAINED_LONGER_OR_NEWER"].includes(r.status)))throw Error("No validated higher-period histories");
+  return {payload:{...c,connectorSeedId:s.id,higherPeriodHistory:stored,higherPeriodReceipt:{asOf:new Date(s.retrievedAt).toISOString(),results}},results};
+ }
  if(s.kind==="TWELVE_EQUITY_4H_CONNECTOR")return importFourHourSeed(c,s,now);
  if(s.kind==="MASSIVE_GROUPED_CONNECTOR"){
   const result=importBulkMarketSeed(c,s,now);
