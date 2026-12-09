@@ -27,10 +27,14 @@ export function parseYfinancePersonal(symbol:HistorySymbol,input:unknown,now:Dat
 export function comparePrivateHistory(a:History,b:History){
  const unavailable=(reason:string)=>({status:"UNAVAILABLE",reason,overlap:0,maxCloseDifferencePct:null,maxReturnDifferencePp:null});
  if(a.symbol!==b.symbol||a.status!=="CURRENT"||b.status!=="CURRENT"||a.asOf!==b.asOf)return unavailable("Both current same-symbol histories required");
- const tail=a.bars.slice(-60),other=new Map(b.bars.map(x=>[x.time,x.close]));
- if(tail.length<20||tail.some(x=>!other.has(x.time)))return unavailable("Require 20–60 matching recent sessions");
- const dates=new Set(tail.map(x=>day(x.time)));
- for(let t=tail[0].time;t<=tail.at(-1)!.time;t+=86400){const d=day(t),session=quantSession(d);if(session===null||session!==dates.has(d))return unavailable("Overlap calendar not contiguous");}
+ const left=new Map(a.bars.map(x=>[x.time,x])),other=new Map(b.bars.map(x=>[x.time,x.close])),tail:DailyBar[]=[];
+ for(let t=Date.parse(a.asOf+"T00:00:00Z")/1000;tail.length<60;t-=86400){
+  const session=quantSession(day(t));if(session===null)break;
+  if(!session){if(left.has(t)||other.has(t))break;continue;}
+  const bar=left.get(t);if(!bar||!other.has(t))break;
+  tail.unshift(bar);
+ }
+ if(tail.length<20)return unavailable("Require 20–60 matching contiguous recent sessions");
  let maxCloseDifferencePct=0,maxReturnDifferencePp=0;
  for(let i=0;i<tail.length;i++){
   const x=tail[i],y=other.get(x.time)!;
@@ -39,6 +43,7 @@ export function comparePrivateHistory(a:History,b:History){
  }
  return {status:maxCloseDifferencePct<=0.5&&maxReturnDifferencePp<=0.25?"WITHIN_SCREENING_TOLERANCE":"DIFFERENCE_DETECTED",reason:"Diagnostic thresholds only; not adjustment or corporate-action certification",overlap:tail.length,maxCloseDifferencePct,maxReturnDifferencePp};
 }
+export function optionalPrimaryHistory(value:unknown):Record<string,unknown>{return obj(value);}
 export function privateYfinanceReview(symbol:HistorySymbol,raw:unknown,primary:unknown,now:Date){
  const h=parseYfinancePersonal(symbol,raw,now),analysis=analyzeHistory(h,now);
  let parity:ReturnType<typeof comparePrivateHistory>|null=null;

@@ -1,7 +1,7 @@
 import {lstat,readFile,realpath} from "node:fs/promises";
 import {isAbsolute,join,relative,resolve} from "node:path";
 import {HISTORY_SYMBOLS,type HistorySymbol} from "../collectors/us-etf-history.ts";
-import {privateYfinanceReview} from "../collectors/yfinance-personal.ts";
+import {privateYfinanceReview,optionalPrimaryHistory} from "../collectors/yfinance-personal.ts";
 const root=await realpath(process.cwd()),raw=process.env.PARETO_MARKET_VAULT??"";
 if(process.env.PARETO_YFINANCE_PERSONAL_APPROVED!=="yes"||!isAbsolute(raw))throw Error("Approved absolute personal vault required");
 const vault=await realpath(raw),rel=relative(root,vault);
@@ -14,7 +14,7 @@ async function read(path:string,max:number){
  const s=await lstat(path);if(!s.isFile()||s.isSymbolicLink()||s.size>max)throw Error("Invalid private input");
  return JSON.parse(await readFile(path,"utf8"));
 }
-let primary:Record<string,unknown>={};try{primary=await read(join(vault,"etf-history.json"),50000000);}catch{}
+let primary:Record<string,unknown>={};try{primary=optionalPrimaryHistory(await read(join(vault,"etf-history.json"),50000000));}catch{}
 const now=new Date(),rows=[];
 for(const symbol of symbols as HistorySymbol[]){
  try{rows.push(privateYfinanceReview(symbol,await read(join(dir,symbol+".json"),2000000),primary[symbol],now));}

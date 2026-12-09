@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseYfinancePersonal,comparePrivateHistory,privateYfinanceReview} from "../collectors/yfinance-personal.ts";
+import {parseYfinancePersonal,comparePrivateHistory,privateYfinanceReview,optionalPrimaryHistory} from "../collectors/yfinance-personal.ts";
 import {quantSession} from "../core/quant-readiness.ts";
 const now=new Date("2026-12-09T15:00:00Z"),expected="2026-12-08";
 function fixture(){
@@ -31,4 +31,17 @@ test("parity diagnostic flags scale mismatch and does not certify adjustment",()
  const b={...a,bars:a.bars.map(x=>({...x,close:x.close*2}))};
  assert.equal(comparePrivateHistory(a,b).status,"DIFFERENCE_DETECTED");
  assert.equal(comparePrivateHistory(a,{...a,bars:a.bars.slice(-2)}).status,"UNAVAILABLE");
+});
+
+test("parity accepts shorter contiguous suffix and stops at gaps",()=>{
+ const a=parseYfinancePersonal("SPY",fixture(),now);
+ const short={...a,bars:a.bars.slice(-30)};
+ assert.equal(comparePrivateHistory(a,short).overlap,30);
+ assert.equal(comparePrivateHistory(a,short).status,"WITHIN_SCREENING_TOLERANCE");
+ const gapped={...a,bars:a.bars.filter((_,i)=>i!==a.bars.length-26)};
+ assert.equal(comparePrivateHistory(a,gapped).overlap,25);
+});
+test("invalid optional primary file does not suppress secondary research",()=>{
+ for(const value of [null,[],false,"bad",0])assert.deepEqual(optionalPrimaryHistory(value),{});
+ assert.deepEqual(optionalPrimaryHistory({SPY:1}),{SPY:1});
 });
