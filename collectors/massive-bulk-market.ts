@@ -2,7 +2,7 @@ import {QUOTE_SYMBOLS} from "./twelve-data-quote.ts";
 import {SHARED_US_SYMBOLS} from "../web/shared-market.js";
 import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
 import {scheduledUsEquityCloseHourET,usEquitySessionCalendarBasis} from "../core/bluebelly-us-equity-trading-calendar.ts";
-import {boundedText,cacheEntry} from "./official-sources.ts";
+import {boundedText,cacheEntry,OfficialSourceError} from "./official-sources.ts";
 
 const SOURCE="Massive grouped daily · unadjusted price";
 const obj=(v:unknown):Record<string,any>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,any>:{};
@@ -15,6 +15,26 @@ const symbols=new Set<string>(BULK_SYMBOLS);
 const positive=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v)&&v>0;
 const dayFmt=new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"});
 const localDay=(t:number)=>{const p=Object.fromEntries(dayFmt.formatToParts(new Date(t)).map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;};
+// Massive Stocks Basic EOD release is 20:15 America/New_York, not
+// the regular exchange close. Conservative across paid/free entitlements;
+// no request or cooldown reservation for a not-yet-released session.
+// https://massive.com/knowledge-base/article/on-the-free-basic-plan-when-can-i-pull-the-previous-trading-days-data
+const releaseClock=new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+export function groupedReleaseDue(session:string,now:Date){
+ const today=localDay(+now);
+ if(session<today)return true;
+ if(session!==today)return false;
+ const p=Object.fromEntries(releaseClock.formatToParts(now).map(x=>[x.type,x.value]));
+ return Number(p.hour)*60+Number(p.minute)>=20*60+15;
+}
+type BulkResult={cache:unknown;status:string;session?:string;reason?:string};
+function safeBulkFailure(e:unknown){
+ if(e instanceof OfficialSourceError){
+  if(/^HTTP_[1-5][0-9]{2}$/.test(e.code))return e.code;
+  if(["MISSING_BODY","RESPONSE_TOO_LARGE","TIMEOUT","NETWORK_OR_REDIRECT"].includes(e.code))return e.code;
+ }
+ return "REQUEST_FAILED";
+}
 export function bulkSessions(now:Date,depth=6){
  const end=expectedHomeEtfSession(now),days:string[]=[];
  if(!end)return days;
@@ -67,24 +87,42 @@ export function readBulkMarket(cache:unknown,now:Date){
  const sectors=rows.filter(r=>r.symbol.startsWith("XL"));
  return {source:SOURCE,sourceUrl:"https://massive.com/docs/rest/stocks/aggregates/daily-market-summary",session,sessions,bridgeSessions,coveredSessions:sessions.filter(s=>days[s]).length,rows,sectorCells:sectors.reduce((n,r)=>n+Object.values(r.returns).filter(Number.isFinite).length,0),limitation:"Unadjusted closes, not total return; splits and distributions can distort moves. Separate from EMA history and intraday quotes."};
 }
-export async function collectBulkMarket(cache:unknown,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()){
+export async function collectBulkMarket(cache:unknown,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()):Promise<BulkResult>{
  const c=obj(cache),key=env.MASSIVE_API_KEY?.trim();
  if(env.PARETO_MARKET_APPROVED!=="yes"||env.PARETO_BULK_MARKET!=="yes")return {cache,status:"NOT_APPROVED"};
  if(!key)return {cache,status:"NO_CREDENTIAL"};
  const now=clock(),p=readDays(c,now),sessions=bulkSessions(now);
- const due=sessions.filter(s=>!p.days[s]||Object.keys(p.days[s].closes).length<symbols.size).filter(s=>!p.attempts[s]||+now-Date.parse(p.attempts[s])>=6*3600000).sort((a,b)=>Number(!!p.days[a])-Number(!!p.days[b])||(Date.parse(p.attempts[a]??"")||0)-(Date.parse(p.attempts[b]??"")||0)||b.localeCompare(a));
- const session=due[0];if(!session)return {cache,status:"NOT_DUE"};
- p.attempts[session]=now.toISOString();let status="UNAVAILABLE";
+ const missing=sessions.filter(s=>!p.days[s]||Object.keys(p.days[s].closes).length<symbols.size);
+ const released=missing.filter(s=>groupedReleaseDue(s,now));
+ const due=released.filter(s=>!p.attempts[s]||+now-Date.parse(p.attempts[s])>=6*3600000).sort((a,b)=>{
+  // Latest released session with no observations takes precedence over
+  // repairing older gaps; the existing per-session cooldown still applies.
+  const priority=(s:string)=>s===sessions[0]&&!p.days[s]?0:1;
+  return priority(a)-priority(b)||Number(!!p.days[a])-Number(!!p.days[b])||(Date.parse(p.attempts[a]??"")||0)-(Date.parse(p.attempts[b]??"")||0)||b.localeCompare(a);
+ });
+ const session=due[0];
+ if(!session){
+  const waiting=missing.find(s=>!groupedReleaseDue(s,now));
+  return {cache,status:"NOT_DUE",...(waiting?{session:waiting,reason:"WAITING_PROVIDER_EOD"}:{reason:released.length?"SESSION_COOLDOWN":"NO_MISSING_RELEASED_SESSION"})};
+ }
+ p.attempts[session]=now.toISOString();let status="UNAVAILABLE",reason:string|undefined;
  try{
   const url=new URL("https://api.massive.com/v2/aggs/grouped/locale/us/market/stocks/"+session);
   url.searchParams.set("adjusted","false");url.searchParams.set("include_otc","false");
-  const next=parseGroupedDay(JSON.parse(await boundedText(url,transport,{Authorization:"Bearer "+key,accept:"application/json"},8000000)),session,clock());
-  // Do not delete retained valid symbols on a partial response. Never merge across providers.
-  p.days[session]={...next,closes:{...p.days[session]?.closes,...next.closes}};status="ACQUIRED";
- }catch{}
+  const raw=await boundedText(url,transport,{Authorization:"Bearer "+key,accept:"application/json"},8000000);
+  let decoded:unknown;
+  try{decoded=JSON.parse(raw);}catch{reason="INVALID_JSON";}
+  if(!reason){
+   try{
+    const next=parseGroupedDay(decoded,session,clock());
+    // Do not delete retained valid symbols on a partial response or merge providers.
+    p.days[session]={...next,closes:{...p.days[session]?.closes,...next.closes}};status="ACQUIRED";
+   }catch{reason="INVALID_GROUPED_RESPONSE";}
+  }
+ }catch(e){reason=safeBulkFailure(e);}
  const entries=obj(c.entries),next={...c,entries:{...entries,"bulk-market":cacheEntry(p,clock(),entries["bulk-market"])}};
  if(Buffer.byteLength(JSON.stringify(next))>5000000)return {cache,status:"SIZE_LIMIT_RETAINED"};
- return {cache:next,status};
+ return {cache:next,status,session,...(reason?{reason}:{})};
 }
 
 /** One-time owner-authorized connector bootstrap. Retain only the existing

@@ -114,9 +114,9 @@ try{
  let official=repackPrivateMarketCache(l.payload,new Date()).payload,receipt:{asOf:string;results:{id:string;status:string}[]}={asOf:new Date().toISOString(),results:[]};
  let market:{cache:any;receipt:{status:string;attempts:number|null;results:{id:string;status:string}[]}}={cache:official,receipt:{status:activation.requested&&!activation.eligible?activation.status:"NOT_RUN",attempts:0,results:[]}};
  // Collect the broad completed-close lane before individual history and macro requests.
- let bulkStatus=l.marketDue?bulkActivation.status:"NOT_DUE";
- if(l.marketDue&&bulkActivation.eligible){try{const b=await collectBulkMarket(market.cache,process.env,fetch);market.cache=b.cache;bulkStatus=b.status;}catch{bulkStatus="FAILED";}}
- await stage("GROUPED_CLOSES",bulkStatus);
+ let bulkStatus=l.marketDue?bulkActivation.status:"NOT_DUE",bulkDetail="";
+ if(l.marketDue&&bulkActivation.eligible){try{const b=await collectBulkMarket(market.cache,process.env,fetch);market.cache=b.cache;bulkStatus=b.status;bulkDetail=[b.session,b.reason].filter(Boolean).join(" · ");}catch{bulkStatus="FAILED";bulkDetail="COLLECTOR_EXCEPTION";}}
+ await stage("GROUPED_CLOSES",bulkStatus,bulkDetail);
  if(l.marketDue||l.officialDue){try{const breadth=await collectIndexBreadth(market.cache,fetch,new Date());market.cache=breadth.cache;await stage("INDEX_BREADTH",breadth.status);}catch{await stage("INDEX_BREADTH","FAILED");}}
  if(l.marketDue&&activation.eligible){try{market=await collectHostedMarket(market.cache,process.env,fetch);}catch{market={cache:market.cache,receipt:{status:"FAILED",attempts:null,results:[]}};}}
  await stage("INDIVIDUAL_MARKET",market.receipt.status,"attempts "+(market.receipt.attempts??"unknown"));
