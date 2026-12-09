@@ -119,9 +119,11 @@ function xlComparisonModel(snapshot,n=5,benchmark="Absolute"){
  const value=(r,k)=>eligible(r)&&Number.isFinite(r.returns?.[k])?r.returns[k]:null;
  const baseline=benchmark==="Absolute"?null:get(benchmark);
  const compare=(r,k)=>{const a=value(r,k),b=value(baseline,k);return a===null?null:benchmark==="Absolute"?a:b===null?null:a-b;};
- const rows=syms.map(s=>{const r=get(s);return {s,label:xlNames[s],close:eligible(r)?r.price??r.close??null:null,absolute:Object.fromEntries(xlWindows.map(k=>[k,value(r,k)])),values:Object.fromEntries(xlWindows.map(k=>[k,compare(r,k)])),relative:Object.fromEntries(xlBenchmarks.slice(1).map(b=>[b,Object.fromEntries(xlWindows.map(k=>{const a=value(r,k),v=value(get(b),k);return [k,a===null||v===null?null:a-v];}))]))};}).sort((a,b)=>{const x=a.values[n],y=b.values[n];return x!==null&&y!==null?y-x:x!==null?-1:y!==null?1:a.s.localeCompare(b.s);});
+ const matrixRows=syms.map(s=>{const r=get(s);return {s,label:xlNames[s],close:eligible(r)?r.price??r.close??null:null,absolute:Object.fromEntries(xlWindows.map(k=>[k,value(r,k)])),values:Object.fromEntries(xlWindows.map(k=>[k,compare(r,k)])),relative:Object.fromEntries(xlBenchmarks.slice(1).map(b=>[b,Object.fromEntries(xlWindows.map(k=>{const a=value(r,k),v=value(get(b),k);return [k,a===null||v===null?null:a-v];}))]))};});
+ // The matrix retains canonical ticker order; only the ranking follows n.
+ const rows=[...matrixRows].sort((a,b)=>{const x=a.values[n],y=b.values[n];return x!==null&&y!==null?y-x:x!==null?-1:y!==null?1:a.s.localeCompare(b.s);});
  const values=rows.map(r=>r.values[n]).filter(Number.isFinite),absolute=rows.map(r=>r.absolute[n]).filter(Number.isFinite);
- return {rows,source:source??null,session,bulkReady,values,absolute,baseline:value(baseline,n),cells:rows.reduce((sum,r)=>sum+xlWindows.filter(k=>r.values[k]!==null).length,0),count:rows.filter(r=>xlWindows.every(k=>r.values[k]!==null)).length};
+ return {rows,matrixRows,source:source??null,session,bulkReady,values,absolute,baseline:value(baseline,n),cells:matrixRows.reduce((sum,r)=>sum+xlWindows.filter(k=>r.values[k]!==null).length,0),count:matrixRows.filter(r=>xlWindows.every(k=>r.values[k]!==null)).length};
 }
 function xlSigned(v,relative=false){return Number.isFinite(v)?(v>0?"+":"")+v.toFixed(2)+(relative?" pp":"%"):"—";}
 function xlChart(m,n,benchmark){
@@ -138,18 +140,18 @@ function sectorComparison(compact=false){
  const m=xlComparisonModel(snapshot,xlWindow,xlBenchmark),relative=xlBenchmark!=="Absolute",values=m.values;
  // Do not render eleven empty rows when collection is healthy but the
  // owner session has not delivered the entitled observations.
- if(!values.length&&snapshot.publicResearch&&!snapshot.privateMarket&&snapshot.collectionSummary?.prices>0){
+ if(!m.cells&&snapshot.publicResearch&&!snapshot.privateMarket&&snapshot.collectionSummary?.prices>0){
   const c=snapshot.collectionSummary;
   return card("XL sector rotation",'<div class="inside"><p><b>Market observations collected · '+esc(c.session)+'</b></p><p>'+esc(c.prices)+'/'+esc(c.priceTotal)+' completed prices · '+esc(c.dailyEma??"—")+'/'+esc(c.historyTotal)+' daily EMA histories. The stored market snapshot is not loaded in this browser session.</p><p>Use the existing Pareto account sign-in in the header. The chart will populate automatically once its data is authorized.</p></div>',"No numerical market-data values are published from the owner cache without authorization.");
  }
 
  const leader=m.rows.find(r=>Number.isFinite(r.values[xlWindow])),laggard=m.rows.filter(r=>Number.isFinite(r.values[xlWindow])).at(-1);
- const hmax=Math.max(.01,...m.rows.flatMap(r=>xlWindows.map(k=>Math.abs(r.values[k]??0))));
+ const hmax=Math.max(.01,...m.matrixRows.flatMap(r=>xlWindows.map(k=>Math.abs(r.values[k]??0))));
  const heat=v=>{if(!Number.isFinite(v))return '<span class="xl-heat xl-missing">—</span>';const level=Math.min(3,Math.max(1,Math.ceil(3*Math.abs(v)/hmax)));return '<span class="xl-heat '+(v===0?"xl-neutral":v>0?"xl-gain-"+level:"xl-loss-"+level)+'">'+xlSigned(v,relative)+'</span>';};
  const stats=[["Leading sector",leader?leader.s+" "+xlSigned(leader.values[xlWindow],relative):"Unavailable"],["Lagging sector",laggard?laggard.s+" "+xlSigned(laggard.values[xlWindow],relative):"Unavailable"],[relative?"Outperforming":"Advancing",values.length?values.filter(x=>x>0).length+"/"+values.length:"—"],["Leader–laggard spread",values.length>=2?(Math.max(...values)-Math.min(...values)).toFixed(2)+" pp":"—"]];
- const controls='<div class="xl-controls"><div class="toolbar" aria-label="Return window">'+xlWindows.map(n=>btn(n+"D","xlwindow",n,n===xlWindow)).join("")+'</div><div class="toolbar" aria-label="Benchmark">'+xlBenchmarks.map(b=>btn(b==="Absolute"?"Absolute":"vs "+b,"xlbenchmark",b,b===xlBenchmark)).join("")+'</div></div>';
- const heatmap='<div class="xl-heatmap"><h3>Return matrix</h3>'+table(["Sector","1D","3D","5D"],m.rows.map(r=>[btn(r.s,"instrument",r.s),...xlWindows.map(n=>heat(r.values[n]))]))+'</div>';
- const rawTable=table(["Sector","Close","1D","3D","5D",...xlBenchmarks.slice(1).flatMap(b=>xlWindows.map(n=>b+" "+n+"D"))],m.rows.map(r=>[btn(r.s,"instrument",r.s),fmt(r.close),...xlWindows.map(n=>xlSigned(r.absolute[n])),...xlBenchmarks.slice(1).flatMap(b=>xlWindows.map(n=>xlSigned(r.relative[b][n],true)))]));
+ const controls='<div class="xl-controls"><div class="toolbar" aria-label="Ranked bar chart window">'+xlWindows.map(n=>btn(n+"D","xlwindow",n,n===xlWindow)).join("")+'</div><div class="toolbar" aria-label="Benchmark">'+xlBenchmarks.map(b=>btn(b==="Absolute"?"Absolute":"vs "+b,"xlbenchmark",b,b===xlBenchmark)).join("")+'</div></div>';
+ const heatmap='<div class="xl-heatmap"><h3>Return matrix</h3><p class="small">All three windows · fixed sector order</p>'+table(["Sector","1D","3D","5D"],m.matrixRows.map(r=>[btn(r.s,"instrument",r.s),...xlWindows.map(n=>heat(r.values[n]))]))+'</div>';
+ const rawTable=table(["Sector","Close","1D","3D","5D",...xlBenchmarks.slice(1).flatMap(b=>xlWindows.map(n=>b+" "+n+"D"))],m.matrixRows.map(r=>[btn(r.s,"instrument",r.s),fmt(r.close),...xlWindows.map(n=>xlSigned(r.absolute[n])),...xlBenchmarks.slice(1).flatMap(b=>xlWindows.map(n=>xlSigned(r.relative[b][n],true)))]));
  return card("XL sector rotation · "+values.length+"/11 ranked",'<div class="inside xl-panel">'+controls+'<div class="xl-stats">'+stats.map(([label,v])=>'<div><span class="small">'+esc(label)+'</span><b>'+esc(v)+'</b></div>').join("")+'</div><p class="small">Completed US session '+esc(m.session??"unknown")+' · '+esc(m.source??"No entitled source")+' · '+m.cells+'/33 matched cells'+(relative?' · '+esc(xlBenchmark)+' '+xlWindow+'D return '+xlSigned(m.baseline):'')+'</p>'+(!values.length?'<div class="note">No matched sector observations for this window. Missing or unlicensed data is not zero performance.</div>':"")+'<div class="xl-layout"><div class="xl-ranked"><h3>'+xlWindow+'-session '+(relative?'relative performance vs '+esc(xlBenchmark):'price performance')+'</h3>'+xlChart(m,xlWindow,xlBenchmark)+'</div>'+heatmap+'</div>'+(compact?'<p>'+btn("Full Markets view","page","markets")+'</p>':'<details class="xl-details"><summary>All benchmark comparisons · exact numbers</summary>'+rawTable+'</details>')+'</div>',"Same-source completed-session price returns. Relative return = sector minus benchmark (percentage points). Missing data excluded from ranks; not fund flows or total returns.");
 }
 
