@@ -16,7 +16,7 @@ export const INDUSTRY_FEEDS:readonly Feed[]=[
  search("grid-search","Power & grid",'"transformer shortage" OR "grid investment" OR "power purchase agreement"'),
  search("water-search","Water & cooling",'"water infrastructure" OR desalination OR "liquid cooling" OR "water treatment"'),
  search("ai-search","AI infrastructure & cooling",'"GPU orders" OR "AI capex" OR "data center cancellations" OR "optical networking"'),
- search("asia-chip","Semiconductors & memory",'("HBM" OR "advanced packaging" OR "memory pricing" OR "custom silicon") (Taiwan OR "South Korea" OR Japan OR China)',"US"),
+ search("asia-chip","Semiconductors & memory",'"HBM" OR "advanced packaging" OR "memory pricing" OR "custom silicon"',"US"),
  search("robot-search","Robotics & automation",'"warehouse automation" OR "industrial robots" OR humanoid'),
  search("minerals-search","Critical minerals",'"copper supply" OR "rare earths" OR "critical minerals"',"AU"),
  search("malaysia-search","Malaysia & offshore",'"Bursa Malaysia" OR "Petronas contracts" OR "data centre power"',"MY"),
@@ -93,13 +93,27 @@ export async function collectIndustryRss(cache:any,transport:typeof fetch,now:Da
  for(const f of INDUSTRY_FEEDS){const p=old.sources?.[f.id];if(p)state[f.id]={attemptedAt:stamp(p.attemptedAt,now),successAt:stamp(p.successAt,now),status:String(p.status??"NOT_RUN").slice(0,40)};}
  // Three publisher feeds and four thematic feeds per existing run; rotate least-recent attempts.
  const due=(kind:Feed["kind"],cap:number)=>INDUSTRY_FEEDS.filter(f=>f.kind===kind&&(!state[f.id]?.attemptedAt||+now-Date.parse(state[f.id].attemptedAt)>=(["HTTP_403","HTTP_429"].includes(state[f.id]?.status)?24:6)*HOUR)).sort((a,b)=>String(state[a.id]?.attemptedAt??"").localeCompare(String(state[b.id]?.attemptedAt??""))).slice(0,cap);
- const chosen=[...due("DIRECT",3),...due("SEARCH",4)];
+ // Search shares one host; after a 429, pause all Google requests for six
+ // hours and the rate-limited individual query for at least 24 hours.
+ const directDue=due("DIRECT",3);
+ const searchPause=INDUSTRY_FEEDS.some(f=>f.kind==="SEARCH"&&state[f.id]?.status==="HTTP_429"&&+now-Date.parse(state[f.id].attemptedAt)<6*HOUR);
+ const searchDue=searchPause?[]:due("SEARCH",4);
  const statuses:Record<string,string>={};
- const results=await Promise.all(chosen.map(async f=>{
+ const fetchOne=async(f:Feed)=>{
   try{const raw=await boundedText(new URL(f.url),transport,{Accept:"application/rss+xml, application/atom+xml, application/xml, text/xml","User-Agent":"Pareto research (+https://github.com/clydigital/pareto)"},750000,undefined,8000);
    return {f,rows:parseIndustryFeed(raw,f,now),status:"UPDATED"};
   }catch(e){return {f,rows:null,status:officialFailure(e)};}
- }));
+ };
+ // Max seven requests, two Google queries at a time; do not launch a
+ // second batch when the first is rate-limited or access-denied.
+ const searchResults=async()=>{
+  const first=await Promise.all(searchDue.slice(0,2).map(fetchOne));
+  if(first.some(r=>["HTTP_403","HTTP_429"].includes(r.status)))return first;
+  if(searchDue.length<=2)return first;
+  return [...first,...await Promise.all(searchDue.slice(2).map(fetchOne))];
+ };
+ const [d,s]=await Promise.all([Promise.all(directDue.map(fetchOne)),searchResults()]);
+ const results=[...d,...s];
  let rows=retained(old.rows,now);
  for(const {f,rows:incoming,status} of results){
   statuses[f.id]=incoming?(incoming.length?"UPDATED":"NO_RECENT_ITEMS"):status;
@@ -107,7 +121,7 @@ export async function collectIndustryRss(cache:any,transport:typeof fetch,now:Da
   if(incoming){const known=new Set(incoming.map(r=>r.id));rows=[...incoming,...rows.filter(r=>!known.has(r.id))];}
  }
  const next={...cache,industryRss:{version:1,sources:state,rows:dedup(rows)}};
- return Buffer.byteLength(JSON.stringify(next))<=6800000?{cache:next,statuses,status:chosen.length?"CHECKED":"COOLDOWN"}:{cache,statuses:{},status:"CACHE_CAPACITY"};
+ return Buffer.byteLength(JSON.stringify(next))<=6800000?{cache:next,statuses,status:results.length?"CHECKED":searchPause?"HOST_COOLDOWN":"COOLDOWN"}:{cache,statuses:{},status:"CACHE_CAPACITY"};
 }
 export function readIndustryRss(cache:any,now:Date){
  const p=cache?.industryRss?.version===1?cache.industryRss:null;

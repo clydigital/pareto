@@ -42,3 +42,18 @@ test("403 and 429 sources wait at least 24h before another attempt",async()=>{
  await collectIndustryRss(a.cache,denied,new Date(+now+7*3600000));
  assert.ok(seen.length>0);assert.ok(seen.every(u=>!first.has(u)));
 });
+
+test("Google host stops further batches after 429 and cools down without blocking publishers",async()=>{
+ const seen:string[]=[];
+ const transport:typeof fetch=async input=>{
+  const u=new URL(String(input));seen.push(u.hostname);
+  return u.hostname==="news.google.com"?new Response("",{status:429}):new Response(rss("Same event","https://"+u.hostname+"/articles/test"));
+ };
+ const first=await collectIndustryRss({version:1},transport,now);
+ assert.equal(seen.filter(s=>s==="news.google.com").length,2);
+ assert.equal(seen.filter(s=>s!=="news.google.com").length,3);
+ seen.length=0;
+ await collectIndustryRss(first.cache,transport,new Date(+now+60*60*1000));
+ assert.equal(seen.filter(s=>s==="news.google.com").length,0);
+ assert.equal(seen.filter(s=>s!=="news.google.com").length,1);
+});
