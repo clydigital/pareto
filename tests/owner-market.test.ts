@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {overlayOwnerMarket,refreshCollectionWatchdog} from "../web/owner-market.js";
+import {overlayOwnerMarket,refreshCollectionWatchdog,ownerAdanos} from "../web/owner-market.js";
 const now=Date.parse("2026-12-07T00:00:00Z"),session="2026-12-04";
 const base={publicResearch:true,expectedSession:session,rows:[],macro:{metrics:[]},researchVault:{reports:[{marker:"MP-fixture"}]},portfolio:{items:[]},hostedNotice:"Public"};
 const owner={revision:12,snapshot:{version:1,hostedScope:"MARKET_AND_OFFICIAL",generatedAt:"2026-12-06T22:29:30.477Z",expectedSession:session,rows:[{symbol:"SPY",price:728,returns:{1:-1.5},scan:{observations:[]},momentum:[]}],bulkMarket:{sectorCells:33},portfolio:{secret:1},researchVault:{secret:1},token:"never-copy"}};
@@ -62,4 +62,21 @@ test("Stocktwits metadata stays owner-only and does not depend on current market
  assert.equal(next.privateMarket,undefined);assert.equal(next.rows,base.rows);
  assert.equal(next.stocktwitsNews.rows.length,1);assert.equal(next.stocktwitsNews.rows[0].url,"https://stocktwits.com/news-articles/markets/equity/fixture");
  assert.equal(next.stocktwitsNews.raw,undefined);assert.equal(next.stocktwitsNews.rows[0].content_html,undefined);assert.equal(overlayOwnerMarket(base,null,now).stocktwitsNews,undefined);
+});
+
+test("Adanos is rights-gated, bounded and stripped to private dated sentiment fields",()=>{
+ const observation={symbol:"TEST",source:"x",from:"2026-12-01",to:"2026-12-06",retrievedAt:"2026-12-06T23:00:00Z",buzz:50,trend:"rising",mentions:100,sentiment:0.1,bullishPct:30,bearishPct:20,raw:"do not copy"};
+ const p={version:1,licensedForPrivateDisplay:true,rows:[observation]};
+ assert.equal(ownerAdanos(p,now)?.rows.length,1);
+ assert.equal(ownerAdanos(p,now)?.rows[0].raw,undefined);
+ assert.equal(ownerAdanos({...p,licensedForPrivateDisplay:false},now),null);
+ assert.equal(ownerAdanos({...p,rows:[observation,observation]},now),null);
+ assert.equal(ownerAdanos({...p,rows:[{...observation,bullishPct:99}]},now),null);
+ assert.equal(ownerAdanos({...p,rows:[{...observation,to:"2026-12-07"}]},now),null);
+ assert.equal(ownerAdanos({...p,rows:[{...observation,source:"polymarket"}]},now),null);
+ assert.equal(ownerAdanos(p,Date.parse("2026-12-11T00:00:00Z"))?.rows.length,0);
+ const next=overlayOwnerMarket(base,{...owner,snapshot:{...owner.snapshot,adanosSentiment:p}},now);
+ assert.equal(next.adanosSentiment?.rows.length,1);
+ assert.equal(overlayOwnerMarket(base,null,now).adanosSentiment,undefined);
+ assert.equal(base.adanosSentiment,undefined);
 });
