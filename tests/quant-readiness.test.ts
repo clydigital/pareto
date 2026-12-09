@@ -92,3 +92,19 @@ test("automatic cached measurement executes the actual kernel but never qualifie
  assert.equal(r.rows.find(x=>x.symbol==="SMH")?.measurement,null);
  assert.ok(!JSON.stringify(r).includes("compressedValues"));
 });
+
+test("established cache prioritizes stale verified study histories without expanding the existing request budget",()=>{
+ const sessionNow=new Date("2026-12-09T02:00:00Z");
+ const histories:Record<string,unknown>=Object.fromEntries(HISTORY.map(s=>[s,{}]));
+ for(const s of QUANT_UNIVERSE)histories[s]=make(s,1005);
+ const refreshed=new Set<string>(),lastTried:Record<string,string>={};
+ for(let i=0;i<3;i++){
+  const plan=planHostedMarket({entries:{"market-pilot":{value:{history:histories,lastTried}}}},sessionNow);
+  assert.equal(plan.length,6);assert.equal(new Set(plan.map(j=>j.key)).size,6);assert.ok(plan.filter(j=>j.lane!=="history").length<=2);
+  const selected=plan.filter(j=>j.lane==="history"&&(QUANT_UNIVERSE as readonly string[]).includes(j.symbol)&&!refreshed.has(j.symbol));
+  assert.equal(selected.length,3);
+  for(const j of plan)lastTried[j.key]=sessionNow.toISOString();
+  for(const j of selected){refreshed.add(j.symbol);const r=make(j.symbol,1005);const row=r.payload.values[0];histories[j.symbol]={...r,retrievedAt:sessionNow.toISOString(),payload:{...r.payload,values:[{...row,datetime:"2026-12-08"},{...row,datetime:"2026-12-07"},...r.payload.values]}};}
+ }
+ assert.equal(refreshed.size,9);assert.equal(quantReadiness(histories,sessionNow).readyForReview,9);
+});

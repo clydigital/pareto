@@ -44,14 +44,15 @@ export function planHostedMarket(cache:unknown,now:Date){
  const newSeed=(j:Job)=>newUniverse.has(j.symbol)&&!p.history[j.symbol];
  for(const s of HISTORY){
   if(newUniverse.has(s)&&!p.history[s]&&!canSeedNew)continue;
-  let current=false,repair=studySet.has(s)&&Object.hasOwn(p.history,s);
+  let current=false,repair=studySet.has(s)&&Object.hasOwn(p.history,s),studyStale=false;
   try{
    const h=parseTwelveHistory(s,p.history[s],now),raw=obj(p.history[s]),recentAttempt=Date.parse(String(raw.retrievedAt??""));
    current=h.status==="CURRENT"&&h.asOf===expectedHomeEtfSession(now)&&(h.bars.length>=historyDepth(s)-5||Number(raw.depthRequested)>=historyDepth(s)||Number.isFinite(recentAttempt)&&+now-recentAttempt<7*86400000);
    repair=studySet.has(s)&&(!verifiedSplitProvenance(raw,now)||h.bars.length<1002);
+   studyStale=studySet.has(s)&&h.asOf!==expectedHomeEtfSession(now);
   }catch{}
   const attempted=Date.parse(String(p.lastTried["history|"+s]??""));
-  const priorityRepair=repair&&(!Number.isFinite(attempted)||+now-attempted>=12*3600000);
+  const priorityRepair=(repair||studyStale)&&(!Number.isFinite(attempted)||+now-attempted>=12*3600000);
   if(priorityRepair)studyRepairs.add(s);
   add("history",s,!current||priorityRepair);
  }
@@ -93,7 +94,7 @@ export function planHostedMarket(cache:unknown,now:Date){
   const j=rest.filter(x=>studyRepairs.has(x.symbol)).sort(order)[0];
   if(j){const i=rest.indexOf(j),at=extra&&rest[0]===extra?1:0;if(i>at)rest.splice(at,0,...rest.splice(i,1));}
  }
- // A bounded recovery phase substitutes at most three study repairs for
+ // A bounded recovery phase substitutes at most three study freshness/provenance repairs for
  // lower-priority history work, preserving one non-reserved history slot
  // and the existing quote allocation. No extra requests or shorter cooldown.
  const repairJobs=coreEstablished?h.filter(j=>studyRepairs.has(j.symbol)).sort(order).slice(0,Math.min(3,reserve-1)):[];
