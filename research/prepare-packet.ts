@@ -1,3 +1,4 @@
+import {appendKeylessEvidence} from "./keyless-evidence.ts";
 import {priorTheses} from "./prior-theses.ts";
 import {createHash} from "node:crypto";
 import type {readModel} from "../web/read-model.ts";
@@ -6,8 +7,9 @@ import type {Lane} from "./brain-policy.ts";
 type Model=ReturnType<typeof readModel>;
 export function preparePacket(model:Model,lane:Lane,now:Date,prior:unknown=[]){
  const asOf=now.toISOString(),sources:Source[]=[],measurements:Measurement[]=[],gaps:string[]=[];
+ let sourceCap=90;
  const add=(s:Omit<Source,"id"|"rights">,m?:Omit<Measurement,"id"|"sourceId">)=>{
- if(sources.length>=90)return;
+ if(sources.length>=sourceCap)return;
  const id="s-"+createHash("sha256").update(s.originalId+"|"+s.observedAt+"|"+s.url).digest("hex").slice(0,24);
  if(sources.some(v=>v.id===id))return;
  sources.push({...s,id,rights:"LOCAL_ONLY"});if(m)measurements.push({...m,id:"m-"+id,sourceId:id});
@@ -32,6 +34,8 @@ export function preparePacket(model:Model,lane:Lane,now:Date,prior:unknown=[]){
  if(c&&(!vid||!/^[A-Za-z0-9_-]{11}$/.test(vid)))continue;
  add({originalId:c?"youtube:"+vid:"record:"+r.url,publisher:r.publisher,url:c?"https://www.youtube.com/watch?v="+vid:r.url,class:c?"CREATOR":r.kind==="X_WIRE"?"SOCIAL":r.kind==="RESEARCH"?"INTERPRETATION":"REPORTING",observedAt:pub,retrievedAt:ret,summary:(c&&r.transcriptStatus==="UNAVAILABLE"?"Metadata only; no creator argument available.":r.summary+"; Why: "+r.whyItMatters+"; Countercase: "+r.countercase+(c?"; transcript-derived summary, not raw transcript or consumption proof.":"; imported research, not independent verification.")).slice(0,1500),primaryRegion:"Other",affectedRegions:[],...(c?{creator:r.publisher,videoId:vid!,publishedAt:pub,transcriptStatus:r.transcriptStatus==="UNAVAILABLE"?"UNAVAILABLE":"PARTIAL"}:{})});
  }
+ // Preserve original source budget, then admit at most five bounded local-only additions.
+ sourceCap=95;appendKeylessEvidence(model,now,add,gaps);
  if(model.macro.coverage.available<model.macro.coverage.total)gaps.push("Incomplete macro coverage");
  if(model.compassQuoteCoverage.available<6)gaps.push("Incomplete compass coverage");
  if(model.coverage.available<model.coverage.total)gaps.push("Incomplete technical histories");

@@ -2,7 +2,7 @@ import {boundedText,officialFailure,OfficialSourceError} from "./official-source
 const H=3600000,D=24*H;
 export const MACRO_KEYLESS_URLS={tic:"https://ticdata.treasury.gov/resource-center/data-chart-center/tic/Documents/slt_table5.txt",tff:"https://publicreporting.cftc.gov/resource/gpe5-46if.json",fedPolicy:"https://www.federalreserve.gov/feeds/press_monetary.xml",fedSpeech:"https://www.federalreserve.gov/feeds/speeches_and_testimony.xml",financialStress:"https://fred.stlouisfed.org/graph/fredgraph.csv",secPress:"https://www.sec.gov/news/pressreleases.rss",secSuspensions:"https://www.sec.gov/enforcement-litigation/trading-suspensions/rss"} as const;
 type Source=keyof typeof MACRO_KEYLESS_URLS;
-const specs={"099741":"EURO FX","097741":"JAPANESE YEN","096742":"BRITISH POUND","043602":"10-YEAR","13874+":"S&P 500","20974+":"NASDAQ"} as const;
+const specs={"099741":"EURO FX","097741":"JAPANESE YEN","096742":"BRITISH POUND","043602":"TREASURY_10Y","13874+":"S&P 500","20974+":"NASDAQ"} as const;
 const validDate=(s:string,now:Date)=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s&&Date.parse(s)<=+now;
 const n=(v:any)=>typeof v==="number"?v:typeof v==="string"&&/^-?\d+(?:\.\d+)?$/.test(v)?Number(v):NaN;
 const wanted=["Japan","United Kingdom","China, Mainland","Grand Total","Of Which: Foreign Official","Of Which: Foreign Official Treasury Bills","Of Which: Foreign Official T-Bonds & Notes"];
@@ -18,7 +18,7 @@ export function tffUrl(){const u=new URL(MACRO_KEYLESS_URLS.tff);u.searchParams.
 export function parseTff(raw:any,now:Date){
  if(!Array.isArray(raw)||raw.length>400||!raw.length)throw Error("TFF_ENVELOPE");
  const seen=new Set<string>(),rows=[];
- for(const r of raw){const code=String(r?.cftc_contract_market_code??""),market=String(r?.market_and_exchange_names??""),date=String(r?.report_date_as_yyyy_mm_dd??"").slice(0,10),identity=specs[code as keyof typeof specs];if(!identity||!market.toUpperCase().includes(identity)||!validDate(date,now))throw Error("TFF_IDENTITY");
+ for(const r of raw){const code=String(r?.cftc_contract_market_code??""),market=String(r?.market_and_exchange_names??""),date=String(r?.report_date_as_yyyy_mm_dd??"").slice(0,10),identity=specs[code as keyof typeof specs];if(!identity||!(identity==="TREASURY_10Y"?/\b(?:10[- ]YEAR|6\.5[- ]10 YEAR)\b/.test(market.toUpperCase())&&/\b(?:T-NOTES?|TREASURY NOTES?)\b/.test(market.toUpperCase()):market.toUpperCase().includes(identity))||!validDate(date,now))throw Error("TFF_IDENTITY");
  const values=[r.open_interest_all,r.asset_mgr_positions_long,r.asset_mgr_positions_short,r.lev_money_positions_long,r.lev_money_positions_short].map(n),[oi,al,as,ll,ls]=values;
  if(values.some(v=>!Number.isSafeInteger(v)||v<0)||oi<=0||values.slice(1).some(v=>v>oi)||seen.has(code+"|"+date))throw Error("TFF_VALUES");
  seen.add(code+"|"+date);rows.push({code,market,date,openInterest:oi,assetManagerNet:al-as,leveragedMoneyNet:ll-ls,assetManagerNetPctOI:100*(al-as)/oi,leveragedMoneyNetPctOI:100*(ll-ls)/oi});}
@@ -37,10 +37,10 @@ export function parseFed(raw:string,now:Date,publisher:"fed"|"sec"="fed"){
 export const STRESS_SERIES=["NFCI","ANFCI","STLFSI4"] as const;
 export function stressUrl(now:Date){const u=new URL(MACRO_KEYLESS_URLS.financialStress);u.searchParams.set("id",STRESS_SERIES.join(","));u.searchParams.set("cosd",new Date(+now-400*D).toISOString().slice(0,10));return u;}
 export function parseFinancialStress(raw:string,now:Date){
- const lines=raw.replace(/^\uFEFF/,"").trim().split(/\r?\n/),header=lines.shift()?.split(",")??[];
+ const lines=raw.replace(/^\uFEFF/,"").trim().split(/\r?\n/),header=lines.shift()?.split(",").map(v=>v.trim().replace(/^"([^"]*)"$/,"$1"))??[];
  if(!["observation_date","DATE"].includes(header[0])||header.length!==4||new Set(header.slice(1)).size!==3||STRESS_SERIES.some(s=>!header.includes(s))||!lines.length||lines.length>65)throw Error("STRESS_SCHEMA");
  const seen=new Set<string>(),series=STRESS_SERIES.map(id=>({id,observations:[] as {date:string;value:number}[]}));
- for(const line of lines){const a=line.split(","),date=a[0];if(a.length!==4||!validDate(date,now)||new Date(date).getUTCDay()!==5||seen.has(date))throw Error("STRESS_DATE");seen.add(date);for(const s of series){const v=a[header.indexOf(s.id)].trim();if(v===""||v===".")continue;const value=n(v);if(!Number.isFinite(value)||Math.abs(value)>100)throw Error("STRESS_VALUE");s.observations.push({date,value});}}
+ for(const line of lines){const a=line.split(",").map(v=>v.trim().replace(/^"([^"]*)"$/,"$1")),date=a[0];if(a.length!==4||!validDate(date,now)||new Date(date).getUTCDay()!==5||seen.has(date))throw Error("STRESS_DATE");seen.add(date);for(const s of series){const v=a[header.indexOf(s.id)].trim();if(v===""||v===".")continue;const value=n(v);if(!Number.isFinite(value)||Math.abs(value)>100)throw Error("STRESS_VALUE");s.observations.push({date,value});}}
  return {basis:"WEEKLY_CURRENT_VINTAGE",series:series.map(s=>{const obs=s.observations.sort((a,b)=>b.date.localeCompare(a.date)),latest=obs[0]??null,prior=obs[1]??null;return {id:s.id,sourceUrl:"https://fred.stlouisfed.org/series/"+s.id,latest,change1w:latest&&prior&&Date.parse(latest.date)-Date.parse(prior.date)===7*D?latest.value-prior.value:null,observations:obs.slice(0,53)};})};
 }
 const hours:Record<Source,number>={tic:24,tff:24,fedPolicy:6,fedSpeech:6,financialStress:24,secPress:6,secSuspensions:6};
@@ -53,7 +53,7 @@ export async function collectKeylessMacro(cache:any,transport:typeof fetch,now:D
  try{const body=await boundedText(id==="tff"?tffUrl():id==="financialStress"?stressUrl(now):new URL(MACRO_KEYLESS_URLS[id]),transport,{Accept:id==="tff"?"application/json":id==="tic"?"text/plain":id==="financialStress"?"text/csv":"application/rss+xml, application/xml, text/xml","User-Agent":isSec?secAgent!:"Pareto research (+https://github.com/clydigital/pareto)"},id==="tff"?1800000:400000,undefined,10000);
  const value=id==="tic"?parseTic(body,now):id==="tff"?parseTff(JSON.parse(body),now):id==="financialStress"?parseFinancialStress(body,now):parseFed(body,now,isSec?"sec":"fed");
  next={...next,value,successAt:now.toISOString(),status:Array.isArray(value)&&!value.length?"EMPTY":"UPDATED"};
- }catch(e){next.status=officialFailure(e);if(e instanceof OfficialSourceError&&[401,403,429].includes(e.httpStatus??0))next.blockedUntil=new Date(+now+D).toISOString();}
+ }catch(e){const code=e instanceof Error?e.message:"";next.status=/^(?:TFF_(?:ENVELOPE|IDENTITY|VALUES)|STRESS_(?:SCHEMA|DATE|VALUE))$/.test(code)?code:officialFailure(e);if(e instanceof OfficialSourceError&&[401,403,429].includes(e.httpStatus??0))next.blockedUntil=new Date(+now+D).toISOString();}
  return {id,status:next.status,next};}));
  for(const {id,status,next} of results){statuses[id]=status;if(!next)continue;const candidate={...store,[id]:next};if(Buffer.byteLength(JSON.stringify({...cache,keylessMacro:{version:1,sources:candidate}}))>6900000){statuses[id]="CACHE_CAPACITY";continue;}store[id]=next;}
  return {cache:{...cache,keylessMacro:{version:1,sources:store}},statuses};
