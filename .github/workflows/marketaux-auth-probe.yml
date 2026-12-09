@@ -19,13 +19,13 @@ jobs:
         run: |
           python3 - <<'PY'
           import os, json, urllib.request, urllib.parse, urllib.error
-          from datetime import datetime, timezone, timedelta
           key=os.environ.get("MARKETAUX_API_KEY","").strip()
           if not key:
               print("MARKETAUX_PROBE ACCESS_REQUIRED"); raise SystemExit(1)
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self,*args,**kwargs): return None
-          params={"api_token":key,"language":"en","limit":3,"group_similar":"true","published_after":(datetime.now(timezone.utc)-timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%S")}
+          # Documented all-plans endpoint; only the required token.
+          params={"api_token":key}
           url="https://api.marketaux.com/v1/news/all?"+urllib.parse.urlencode(params)
           try:
               with urllib.request.build_opener(NoRedirect()).open(url,timeout=15) as response:
@@ -38,7 +38,15 @@ jobs:
               if rows and not valid: raise ValueError("rows")
               print("MARKETAUX_PROBE "+json.dumps({"status":"VALID","returned":len(rows),"validated":len(valid),"entity_rows":sum(bool(r.get("entities")) for r in valid)}))
           except urllib.error.HTTPError as e:
-              print("MARKETAUX_PROBE HTTP_"+str(e.code)); raise SystemExit(1) from None
+              # Log only documented allowlisted codes, never a URL, response
+              # message, key, or arbitrary upstream error payload.
+              allowed={"malformed_parameters","invalid_api_token","usage_limit_reached","endpoint_access_restricted","resource_not_found","invalid_api_endpoint","rate_limit_reached","server_error","maintenance_mode"}
+              code="UNCLASSIFIED"
+              try:
+                  candidate=json.loads(e.read(16384)).get("error",{}).get("code")
+                  if isinstance(candidate,str) and candidate in allowed: code=candidate
+              except Exception: pass
+              print("MARKETAUX_PROBE HTTP_"+str(e.code)+" "+code); raise SystemExit(1) from None
           except Exception:
               print("MARKETAUX_PROBE NETWORK_OR_SCHEMA_FAILURE"); raise SystemExit(1) from None
           PY
