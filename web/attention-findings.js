@@ -308,6 +308,66 @@ export function gapHistory(reports,now=Date.now()){
  return result;
 }
 
+// Industry reviews are analyst-authored, not inferred from headline counts.
+// Fixed hypotheses are research questions, never seeded market judgments.
+export const industryThemes=[
+ {id:"nuclear",label:"Nuclear & uranium",test:"Licensing, funded capacity, fuel contracts and actual delivery",watch:"SMR · CCJ · LEU · BWXT · CEG"},
+ {id:"grid",label:"Power & grid",test:"Transformer lead times, orders, backlog conversion, power contracts",watch:"GEV · PWR · ETN · VST · NVT"},
+ {id:"water",label:"Water & cooling",test:"Treatment orders, cooling adoption, margins and capacity",watch:"XYL · VRT · VMI · PNR"},
+ {id:"ai-infrastructure",label:"AI infrastructure",test:"Utilization, customer commitments, financing and cancellations",watch:"CRWV · CRDO · AVGO · ANET"},
+ {id:"semiconductors",label:"Semiconductors & memory",test:"HBM/DRAM/NAND prices, orders, inventory and export policy",watch:"MU · SNDK · TSM · NVDA"},
+ {id:"robotics",label:"Robotics & automation",test:"Paid deployments, repeat orders and unit economics",watch:"SYM · TSLA · TER · ROK"},
+ {id:"minerals",label:"Critical minerals",test:"Supply deficits, project funding, production and realized prices",watch:"FCX · SCCO · MP · UUUU"},
+ {id:"energy",label:"Oil, LNG & offshore",test:"Physical flows, service contracts, freight and production",watch:"XOM · LNG · SLB · BKR · STNG"},
+ {id:"malaysia",label:"Malaysia & infrastructure",test:"Awarded contracts, regulated tariffs and project cash conversion",watch:"Dayang · Tenaga · YTL Power"},
+ {id:"agriculture",label:"Agriculture & fertilisers",test:"Crop/fertiliser supply, realized prices, inventory and margins",watch:"CF · NTR · BG · CTVA"},
+ {id:"cybersecurity",label:"Cybersecurity",test:"Contract growth, retention, billings and margin conversion",watch:"CRWD · PANW · FTNT · ZS"}
+];
+const industryIds=new Set(industryThemes.map(x=>x.id));
+function parseIndustryReview(p,now){
+ if(!p||p.version!==1||!Number.isFinite(date(p.asOf))||date(p.asOf)>now||!Array.isArray(p.rows)||p.rows.length>3)return null;
+ const keys=new Set(),rows=[];
+ for(const x of p.rows){
+  if(!x||!industryIds.has(x.theme)||keys.has(x.theme)||!["BASELINE","STRENGTHENED","WEAKENED","UNCHANGED","UNRESOLVED"].includes(x.state)||!text(x.prior,220)||!text(x.thesis,260)||!text(x.tailwind,220)||!text(x.headwind,220)||!text(x.valuation,180)||!text(x.nextTest,220)||!text(x.limitations,180)||!sourceDay(x.sourceDate)||Date.parse(x.sourceDate)>date(p.asOf)||!Number.isFinite(date(x.reviewBy))||date(x.reviewBy)<=date(p.asOf)||date(x.reviewBy)-date(p.asOf)>7*DAY||!uniq(x.sourceLinks,3,safeLink)||!["SOURCE_CHECKED","UNRESOLVED"].includes(x.verification)||!Array.isArray(x.beneficiaries)||x.beneficiaries.length>4)return null;
+  if(!(x.priorMarker===null||marker(x.priorMarker))||x.state==="BASELINE"&&x.priorMarker!==null||["STRENGTHENED","WEAKENED","UNCHANGED"].includes(x.state)&&(!x.priorMarker||x.verification!=="SOURCE_CHECKED")||x.state==="BASELINE"&&x.verification!=="SOURCE_CHECKED")return null;
+  // Aggregator wrappers are discovery links, not original evidence.
+  if(x.sourceLinks.some(u=>new URL(u).hostname==="news.google.com"))return null;
+  const candidates=[],seen=new Set();
+  for(const c of x.beneficiaries){
+   if(!c||typeof c.instrument!=="string"||!/^(US|MY):[A-Z0-9][A-Z0-9.-]{0,15}$/.test(c.instrument)||seen.has(c.instrument)||!text(c.exposure,150)||!["VERIFIED","TO_VERIFY"].includes(c.status))return null;
+   if(c.status==="VERIFIED"&&x.verification!=="SOURCE_CHECKED")return null;
+   seen.add(c.instrument);candidates.push({instrument:c.instrument,exposure:c.exposure,status:c.status});
+  }
+  const r={theme:x.theme,state:x.state,priorMarker:x.priorMarker,prior:x.prior,thesis:x.thesis,tailwind:x.tailwind,headwind:x.headwind,valuation:x.valuation,beneficiaries:candidates,nextTest:x.nextTest,limitations:x.limitations,sourceDate:x.sourceDate,reviewBy:x.reviewBy,verification:x.verification,sourceLinks:x.sourceLinks};
+  if(sensitive.test(JSON.stringify(r)))return null;
+  keys.add(x.theme);rows.push(r);
+ }
+ return {version:1,asOf:p.asOf,rows};
+}
+export function industryThesisHistory(reports,now=Date.now()){
+ const seen=new Map(),bad=new Set(),group=new Map();let invalid=0,conflicts=0,receipts=0;
+ for(const r of (Array.isArray(reports)?reports:[]).slice(0,150)){
+  if(r?.lane!=="INVESTIGATION"||r.status==="UNAVAILABLE"||!marker(r.marker))continue;
+  if(r.industry_validation==="INVALID"){invalid++;continue;}
+  if(r.industry_validation!=="VALID")continue;
+  const p=parseIndustryReview(r.industry_review,now);if(!p){invalid++;continue;}
+  const sig=JSON.stringify(p);if(seen.has(r.marker)){if(seen.get(r.marker).sig!==sig)bad.add(r.marker);continue;}
+  seen.set(r.marker,{p,sig});
+ }
+ for(const [m,{p}] of seen){if(bad.has(m)){conflicts++;continue;}receipts++;for(const r of p.rows){const a=group.get(r.theme)??[];a.push({...r,marker:m,asOf:p.asOf});group.set(r.theme,a);}}
+ const rows=industryThemes.map(theme=>{
+  const a=(group.get(theme.id)??[]).sort((x,y)=>date(y.asOf)-date(x.asOf)||x.marker.localeCompare(y.marker));
+  if(!a.length)return {...theme,review:null,status:"UNASSESSED",history:[]};
+  const r=a[0],sig=x=>{const {marker,...rest}=x;return JSON.stringify(rest);};
+  if(a.some(x=>date(x.asOf)===date(r.asOf)&&sig(x)!==sig(r))){conflicts++;return {...theme,review:null,status:"CONFLICT",history:[]};}
+  const prior=a.find(x=>x.marker===r.priorMarker&&date(x.asOf)<date(r.asOf));
+  const linked=!!prior,requiresPrior=["STRENGTHENED","WEAKENED","UNCHANGED"].includes(r.state);
+  const status=requiresPrior&&!linked?"UNLINKED_REVIEW":date(r.reviewBy)<=now?"REVIEW_DUE":r.state;
+  return {...theme,status,review:{...r,linked},history:a.slice(0,8).map(x=>({marker:x.marker,asOf:x.asOf,state:x.state}))};
+ });
+ return {version:1,receipts,invalid,conflicts,rows,assessed:rows.filter(x=>x.review!==null).length};
+}
+
 function parseAttentionBlock(raw,now){
  try{if(typeof raw!=="string"||raw.length>22000)throw Error();const p=JSON.parse(raw);if(p?.version!==1||!Array.isArray(p.findings)||p.findings.length>4)throw Error();
  const findings=p.findings.map(x=>parseFinding(x,now));
@@ -315,7 +375,8 @@ function parseAttentionBlock(raw,now){
  const ideas=p.ideasToday===undefined?null:parseIdeasEdition(p.ideasToday,now);
  const hotpicks=p.hotpicksV3!==undefined?parseHotpicksV3(p.hotpicksV3,now):p.hotpicksV2===undefined?null:parseHotpicksV2(p.hotpicksV2,now);
  const gaps=p.gapReview===undefined?null:parseGapReview(p.gapReview,now);
- return {findings,validation:"VALID",gap_review:gaps,gap_validation:p.gapReview===undefined?"ABSENT":gaps?"VALID":"INVALID",ideas_today:ideas,ideas_validation:p.ideasToday===undefined?"ABSENT":ideas?"VALID":"INVALID",hotpicks_v2:hotpicks,hotpicks_validation:p.hotpicksV3===undefined&&p.hotpicksV2===undefined?"ABSENT":hotpicks?"VALID":"INVALID"};
+ const industry=p.industryReview===undefined?null:parseIndustryReview(p.industryReview,now);
+ return {findings,validation:"VALID",industry_review:industry,industry_validation:p.industryReview===undefined?"ABSENT":industry?"VALID":"INVALID",gap_review:gaps,gap_validation:p.gapReview===undefined?"ABSENT":gaps?"VALID":"INVALID",ideas_today:ideas,ideas_validation:p.ideasToday===undefined?"ABSENT":ideas?"VALID":"INVALID",hotpicks_v2:hotpicks,hotpicks_validation:p.hotpicksV3===undefined&&p.hotpicksV2===undefined?"ABSENT":hotpicks?"VALID":"INVALID"};
  }catch{return {findings:[],validation:"INVALID"};}
 }
 // Existing public context response includes only excerpts of real report
@@ -326,7 +387,7 @@ export function readAttentionArchive(input,now=Date.now()){
  for(const r of input.reports){
   if(!r||!marker(r.marker)||r.key!=="report:"+r.marker||seen.has(r.marker)||!["INVESTIGATION","MACRO","AI16","EVENTS","CREATOR"].includes(r.lane)||!["PARTIAL","LIMITED","RECOVERED","COMPLETE"].includes(r.status)||!sourceDay(r.report_day))continue;
   seen.add(r.marker);const a=parseAttentionBlock(r.handoff,now);
-  out.push({marker:r.marker,lane:r.lane,status:r.status,report_day:r.report_day,archivedAttention:true,attention_findings:a.findings,attention_validation:a.validation,gap_review:a.gap_review??null,gap_validation:a.gap_validation??"ABSENT"});
+  out.push({marker:r.marker,lane:r.lane,status:r.status,report_day:r.report_day,archivedAttention:true,attention_findings:a.findings,attention_validation:a.validation,gap_review:a.gap_review??null,gap_validation:a.gap_validation??"ABSENT",industry_review:a.industry_review??null,industry_validation:a.industry_validation??"ABSENT"});
  }
  return out;
 }
