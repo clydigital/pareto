@@ -1,5 +1,5 @@
 import {collectKeylessSocial} from "../collectors/keyless-social.ts";
-import {collectKeylessMacro} from "../collectors/keyless-macro.ts";
+import {collectKeylessMacro,tffUrl,stressUrl,parseTff,parseFinancialStress} from "../collectors/keyless-macro.ts";
 // Manual no-write diagnostic. Never prints raw observations, credentials, or content.
 import {boundedText,officialFailure} from "../collectors/official-sources.ts";
 import {csvRows,parseJodi,fetchImfGold} from "../collectors/official-extensions.ts";
@@ -40,8 +40,23 @@ async function keyless(){
   for(const [id,status] of Object.entries(r.statuses))report(id,{lane,status});
  }
 }
+async function macroRepair(){
+ // Only the two previously failed schema checks. No retry, no cache write,
+ // no SEC contact, no credentials. Log bounded structural metadata only.
+ await Promise.all(["tff","financialStress"].map(async id=>{
+  const isTff=id==="tff";let body:string;
+  try{body=await boundedText(isTff?tffUrl():stressUrl(now),fetch,{Accept:isTff?"application/json":"text/csv","User-Agent":"Pareto research (+https://github.com/clydigital/pareto)"},isTff?1800000:400000,undefined,10000);}
+  catch(e){report(id,{status:officialFailure(e)});return;}
+  const shape:any={bytes:Buffer.byteLength(body),html:/^\s*<(?:!doctype|html)/i.test(body)};
+  try{
+   if(isTff){const raw=JSON.parse(body);shape.array=Array.isArray(raw);if(Array.isArray(raw)){shape.rows=raw.length;const columns=["cftc_contract_market_code","market_and_exchange_names","report_date_as_yyyy_mm_dd","open_interest_all","asset_mgr_positions_long","asset_mgr_positions_short","lev_money_positions_long","lev_money_positions_short"];shape.missing=columns.filter(k=>raw.some(r=>!Object.hasOwn(r??{},k)));shape.identities=[...new Set(raw.map(r=>String(r?.cftc_contract_market_code??"")+" | "+String(r?.market_and_exchange_names??"")))].slice(0,12).map(x=>/^[\w .,+&()/-]{1,140}$/.test(x)?x:"UNEXPECTED_IDENTITY");shape.duplicateKeys=raw.length-new Set(raw.map(r=>String(r?.cftc_contract_market_code)+"|"+String(r?.report_date_as_yyyy_mm_dd))).size;shape.numericInvalid=columns.slice(3).filter(k=>raw.some(r=>!/^\d+(?:\.0+)?$/.test(String(r?.[k]??""))));}const p=parseTff(raw,now);report(id,{status:"PARSED",coverage:6-p.missingCodes.length,count:p.rows.length,...shape});}
+   else{const lines=body.replace(/^\uFEFF/,"").trim().split(/\r?\n/);shape.rows=Math.max(0,lines.length-1);shape.headerFields=lines[0]?.split(",").map(x=>x.trim().replace(/^"([^"]*)"$/,"$1")).filter(x=>/^(?:DATE|observation_date|NFCI|ANFCI|STLFSI4)$/.test(x));shape.columnCount=lines[0]?.split(",").length;shape.invalidDates=lines.slice(1).filter(x=>!/^\s*"?\d{4}-\d{2}-\d{2}"?,/.test(x)).length;shape.weekdays=[...new Set(lines.slice(1).map(x=>new Date(x.split(",")[0].trim().replace(/^"([^"]*)"$/,"$1")).getUTCDay()).filter(Number.isFinite))];const p=parseFinancialStress(body,now);report(id,{status:"PARSED",coverage:p.series.filter(s=>s.latest).length,...shape});}
+  }catch(e){report(id,{status:safe(e,["TFF_ENVELOPE","TFF_IDENTITY","TFF_VALUES","STRESS_SCHEMA","STRESS_DATE","STRESS_VALUE"]),...shape});}
+ }));
+}
 const selection=process.env.PARETO_PROBE_SOURCE??"all";
-if(selection==="keyless")await keyless();
+if(selection==="keyless-macro-repair")await macroRepair();
+else if(selection==="keyless")await keyless();
 else if(selection==="imf-ecb-full")await Promise.all([imf(),ecb(true)]);
 else if(selection==="imf")await imf();
 else if(selection==="ecb-full")await ecb(true);
