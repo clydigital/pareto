@@ -1214,7 +1214,7 @@ function brainPanel(){
 }
 const deskLanes=[["MACRO","Market pulse"],["INVESTIGATION","What it means / next tests"],["EVENTS","Material developments"],["AI16","AI & company risk"],["CREATOR","Creator insights"]];
 function laneReport(lane,now=Date.now()){
- const reports=(snapshot.researchVault?.reports??[]).filter(r=>r.lane===lane).slice().sort((a,b)=>b.report_day.localeCompare(a.report_day)||(Date.parse(b.loggedAt)||0)-(Date.parse(a.loggedAt)||0)||a.marker.localeCompare(b.marker));
+ const reports=(snapshot.researchVault?.reports??[]).filter(r=>r.lane===lane&&!(lane==="INVESTIGATION"&&typeof r.title==="string"&&r.title.startsWith("Pareto Investigation — SentiSense supplemental evidence — "))).slice().sort((a,b)=>b.report_day.localeCompare(a.report_day)||(Date.parse(b.loggedAt)||0)-(Date.parse(a.loggedAt)||0)||a.marker.localeCompare(b.marker));
  const latest=reports[0]??null,usable=reports.find(r=>r.status!=="UNAVAILABLE"&&(r.body||r.report_url))??latest;
  const day=usable?.report_day;
  const today=new Date(now+8*3600000).toISOString().slice(0,10);
