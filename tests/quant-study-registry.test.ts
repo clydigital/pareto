@@ -6,15 +6,15 @@ import {runInNewContext} from "node:vm";
 const app=readFileSync(new URL("../web/app.js",import.meta.url),"utf8");
 const registry=readFileSync(new URL("../docs/PARETO_QUANT_STUDY_REGISTRY.md",import.meta.url),"utf8");
 const contract=readFileSync(new URL("../docs/PARETO_SCHEDULED_EVIDENCE_CONTRACT.md",import.meta.url),"utf8");
-const ids=["QUANT-RETRO-CAPITULATION-QQQ-v1","QUANT-RETRO-CREDIT-EQUITY-v1","QUANT-RETRO-DOLLAR-STREAK-v1","QUANT-RETRO-PRODUCTIVITY-TIGHTENING-v1"];
-test("retrospective registry renders exactly four documented research protocols and no invented outcomes",()=>{
+const ids=["QUANT-RETRO-CAPITULATION-QQQ-v1","QUANT-RETRO-CREDIT-EQUITY-v1","QUANT-RETRO-DOLLAR-STREAK-v1","QUANT-RETRO-PRODUCTIVITY-TIGHTENING-v1","QUANT-RETRO-SECTOR-LEADERSHIP-REBOUND-v1","QUANT-RETRO-SECTOR-CREDIT-REBOUND-HYG-LQD-v1"];
+test("retrospective registry renders six documented research protocols and no invented outcomes",()=>{
  const code=app.slice(app.indexOf("function registeredQuantStudiesPanel(){"),app.indexOf("function quantPage(){"));
  const rendered=runInNewContext(code+"\nregisteredQuantStudiesPanel()",{
   esc:String,card:(title:string,body:string,note:string)=>title+body+note,
   table:(headers:string[],rows:string[][])=>headers.join("|")+rows.map(r=>r.join("|")).join("\n")
  });
  for(const id of ids){assert.equal(rendered.split(id).length,2);assert.ok(registry.includes(id));}
- assert.match(rendered,/4 registered protocols/);
+ assert.match(rendered,/6 registered protocols/);
  assert.match(rendered,/Registration is not execution or validation/);
  assert.match(rendered,/dated Investigation reports/);
  assert.doesNotMatch(rendered,/win rate|qualified signal|historical return:|probability:|data:image/);
