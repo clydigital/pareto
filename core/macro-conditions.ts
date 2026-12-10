@@ -48,6 +48,35 @@ function metric(id:string,label:string,rows:{date:string;value:number;source:str
  };
  return {id,label,value:last?.value??null,unit:"percent",date:last?.date??null,status,source:last?.source??"Not connected",url:last?.url??null,change1:delta(1),change3:delta(3),change5:delta(5),changeUnit:"bps"};
 }
+
+const LIQUIDITY_SPECS=[["FED_ASSETS","WALCL"],["US_TGA","WTREGEN"],["US_RRP","RRPONTSYD"],["US_RESERVES","WRESBAL"]] as const;
+const liquidRound=(v:number)=>Math.round(v*1000)/1000;
+// Weekly proxy uses Wednesday WALCL, week-average WTREGEN, and Wednesday RRP.
+// All values already normalized to USD billions. WRESBAL is a cross-check, not a subtraction.
+export function systemLiquidity(observations:Datum[],now:Date){
+ const maps=LIQUIDITY_SPECS.map(([id,ticker])=>{
+  const rows=new Map<string,Datum>(),conflicts=new Set<string>();
+  for(const r of observations.filter(x=>x.id===id&&x.unit==="usd_billions"&&x.url==="https://fred.stlouisfed.org/series/"+ticker&&num(x.value)&&x.value>=0&&day(x.date)&&Number.isFinite(stamp(x.publishedAt))&&stamp(x.publishedAt)<=+now&&Date.parse(x.date)<=stamp(x.publishedAt)).sort((a,b)=>stamp(a.publishedAt)-stamp(b.publishedAt))){
+   const p=rows.get(r.date);if(p&&p.publishedAt===r.publishedAt&&p.value!==r.value)conflicts.add(r.date);else if(!p||stamp(r.publishedAt)>stamp(p.publishedAt)){rows.set(r.date,r);conflicts.delete(r.date);}
+  }
+  for(const d of conflicts)rows.delete(d);return rows;
+ });
+ const [assets,tga,rrp,reserves]=maps;
+ const history=[...assets.keys()].filter(d=>new Date(d).getUTCDay()===3&&tga.has(d)&&rrp.has(d)).sort().map(date=>{
+  const a=assets.get(date)!.value,t=tga.get(date)!.value,r=rrp.get(date)!.value;
+  return {date,assets:a,tga:t,rrp:r,net:liquidRound(a-t-r),reserves:reserves.get(date)?.value??null};
+ });
+ const last=history.at(-1)??null;
+ const change=(weeks:number)=>{
+  if(!last)return null;const target=new Date(Date.parse(last.date)-weeks*7*86400000).toISOString().slice(0,10),old=history.find(x=>x.date===target);
+  if(!old)return null;
+  const a=liquidRound(last.assets-old.assets),t=liquidRound(old.tga-last.tga),r=liquidRound(old.rrp-last.rrp);
+  return {from:target,net:liquidRound(a+t+r),assets:a,tga:t,rrp:r,reserves:last.reserves===null||old.reserves===null?null:liquidRound(last.reserves-old.reserves)};
+ };
+ const sources=LIQUIDITY_SPECS.map(([id,ticker],i)=>{const latest=[...maps[i].values()].sort((a,b)=>a.date.localeCompare(b.date)).at(-1);return {id,ticker,date:latest?.date??null,value:latest?.value??null,observedAt:latest?.publishedAt??null};});
+ return {version:1,basis:"WEDNESDAY_MIXED_BASIS_USD_BN",asOf:last?.date??null,status:!last?"UNAVAILABLE":+now-Date.parse(last.date)>9*86400000?"STALE_OR_LAGGED":"LATEST_STORED_WEEK",latest:last,changes:{w1:change(1),w4:change(4),w13:change(13)},history:history.slice(-52),sources};
+}
+
 export function macroConditions(raw:unknown,now:Date){
  const input=obj(raw),nominal=parseNominal(input.nominal,now),extra=parseExtra(input.observations,now);
  const url=nominal?.provider==="US Treasury"?"https://home.treasury.gov/treasury-daily-interest-rate-xml-feed":"https://financialmodelingprep.com/developer/docs/stable/treasury-rates";
@@ -71,5 +100,5 @@ export function macroConditions(raw:unknown,now:Date){
  const be5=new Map((series.get("US05Y_BREAKEVEN_PROXY")??[]).map(r=>[r.date,r]));
  const forward=(series.get("US10Y_BREAKEVEN_PROXY")??[]).flatMap(x=>{const y=be5.get(x.date);return y&&x.value>-100&&y.value>-100?[{date:x.date,value:rounded(100*(Math.pow(Math.pow(1+x.value/100,10)/Math.pow(1+y.value/100,5),.2)-1)),source:"Matched Treasury nominal-minus-real · forward proxy",url:x.url}]:[];});
  const metrics=[metric("US02Y_REAL_EST","US 2Y estimated real rate · monthly proxy",monthlyReal,now,"monthly"),metric("US5Y5Y_INFLATION_PROXY","US 5Y5Y inflation · Treasury-derived proxy",forward,now,"daily"),...rates.map(([id,l])=>metric(id,l,series.get(id)??[],now,"daily")),...derived.map(([id,l])=>metric(id,l,series.get(id)??[],now,"daily")),...specs.map(([id,l,unit,freq])=>({...metric(id,l,series.get(id)??[],now,freq),unit,changeUnit:unit==="usd_billions"?"USD bn":"bps"}))];
- return {metrics,coverage:{available:metrics.filter(m=>m.value!==null&&m.status!=="STALE_OR_LAGGED").length,recovered:metrics.filter(m=>m.value!==null).length,lagged:metrics.filter(m=>m.value!==null&&m.status==="STALE_OR_LAGGED").length,missing:metrics.filter(m=>m.value===null).length,total:metrics.length},note:"Published observations, not live bond quotes. FRED current-vintage observations are known by retrieval time, not exact original release timestamps or backtest vintages. Spreads require matching dates. Nominal-minus-real is an inflation-compensation proxy, not pure inflation expectations."};
+ return {metrics,liquidity:systemLiquidity(extra,now),coverage:{available:metrics.filter(m=>m.value!==null&&m.status!=="STALE_OR_LAGGED").length,recovered:metrics.filter(m=>m.value!==null).length,lagged:metrics.filter(m=>m.value!==null&&m.status==="STALE_OR_LAGGED").length,missing:metrics.filter(m=>m.value===null).length,total:metrics.length},note:"Published observations, not live bond quotes. FRED current-vintage observations are known by retrieval time, not exact original release timestamps or backtest vintages. Spreads require matching dates. Nominal-minus-real is an inflation-compensation proxy, not pure inflation expectations."};
 }
