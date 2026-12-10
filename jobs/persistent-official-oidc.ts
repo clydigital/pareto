@@ -1,3 +1,4 @@
+import {collectPizzinoBtc} from "../collectors/pizzino-btc.ts";
 import {collectQuantPublic} from "../collectors/quant-public.ts";
 import {collectKeylessMacro} from "../collectors/keyless-macro.ts";
 import {collectKeylessSocial} from "../collectors/keyless-social.ts";
@@ -187,6 +188,7 @@ try{
  if(l.officialDue){try{const e=await collectEcbReference(market.cache,fetch,new Date());market.cache=e.cache;await stage("ECB_REFERENCE_FX",e.status);}catch{await stage("ECB_REFERENCE_FX","FAILED");}}
  if(l.officialDue&&Date.now()-workerStarted<390000){try{const p=await collectPublicOpportunities(market.cache,fetch,new Date());market.cache=p.cache;await stage("PUBLIC_OPPORTUNITIES","CHECKED",Object.entries(p.statuses).map(([k,v])=>k+" "+v).join(" · "));}catch{await stage("PUBLIC_OPPORTUNITIES","FAILED");}}
  if(l.officialDue&&Date.now()-workerStarted<390000){try{const q=await collectOfficialExtensions(market.cache,fetch,new Date(),process.env.SEC_USER_AGENT);market.cache=q.cache;await stage("OFFICIAL_EXTENSIONS","CHECKED",Object.entries(q.statuses).map(([k,v])=>k+" "+v).join(" · "));}catch{await stage("OFFICIAL_EXTENSIONS","FAILED");}}
+ if((l.marketDue||l.officialDue)&&!recovery&&Date.now()-workerStarted<350000){try{const p=await collectPizzinoBtc(market.cache,fetch,new Date());market.cache=p.cache;await stage("PIZZINO_BTC",p.status);}catch{await stage("PIZZINO_BTC","FAILED");}}
  if(l.officialDue&&!recovery&&Date.now()-workerStarted<365000){try{const q=await collectQuantPublic(market.cache,fetch,new Date());market.cache=q.cache;await stage("QUANT_PUBLIC","CHECKED",Object.entries(q.status).map(([a,b])=>a+" "+b).join(" · "));}catch{await stage("QUANT_PUBLIC","FAILED");}}
  await stage("OFFICIAL_MACRO",l.officialDue?"ATTEMPTED":"NOT_DUE","receipts "+receipt.results.length+" · unavailable/deferred "+receipt.results.filter(r=>!["CACHED","UPDATED","UNCHANGED"].includes(r.status)).length);
   // Optional licensed news discovery uses existing private lane and remaining time budget.
