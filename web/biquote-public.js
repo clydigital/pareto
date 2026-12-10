@@ -248,12 +248,12 @@ export function parseBiquoteFourHour(raw,symbol,now=Date.now()){
 }
 const optionalReaders=new Map();
 export async function readBiquoteExtra(symbol,interval,transport=fetch,clock=()=>Date.now()){
- if(!technicalLabel(symbol)||!(interval==="4h"||interval==="1d"&&Object.hasOwn(BROKER_EXTRA_SYMBOLS,symbol)))return {status:"UNAVAILABLE",result:null};
+ if(!technicalLabel(symbol)||!(interval==="1d"&&Object.hasOwn(BROKER_EXTRA_SYMBOLS,symbol)))return {status:"UNAVAILABLE",result:null};
  const key=symbol+"|"+interval;
  if(!optionalReaders.has(key))optionalReaders.set(key,boundedReader(async(t,c)=>{
-  const u=new URL("https://biquote.io/api/"+symbol+"/ohlc");u.searchParams.set("interval",interval);u.searchParams.set("limit",interval==="4h"?"180":"500");
-  const raw=await boundedJson(u.href,t,interval==="4h"?150000:350000);
-  return {result:interval==="4h"?parseBiquoteFourHour(raw,symbol,c()):parseBiquoteTechnical(raw,symbol,c())};
+  const u=new URL("https://biquote.io/api/"+symbol+"/ohlc");u.searchParams.set("interval",interval);u.searchParams.set("limit","500");
+  const raw=await boundedJson(u.href,t,350000);
+  return {result:parseBiquoteTechnical(raw,symbol,c())};
  },30*60000,{status:"UNAVAILABLE",result:null}));
  return optionalReaders.get(key)(transport,clock);
 }
