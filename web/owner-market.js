@@ -145,7 +145,7 @@ async function request(path,t=null,body=null){
  const headers={apikey:PUBLIC_KEY,...(t?{Authorization:"Bearer "+t}:{}),...(body?{"Content-Type":"application/json"}:{})};
  const r=await fetch(PROJECT+path,{headers,method:body?"POST":"GET",...(body?{body:JSON.stringify(body)}:{}),cache:"no-store",credentials:"omit",redirect:"error",signal:AbortSignal.timeout(15000)});
  if(!r.ok){const err=Error("Owner read rejected");err.status=r.status;throw err;}const reader=r.body?.getReader();if(!reader)throw Error("Missing owner response");
- let size=0,bodyText="";const decoder=new TextDecoder();try{while(true){const v=await reader.read();if(v.done)break;size+=v.value.length;if(size>2100000)throw Error("Owner response too large");bodyText+=decoder.decode(v.value,{stream:true});}return JSON.parse(bodyText+decoder.decode());}
+ let size=0,bodyText="";const decoder=new TextDecoder();try{while(true){const v=await reader.read();if(v.done)break;size+=v.value.length;if(size>3000000)throw Error("Owner response too large");bodyText+=decoder.decode(v.value,{stream:true});}return JSON.parse(bodyText+decoder.decode());}
  finally{await reader.cancel().catch(()=>{});}
 }
 async function ownerRow(t){
