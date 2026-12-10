@@ -10,7 +10,7 @@ const fmt=(v:unknown)=>typeof v==="number"?v.toFixed(2):"—";
 const session="2026-12-04",source="Massive unadjusted completed closes";
 const row=(symbol:string,ret:number,s=session,src=source)=>({symbol,session:s,source:src,status:"COMPLETED_CLOSE",close:100,returns:{1:ret/5,3:ret/2,5:ret}});
 const fixture={expectedSession:session,rows:[],bulkMarket:{session,source,rows:[row("SPY",2),row("RSP",1),row("QQQ",3),row("XLK",5),row("XLP",-2),row("XLU",0),row("XLY",9,"2026-12-03"),row("XLV",7,session,"Other"),row("XLF",3),row("XLF",4)]}};
-const evaluate=(data:unknown,expr:string)=>runInNewContext(app.slice(start,end)+"\n"+expr,{snapshot:data,esc,fmt,tone:(v:number)=>v>0?"up":v<0?"down":"muted",btn:(label:string)=>label,table:(_heads:unknown,rows:unknown)=>JSON.stringify(rows),card:(_t:unknown,b:unknown)=>b});
+const evaluate=(data:unknown,expr:string)=>runInNewContext(app.slice(app.indexOf("const sentiPrefix="),app.indexOf("function sentiSensePanel("))+"\n"+app.slice(start,end)+"\n"+expr,{snapshot:data,esc,fmt,tone:(v:number)=>v>0?"up":v<0?"down":"muted",btn:(label:string)=>label,table:(_heads:unknown,rows:unknown)=>JSON.stringify(rows),card:(_t:unknown,b:unknown)=>b});
 test("XL absolute and benchmark comparisons use one source, session and distinct instruments",()=>{
  const m=evaluate(fixture,'xlComparisonModel(snapshot,5,"SPY")');
  assert.equal(m.rows[0].s,"XLK");assert.equal(m.rows[0].values[5],3);
