@@ -87,3 +87,15 @@ test("collection mood responds to matched tape, participation, leadership and cr
  const mixed=make({...returns,IWM:0,SMH:0});
  assert.equal(evaluate(mixed,"paretoMarketMood(snapshot).label"),"Mixed / transitional");
 });
+
+test("mood panel separates weak conditions from dated transition evidence",()=>{
+ const returns={SPY:-2,RSP:-3,IWM:-4,QQQ:-2,SMH:-5,XLY:-3,XLP:-1,HYG:-1,LQD:0};
+ const base={...fixture,marketAccess:"CONNECTED",privateMarket:{revision:1},bulkMarket:{session,source,rows:Object.entries(returns).map(([s,r])=>row(s,r))}};
+ const render=(data:unknown)=>evaluate(data,"paretoMarketMoodPanel(snapshot,true)");
+ assert.match(render(base),/Weak risk appetite/);assert.match(render(base),/Not verified for this session/);
+ const receipt=(date:string,state:string,transition:string)=>({...base,quantRetrospective:{session,rows:[{id:"QUANT-RETRO-MARKET-MOOD-TRANSITIONS-v1",status:"MEASURED_UNQUALIFIED",measurement:{current:{date,state,transition}}}]}});
+ assert.match(render(receipt(session,"OFF","MIXED_TO_OFF")),/Weakness broadening/);
+ assert.doesNotMatch(render(receipt("2026-12-03","OFF","MIXED_TO_OFF")),/Weakness broadening/);
+ assert.doesNotMatch(render(receipt(session,"ON","MIXED_TO_ON")),/Risk appetite strengthening/);
+ assert.match(render({...receipt(session,"OFF","MIXED_TO_OFF"),marketAccess:"SIGNED_OUT"}),/Not verified for this session/);
+});
