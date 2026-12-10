@@ -1,10 +1,10 @@
 // Separate monthly retrospective experiment. No live signal, order or rank mutation.
 export type MonthlyPoint={month:string;value:number};
 const idx=(s:string)=>Number(s.slice(0,4))*12+Number(s.slice(5,7))-1;
-const valid=(a:readonly MonthlyPoint[],positive=true)=>a.length>0&&a.every((p,i)=>/^\d{4}-(0[1-9]|1[0-2])$/.test(p.month)&&Number.isFinite(p.value)&&(!positive||p.value>0)&&(i===0||idx(p.month)===idx(a[i-1].month)+1));
+const valid=(a:readonly MonthlyPoint[],positive=true,contiguous=true)=>a.length>0&&a.every((p,i)=>/^\d{4}-(0[1-9]|1[0-2])$/.test(p.month)&&Number.isFinite(p.value)&&(!positive||p.value>0)&&(i===0||(contiguous?idx(p.month)===idx(a[i-1].month)+1:idx(p.month)>idx(a[i-1].month))));
 export const DCA_PROTOCOL="QUANT-RETRO-DCA-CONFIRMATION-MONTHLY-v1";
 export function monthlyDcaStudy(asset:readonly MonthlyPoint[],cpi:readonly MonthlyPoint[],yields:readonly MonthlyPoint[],benchmark:readonly MonthlyPoint[]=[]){
- if(!valid(asset)||!valid(cpi)||!valid(yields,false)||yields.some(p=>p.value< -5||p.value>30)||benchmark.length&&!valid(benchmark))throw Error("INVALID_MONTHLY_SERIES");
+ if(!valid(asset)||!valid(cpi,true,false)||!valid(yields,false,false)||yields.some(p=>p.value< -5||p.value>30)||benchmark.length&&!valid(benchmark))throw Error("INVALID_MONTHLY_SERIES");
  const cp=new Map(cpi.map(p=>[idx(p.month),p.value])),rates=new Map(yields.map(p=>[idx(p.month),p.value])),bm=new Map(benchmark.map(p=>[idx(p.month),p.value]));
  const close=asset.map(p=>p.value),episodes:{peak:number;start:number;end:number|null}[]=[];let peak=0,active:{peak:number;start:number;end:number|null}|null=null;
  for(let i=1;i<close.length;i++){if(active){if(close[i]>=close[active.peak]){active.end=i;episodes.push(active);active=null;peak=i;}}else if(close[i]>=close[peak])peak=i;else if(close[i]<=close[peak]*.8)active={peak,start:i,end:null};}
