@@ -68,3 +68,22 @@ test("sentiment presentation distinguishes no edge, disagreement, agreement and 
  assert.equal(view(null,"HOTTER","PRICE UNAVAILABLE").reading.label,"Price missing");
  assert.equal(view(2,"HOTTER","OLDER / UNMATCHED").reading.label,"Dates differ");
 });
+
+
+test("collection mood responds to matched tape, participation, leadership and credit without a sentiment packet",()=>{
+ const returns={SPY:2,RSP:3,IWM:4,QQQ:2,SMH:5,XLY:3,XLP:1,HYG:1,LQD:0};
+ const make=(v:Record<string,number>)=>({...fixture,bulkMarket:{session,source,rows:Object.entries(v).map(([s,r])=>row(s,r))}});
+ const good=make(returns),bad=make(Object.fromEntries(Object.entries(returns).map(([s,v])=>[s,-v])));
+ assert.equal(evaluate(good,"paretoMarketMood(snapshot).label"),"Risk-on leaning");
+ assert.equal(evaluate(bad,"paretoMarketMood(snapshot).label"),"Risk-off leaning");
+ assert.equal(evaluate(good,"paretoMarketMood(snapshot).coverage"),4);
+ const missing={...good,bulkMarket:{...good.bulkMarket,rows:good.bulkMarket.rows.filter(r=>r.symbol!=="HYG")}};
+ assert.equal(evaluate(missing,"paretoMarketMood(snapshot).label"),"Insufficient coverage");
+ const stale={...good,bulkMarket:{...good.bulkMarket,rows:good.bulkMarket.rows.map(r=>r.symbol==="LQD"?{...r,session:"2026-12-03"}:r)}};
+ assert.equal(evaluate(stale,"paretoMarketMood(snapshot).groups[3].state"),"Unavailable");
+ const mismatched={...good,bulkMarket:{...good.bulkMarket,rows:good.bulkMarket.rows.map(r=>r.symbol==="RSP"?{...r,source:"other"}:r)}};
+ assert.equal(evaluate(mismatched,"paretoMarketMood(snapshot).label"),"Insufficient coverage");
+ assert.equal(evaluate({...good,publicResearch:true},"paretoMarketMood(snapshot).label"),"Unavailable");
+ const mixed=make({...returns,IWM:0,SMH:0});
+ assert.equal(evaluate(mixed,"paretoMarketMood(snapshot).label"),"Mixed / transitional");
+});
