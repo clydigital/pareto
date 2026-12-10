@@ -49,3 +49,54 @@ export function relativeOpportunity(bars:readonly WatchBar[],benchmark:readonly 
  const byDate=new Map(benchmark.map(x=>[x.date,x.close])),matched=bars.filter(x=>byDate.has(x.date)),last=matched.at(-1);
  return [20,63,126,252].map(h=>{const base=matched.at(-h-1);if(!last||!base||last.date!==bars.at(-1)?.date)return {horizonMatchedSessions:h,assetPct:null,benchmarkPct:null,relativePct:null};const a=last.close/base.close,b=byDate.get(last.date)!/byDate.get(base.date)!;return {horizonMatchedSessions:h,assetPct:100*(a-1),benchmarkPct:100*(b-1),relativePct:pct(a,b)};});
 }
+
+// Landmark matching is descriptive, not an estimated live probability. Prior episodes
+// are examined at the same elapsed age and observed maximum depth band, never at final trough.
+export function landmarkRecovery(closes:readonly number[],threshold=.10,horizons:readonly number[]=[20,60,120,252]){
+ const valid=closes.length>1&&closes.every(x=>Number.isFinite(x)&&x>0);
+ const empty=(status:string)=>({status,age:null,depthBand:null,nAge:0,nMatched:0,rows:[],forecast:null});
+ if(!valid||threshold<=0||threshold>=1)return empty("INVALID_INPUT");
+ let peak=0,active:{peak:number;start:number}|null=null;
+ const prior:{peak:number;start:number;end:number}[]=[];
+ for(let i=1;i<closes.length;i++){
+  if(active){if(closes[i]>=closes[active.peak]){if(active.peak>0)prior.push({...active,end:i});active=null;peak=i;}}
+  else if(closes[i]>=closes[peak])peak=i;
+  else if(closes[i]<=closes[peak]*(1-threshold))active={peak,start:i};
+ }
+ if(!active)return empty("NO_ACTIVE_EPISODE");
+ if(active.peak===0)return empty("BOUNDARY_PEAK");
+ const last=closes.length-1,age=last-active.start;
+ const depth=(p:number,s:number,e:number)=>100*(1-Math.min(...closes.slice(s,e+1))/closes[p]);
+ const band=(x:number)=>Math.min(50,Math.floor((x+1e-9)/10)*10);
+ const currentBand=band(depth(active.peak,active.start,last));
+ const aged=prior.filter(e=>e.end-e.start>age);
+ const matched=aged.filter(e=>band(depth(e.peak,e.start,e.start+age))===currentBand);
+ const rows=horizons.map(h=>{
+  let underwater=0,newLow=0,reclaim=0,midpointEligible=0,firstLow=0,firstMid=0,neither=0;
+  for(const e of matched){const j=e.start+age,stop=Math.min(e.end,j+h),low=Math.min(...closes.slice(e.start,j+1)),mid=(closes[e.peak]+low)/2;
+   const below=closes[j]<mid;if(below)midpointEligible++;
+   let lowAt=-1,midAt=-1;
+   for(let k=j+1;k<=stop;k++){if(lowAt<0&&closes[k]<low)lowAt=k;if(below&&midAt<0&&closes[k]>=mid)midAt=k;}
+   if(e.end>j+h)underwater++;if(lowAt>=0)newLow++;if(midAt>=0)reclaim++;
+   if(below){if(lowAt>=0&&(midAt<0||lowAt<midAt))firstLow++;else if(midAt>=0)firstMid++;else neither++;}
+  }
+  return {horizonSessions:h,n:matched.length,stillUnderwater:underwater,freshLow:newLow,midpointEligible,midpointReclaims:reclaim,firstLow,firstMidpoint:firstMid,neither,forecast:null,status:matched.length<20?"INSUFFICIENT_SAMPLE":"DESCRIPTIVE_UNVALIDATED"};
+ });
+ return {status:matched.length<20?"INSUFFICIENT_SAMPLE":"DESCRIPTIVE_UNVALIDATED",age,depthBand:currentBand,nAge:aged.length,nMatched:matched.length,rows,forecast:null};
+}
+export type CashYieldPoint={date:string;value:number};
+const DAY=86400000;
+// Previous observation, carried forward up to seven calendar days. Current vintage,
+// 3-month constant-maturity annualized yield, hypothetical accrual only, not bill total return.
+export function cashCarryOpportunity(bars:readonly WatchBar[],yields:readonly CashYieldPoint[]){
+ const nullRow=(h:number)=>({horizonBars:h,assetPct:null,cashCarryPct:null,relativePct:null,status:"UNAVAILABLE"});
+ const out=[20,63,126,252];
+ if(yields.length<2||yields.some((x,i)=>!Number.isFinite(Date.parse(x.date))||!Number.isFinite(x.value)||x.value< -5||x.value>30||(i>0&&x.date<=yields[i-1].date)))return out.map(nullRow);
+ return out.map(h=>{const start=bars.at(-h-1),end=bars.at(-1);if(!start||!end)return nullRow(h);
+  const a=Date.parse(start.date),b=Date.parse(end.date);if(!Number.isFinite(a)||!Number.isFinite(b)||b<=a)return nullRow(h);
+  let log=0,j=0;
+  for(let day=a;day<b;day+=DAY){while(j+1<yields.length&&Date.parse(yields[j+1].date)<day)j++;const lag=(day-Date.parse(yields[j].date))/DAY;if(lag<1||lag>7)return nullRow(h);log+=Math.log1p(yields[j].value/100)/365;}
+  const asset=end.close/start.close,cash=Math.exp(log);
+  return {horizonBars:h,assetPct:100*(asset-1),cashCarryPct:100*(cash-1),relativePct:pct(asset,cash),status:"HYPOTHETICAL_CURRENT_VINTAGE"};
+ });
+}

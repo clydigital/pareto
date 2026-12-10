@@ -1,6 +1,6 @@
 import {boundedText,officialFailure} from "./official-sources.ts";
 import type {Point} from "../core/quant-retro.ts";
-const groups={daily:["DTWEXBGS","DFEDTARL","DFEDTARU","DGS10","DFII10"],quarterly:["OPHNFB","ULCNFB"]} as const;
+const groups={daily:["DTWEXBGS","DFEDTARL","DFEDTARU","DGS10","DFII10","DGS3MO"],quarterly:["OPHNFB","ULCNFB"]} as const;
 const DAY=86400000;
 const valid=(d:string)=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
 export function parseQuantPublic(raw:string,ids:readonly string[],now:Date){
