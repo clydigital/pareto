@@ -108,3 +108,11 @@ test("established cache prioritizes stale verified study histories without expan
  }
  assert.equal(refreshed.size,9);assert.equal(quantReadiness(histories,sessionNow).readyForReview,9);
 });
+
+test("stale core Compass histories receive the three reserved repair slots before other stale study symbols",()=>{
+ const at=new Date("2026-12-09T02:00:00Z"),histories:Record<string,unknown>=Object.fromEntries(HISTORY.map(s=>[s,{}]));
+ const lastTried:Record<string,string>={};
+ for(const s of QUANT_UNIVERSE){histories[s]=make(s,1005);lastTried["history|"+s]=new Date(+at-(["SPY","QQQ","GLD","SMH"].includes(s)?13:36)*3600000).toISOString();}
+ const p=planHostedMarket({entries:{"market-pilot":{value:{history:histories,lastTried}}}},at);
+ assert.equal(p.length,6);assert.ok(p.slice(0,3).every(j=>j.lane==="history"&&["SPY","QQQ","GLD","SMH"].includes(j.symbol)));assert.equal(new Set(p.map(j=>j.key)).size,6);
+});
