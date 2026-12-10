@@ -3,7 +3,7 @@
  * No browser/Next.js dependency, no scheduled acquisition, no silent fallback. */
 import {expectedHomeEtfSession,nasdaqCompletedHistoryBounds} from "../core/bluebelly-home-etf-history.ts";
 import {scheduledUsEquityCloseHourET,usEquitySessionCalendarBasis} from "../core/bluebelly-us-equity-trading-calendar.ts";
-export const PILOT_ETFS=["SPY","RSP","QQQ","IWM","SMH","SOXX","GLD","UUP","XLB","XLC","XLE","XLF","XLI","XLK","XLP","XLRE","XLU","XLV","XLY","SHY","IEF","TLT","TIP","HYG","LQD"] as const;
+export const PILOT_ETFS=["SPY","RSP","QQQ","IWM","SMH","SOXX","GLD","UUP","XLB","XLC","XLE","XLF","XLI","XLK","XLP","XLRE","XLU","XLV","XLY","SHY","IEI","IEF","TLT","TIP","HYG","LQD"] as const;
 export type PilotEtf=typeof PILOT_ETFS[number];
 // Deliberately bounded additions; NUKZ is an ETF, not an operating company.
 export const EXTRA_HISTORY_SYMBOLS=["TSLA","TTWO","XYL","SMR","GRAB","NUKZ","NVDA","MSFT"] as const;
