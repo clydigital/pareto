@@ -39,3 +39,16 @@ test("Adanos supplements the existing sentiment card only for authenticated owne
  assert.doesNotMatch(render({...snapshot,marketAccess:"READ_FAILED"}),/Adanos|TEST/);
  assert.doesNotMatch(render({...snapshot,adanosSentiment:{rows:[{...snapshot.adanosSentiment.rows[0],expiresAt:0}]}}),/TEST/);
 });
+
+
+test("Sector sentiment survives unrelated briefing churn and ticker-only packets",()=>{
+ const parser=app.slice(app.indexOf("const sentiPrefix="),app.indexOf("function sentiSensePanel("));
+ const now=Date.parse("2026-12-10T06:00:00Z");
+ const sector={kind:"SECTOR",label:"XLK",asOf:"2026-12-09",stance:"UNKNOWN",relativeTone:"IN_LINE",windowDays:7,note:"Fixture sector evidence"};
+ const ticker={kind:"TICKER",label:"NVDA",asOf:"2026-12-09",stance:"BEARISH",note:"Fixture ticker evidence"};
+ const report=(marker:string,rows:unknown[],loggedAt:string)=>({lane:"INVESTIGATION",report_day:"2026-12-10",marker,status:"PARTIAL",loggedAt,body:"PARETO_SENTISENSE_V1 "+JSON.stringify({version:1,rows})});
+ const older=report("sector",[sector],"2026-12-10T04:00:00Z"),newer=report("ticker",[ticker],"2026-12-10T05:00:00Z");
+ const vault={reports:[newer,...Array.from({length:4},(_,i)=>({...newer,marker:"unrelated"+i,body:"No sentiment packet"}))],sentimentReports:[older,newer]};
+ const {all,selected,general}=runInNewContext(parser+"\nconst all=sentiSenseReports(vault);({all,selected:readSentiSense(all,'2026-12-09',now,'SECTOR'),general:readSentiSense(all,'2026-12-09',now)})",{vault,now});
+ assert.equal(all.length,6);assert.equal(selected.marker,"sector");assert.equal(selected.rows[0].freshness,"MATCHED SESSION");assert.equal(general.marker,"ticker");
+});
