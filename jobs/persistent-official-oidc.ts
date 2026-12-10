@@ -93,6 +93,15 @@ async function seedIfPending(){
   await publish(l,next,now);
   return true;
  }
+ if(l.seed?.kind==="OFFICIAL_MACRO_REFRESH"){
+  if(!/^macro-refresh-[0-9]{8}-[0-9]{4}$/.test(l.seed.id??"")||Object.keys(l.seed).sort().join(",")!=="id,kind")throw Error("Invalid macro refresh seed");
+  await writeFile(join(dir,"official-cache.json"),JSON.stringify(l.payload),{mode:0o600});
+  const receipt=await officialRefresh(dir,process.env,fetch,()=>new Date(),Date.now()+210000);
+  const next=JSON.parse(await readFile(join(dir,"official-cache.json"),"utf8"));
+  await stage("OFFICIAL_MACRO","CHECKED",receipt.results.filter(r=>/^(treasury|DFII10|DFEDTARU|BAML|de2y|jgb2y)/.test(r.id)).map(r=>r.id+" "+r.status).join(" · "));
+  await publish(l,{...next,connectorSeedId:l.seed.id,officialReceipt:receipt},new Date());
+  return true;
+ }
  const seed=importMarketSeed(l.payload,l.seed,now);
  const r=await publish(l,seed.payload,now);
  console.log(JSON.stringify({status:r.status,revision:r.revision,lane:"connector_seed",results:seed.results}));
