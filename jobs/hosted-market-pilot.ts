@@ -99,7 +99,10 @@ export function planHostedMarket(cache:unknown,now:Date){
  // A bounded recovery phase substitutes at most three study freshness/provenance repairs for
  // lower-priority history work, preserving one non-reserved history slot
  // and the existing quote allocation. No extra requests or shorter cooldown.
- const repairJobs=coreEstablished?h.filter(j=>studyRepairs.has(j.symbol)).sort(order).slice(0,Math.min(3,reserve-1)):[];
+ // Restore the primary Compass index/metal native inputs first when stale.
+// Keep the three-study-repair cap, cooldown, quote capacity and remaining
+// history slot; a failed core attempt still rotates out under the same gate.
+ const repairJobs=coreEstablished?h.filter(j=>studyRepairs.has(j.symbol)).sort((a,b)=>Number(compassHistory.has(b.symbol))-Number(compassHistory.has(a.symbol))||order(a,b)).slice(0,Math.min(3,reserve-1)):[];
  const selectedProtected=repairJobs.length?[...repairJobs,...protectedJobs.filter(j=>!repairJobs.includes(j))].slice(0,reserve-1):protectedJobs;
  const queue=repairJobs.length?[...new Set([...rest,...protectedJobs])].filter(j=>!selectedProtected.includes(j)):rest;
  const chosen=[...selectedProtected,...queue.splice(0,reserve-selectedProtected.length),...other];
