@@ -2,7 +2,6 @@ import {parsePizzinoBtc} from "../core/pizzino-signal-watch.ts";
 // Private history maintenance: connector-ema-backfill-20261209-batch-f
 import {extendedPeriodBands} from "../core/universe-daily.ts";
 import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
-import {importFourHourSeed} from "./four-hour-seed.ts";
 import {repackPrivateMarketCache} from "./private-cache-repack.ts";
 import {importBulkMarketSeed} from "../collectors/massive-bulk-market.ts";
 import {HISTORY,marketInput} from "./hosted-market-pilot.ts";
@@ -44,7 +43,7 @@ export function importMarketSeed(cache:unknown,raw:unknown,now:Date){
   if(!results.some(r=>["ACQUIRED","RETAINED_LONGER_OR_NEWER"].includes(r.status)))throw Error("No validated higher-period histories");
   return {payload:{...c,connectorSeedId:s.id,higherPeriodHistory:stored,higherPeriodReceipt:{asOf:new Date(s.retrievedAt).toISOString(),results}},results};
  }
- if(s.kind==="TWELVE_EQUITY_4H_CONNECTOR")return importFourHourSeed(c,s,now);
+ if(s.kind==="TWELVE_EQUITY_4H_CONNECTOR")throw Error("Intraday seed lane retired");
  if(s.kind==="MASSIVE_GROUPED_CONNECTOR"){
   const result=importBulkMarketSeed(c,s,now);
   if(s.compassRecords===undefined)return result;

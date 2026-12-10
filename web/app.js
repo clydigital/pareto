@@ -413,11 +413,11 @@ const brokerExtras=new Map(),brokerExtraPending=new Set();
 const extraSymbols=["NVDA","MSFT","ORCL","SPYUSDT","QQQUSDT","SMHUSDT"];
 function brokerExtraCell(symbol,interval){
  const k=symbol+"|"+interval,r=brokerExtras.get(k),p=brokerExtraPending.has(k);
- return p?'<span class="small">Reading…</span>':r?'<span class="small">'+esc(r.status)+(r.failure?' · '+esc(r.failure.replaceAll("_"," ")):"")+'</span> '+btn("Recheck","brokerextra",k):btn(interval==="4h"?"Load 4H":"Load D/W/M","brokerextra",k);
+ return p?'<span class="small">Reading…</span>':r?'<span class="small">'+esc(r.status)+(r.failure?' · '+esc(r.failure.replaceAll("_"," ")):"")+'</span> '+btn("Recheck","brokerextra",k):btn("Load D/W","brokerextra",k);
 }
 async function loadBrokerExtra(key){
  const [symbol,interval]=key.split("|");
- if(!window.paretoReadBrokerExtra||brokerExtraPending.has(key)||!["EURUSD","USDJPY","XAUUSD","US500","USTEC",...extraSymbols].includes(symbol)||!(interval==="4h"||interval==="1d"&&extraSymbols.includes(symbol)))return;
+ if(!window.paretoReadBrokerExtra||brokerExtraPending.has(key)||!["EURUSD","USDJPY","XAUUSD","US500","USTEC",...extraSymbols].includes(symbol)||!(interval==="1d"&&extraSymbols.includes(symbol)))return;
  brokerExtraPending.add(key);render();
  try{brokerExtras.set(key,await window.paretoReadBrokerExtra(symbol,interval));}catch{brokerExtras.set(key,{status:"UNAVAILABLE",result:null});}
  finally{brokerExtraPending.delete(key);render();}
@@ -429,16 +429,12 @@ function extraBandCell(b,symbol){
 }
 function brokerExtraPanel(){
  if(!snapshot.publicResearch||!window.paretoReadBrokerExtra)return "";
- const symbols=["EURUSD","USDJPY","XAUUSD","US500","USTEC",...extraSymbols].filter(s=>!search||s.toLowerCase().includes(search.toLowerCase()));
- const four=symbols.map(s=>{
-  const q=brokerExtras.get(s+"|4h"),r=q?.result,b=r?.bands?.find(x=>x.period===period);
-  return [esc(r?.label??s),brokerExtraCell(s,"4h"),esc(r?.asOf??"—"),brokerValue(r?.close,s),extraBandCell(b,s),momentumCell(r?.momentum),r?esc(r.gaps)+" gaps": "—"];
- });
+ const symbols=extraSymbols.filter(s=>!search||s.toLowerCase().includes(search.toLowerCase()));
  const derivatives=symbols.filter(s=>extraSymbols.includes(s)).map(s=>{
   const q=brokerExtras.get(s+"|1d"),r=q?.result;
-  return [esc(r?.label??(s.endsWith("USDT")?s+" linked derivative":s+" stock CFD")),brokerExtraCell(s,"1d"),esc(r?.asOf??"—"),brokerValue(r?.close,s),...["D","W","M"].map(f=>extraBandCell(r?.frames?.find(x=>x.frame===f)?.bands?.find(x=>x.period===period),s)),momentumCell(r?.frames?.find(x=>x.frame==="D")?.momentum)];
+  return [esc(r?.label??(s.endsWith("USDT")?s+" linked derivative":s+" stock CFD")),brokerExtraCell(s,"1d"),esc(r?.asOf??"—"),brokerValue(r?.close,s),...["D","W"].map(f=>extraBandCell(r?.frames?.find(x=>x.frame===f)?.bands?.find(x=>x.period===period),s)),momentumCell(r?.frames?.find(x=>x.frame==="D")?.momentum)];
  });
- return card("4H & stock-linked technicals · on demand",'<div class="inside"><p class="small">Load only the instrument you need. Results are cached for 30 minutes and never block the initial desk. Short warmup and indicative broker data are not confirmed exchange conditions.</p></div>'+table(["Instrument","Read","UTC candle open","Last close","4H "+period+" EMA","4H Stoch RSI","Supplied gaps"],four)+(derivatives.length?'<div class="inside"><details><summary>Stock CFD / USDT-linked D/W/M alternatives</summary>'+table(["Instrument","Read","UTC candle open","Close","D","W","M","D Stoch RSI"],derivatives)+'</details></div>':"")+'<p class="small"><a href="https://api.biquote.io/" target="_blank" rel="noopener noreferrer">Market data by Biquote</a> · Rolling history: 180 4H / 500 daily bars maximum, no corporate-action adjustment or official market-session guarantee. Derivatives are not substitutes for SPY, QQQ, SMH or individual exchange closes.</p>');
+ return card("Daily/weekly stock-linked technicals · on demand",'<div class="inside"><p class="small">Load only the instrument you need. Results are cached for 30 minutes and never block the initial desk. Short warmup and indicative broker data are not confirmed exchange conditions.</p></div>'+(derivatives.length?'<div class="inside"><details><summary>Stock CFD / USDT-linked D/W alternatives</summary>'+table(["Instrument","Read","UTC candle open","Close","D","W","D Stoch RSI"],derivatives)+'</details></div>':"")+'<p class="small"><a href="https://api.biquote.io/" target="_blank" rel="noopener noreferrer">Market data by Biquote</a> · Rolling history: 500 daily bars maximum, no corporate-action adjustment or official market-session guarantee. Derivatives are not substitutes for SPY, QQQ, SMH or individual exchange closes.</p>');
 }
 function datedMacroRelationships(){
  const m=id=>snapshot.macro?.metrics?.find(x=>x.id===id),ids=["US02Y","US10Y","US30Y","US_30_2","US10Y_REAL","US10Y_BREAKEVEN","US_JP_2Y","US_DE_2Y"];
@@ -607,10 +603,8 @@ function markets(){
 }
 
 function legacyMomentumCell(m){if(!m||m.status!=="INDICATIVE")return '<span class="small">— · unavailable</span>';return '<b>D '+fmt(m.d)+'</b> <span class="'+tone(m.deltaD)+'">'+(m.deltaD>0?"+":"")+fmt(m.deltaD)+' pts</span><div class="small">K '+fmt(m.k)+' · '+esc(m.zone)+' · '+esc(m.cross==='NONE'?"No cross":m.cross+" cross")+'</div><div class="small">'+esc(m.asOf)+' · '+esc(m.zoneChange.replaceAll("_"," "))+'</div>';}
-function fourCell(q){const b=q?.bands.find(b=>b.period===period);return q?.status==="INDICATIVE"&&b?.status==="READY"?esc(b.position??"—")+'<div class="small">'+fmt(b.ema)+' · '+esc(q.asOf)+'</div>':'<span class="small">'+esc(q?.status==="STALE"?"Stale":b?"Short history":"Unavailable")+'</span>';}
 function momentumTable(r){return table(["Frame","%K","%D","ΔK pts","ΔD pts","D zone","Cross","Zone change","As of"],r.momentum.map(m=>[esc(m.frame),fmt(m.k),fmt(m.d),fmt(m.deltaK),fmt(m.deltaD),esc(m.zone),esc(m.cross),esc(m.zoneChange.replaceAll("_"," ")),esc(m.asOf??"—")]));}
-function macroFourTable(){return card("4H cross-asset watch",table(["Instrument","Close","20/50/100/200 EMA","Status","As of"],snapshot.fourHour.filter(q=>q.symbol.includes("/")).map(q=>[esc(q.symbol),fmt(q.close),q.status==="INDICATIVE"?q.bands.map(b=>b.status==="READY"?fmt(b.ema):"—").join(" / "):"—",esc(q.status),esc(q.asOf??"—")])),"UTC elapsed-window observations only. Macro session/calendar and chart alignment unverified.");}
-function ema(){return technicalDesk()+'<div class="toolbar">'+[20,50,100,200].map(n=>btn(n+" EMA","period",n,n===period)).join("")+'</div>'+filterBar()+card("Completed bar conditions",table(["Instrument","Close","Daily","Weekly","Monthly","Stoch RSI 1D","Stoch RSI 1W"],visible().map(r=>[ticker(r),fmt(r.price),...["D","W","M"].map(f=>{const b=band(r,f);return b?'<button class="button" data-band="'+esc(r.symbol+"|"+f+"|"+period)+'">'+esc(b.warmup==="READY"?b.band.replaceAll("_"," "):"Short history")+'</button>':"—"}),...r.momentum.filter(m=>m.frame!=="M").map(momentumCell)])),"Stoch RSI 14/14/3/3 · changes vs previous completed candle, percentage points. D determines zones at 80/20. 4H is on demand only.")}
+function ema(){return technicalDesk()+'<div class="toolbar">'+[20,50,100,200].map(n=>btn(n+" EMA","period",n,n===period)).join("")+'</div>'+filterBar()+card("Completed bar conditions",table(["Instrument","Close","Daily","Weekly","Monthly","Stoch RSI 1D","Stoch RSI 1W"],visible().map(r=>[ticker(r),fmt(r.price),...["D","W","M"].map(f=>{const b=band(r,f);return b?'<button class="button" data-band="'+esc(r.symbol+"|"+f+"|"+period)+'">'+esc(b.warmup==="READY"?b.band.replaceAll("_"," "):"Short history")+'</button>':"—"}),...r.momentum.filter(m=>m.frame!=="M").map(momentumCell)])),"Stoch RSI 14/14/3/3 · changes vs previous completed candle, percentage points. D determines zones at 80/20.")}
 function attentionPanel(view,title){
  const desk=snapshot.attentionDesk,all=desk?.byView?.[view]??[],now=Date.now();
  const state=f=>Date.parse(f.reviewBy)<=now||f.qualification==="RULES_EXECUTED"&&f.session!==snapshot.expectedSession?"REVIEW DUE":f.evidence.replaceAll("_"," ");
@@ -771,7 +765,7 @@ function universeDailyAttention(){
  return card("Full-universe daily attention · "+rows.length,'<div class="inside"><p class="small">Native and provisional research attention are labelled separately; no projected trade, retest, hold or Quant signals.</p>'+ (list.length?table(["Instrument","Change","Basis","Session"],list.map(e=>[btn(e.symbol,"instrument",e.symbol),esc(e.title)+'<div class="small">'+esc(e.detail)+'</div>',esc(e.basis.replaceAll("_"," ")),esc(e.asOf)])):empty("No additional qualifying daily changes in available histories."))+(rows.length>8?'<div class="toolbar">'+btn(changeExpanded?"Show fewer":"Show all "+rows.length,"changeexpand","yes")+'</div>':"")+'</div>');
 }
 function technicalDesk(){
- const t=snapshot.technicalChanges,all=t.items,items=all.filter(e=>(!changeTypes[changeFilter]||changeTypes[changeFilter].includes(e.kind))&&(changeFrame==="All"||e.frame===changeFrame||e.frame.startsWith(changeFrame+" ")||e.frame.endsWith(" "+changeFrame)));
+ const t=snapshot.technicalChanges,all=t.items.filter(e=>!/(^|\s)4H(\s|$)/i.test(e.frame??"")),items=all.filter(e=>(!changeTypes[changeFilter]||changeTypes[changeFilter].includes(e.kind))&&(changeFrame==="All"||e.frame===changeFrame||e.frame.startsWith(changeFrame+" ")||e.frame.endsWith(" "+changeFrame)));
  const list=changeExpanded?items:items.slice(0,8);
  const controls='<div class="toolbar">'+Object.keys(changeTypes).map(k=>btn(k,"changefilter",k,k===changeFilter)).join("")+'</div><div class="toolbar">'+["All","1D","1W","1M"].map(k=>btn(k,"changeframe",k,k===changeFrame)).join("")+'</div>';
  const summary='<div class="change-summary">'+[["EMA",t.coverage.ema],["Daily momentum",t.coverage.dailyMomentum],["Weekly momentum",t.coverage.weeklyMomentum]].map(([k,v])=>'<div><b>'+v+'</b><span>'+esc(k)+' covered</span></div>').join("")+'</div>';

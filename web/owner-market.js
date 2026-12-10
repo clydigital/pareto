@@ -5,7 +5,7 @@ import {PROJECT,PUBLIC_KEY} from "./hosted-config.js";
 import {expectedCollectionSlot,isCollectionSlot} from "./collection-schedule.js";
 import {sharedMarket} from "./shared-market.js";
 import {CALLBACK,STORAGE_KEY,createFlow,consumeCallback,isDeskEntry,safeDeskHash} from "./hosted-pkce.js";
-const marketKeys=["rows","bulkMarket","fourHour","coverage","priceCoverage","quoteCoverage","compassQuotes","compassQuoteCoverage","technicalChanges","quantReadiness","quantRetrospective","radar","bulkReceipt","marketReceipt","sharedMarket","sharedHistoryRows","sharedBridgeRows","universeDaily","ecbReference","publicOpportunities","officialExtensions"];
+const marketKeys=["rows","bulkMarket","coverage","priceCoverage","quoteCoverage","compassQuotes","compassQuoteCoverage","technicalChanges","quantReadiness","quantRetrospective","radar","bulkReceipt","marketReceipt","sharedMarket","sharedHistoryRows","sharedBridgeRows","universeDaily","ecbReference","publicOpportunities","officialExtensions"];
 const date=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x));
 // Recompute scheduled-slot health at read time, even if the market snapshot
 // is from a prior session. Never certify a manual import as a schedule.
@@ -118,7 +118,7 @@ export function overlayOwnerMarket(base,row,now=Date.now()){
   });
   market.compassQuoteCoverage={available:market.compassQuotes.filter(q=>["RECENT","LAST_SESSION"].includes(q.status)).length,total:6};
  }
- return {...base,...market,...extra,privateMarket:{revision:row.revision,asOf:s.generatedAt,session:s.expectedSession,stale:now-Date.parse(s.generatedAt)>24*3600000},hostedNotice:base.hostedNotice+" Market snapshot · "+s.generatedAt+" · revision "+row.revision+"."};
+ return {...base,...market,...extra,fourHour:[],technicalChanges:{...(market.technicalChanges??base.technicalChanges),items:(market.technicalChanges??base.technicalChanges)?.items?.filter(e=>!/(^|\s)4H(\s|$)/i.test(e.frame??""))??[]},privateMarket:{revision:row.revision,asOf:s.generatedAt,session:s.expectedSession,stale:now-Date.parse(s.generatedAt)>24*3600000},hostedNotice:base.hostedNotice+" Market snapshot · "+s.generatedAt+" · revision "+row.revision+"."};
 }
 export const REMEMBER_KEY="pareto-owner-refresh-v1";
 const REMEMBER_MS=30*86400000,LOCK_NAME="pareto-owner-session-v1";
