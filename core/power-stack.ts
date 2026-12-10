@@ -1,14 +1,13 @@
 import {QUOTE_SYMBOLS,type CurrentQuote} from "../collectors/twelve-data-quote.ts";
 import type {Momentum} from "./stoch-rsi.ts";
 import type {EquityEmaScan} from "./bluebelly-equity-ema.ts";
-import type {FourHRead} from "./bluebelly-4h-levels.ts";
 import {safeSource} from "./macro-conditions.ts";
 const obj=(x:unknown):Record<string,unknown>=>x&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,unknown>:{};
 const str=(x:unknown,max=200):x is string=>typeof x==="string"&&!!x.trim()&&x.length<=max;
 const positive=(x:unknown):x is number=>typeof x==="number"&&Number.isFinite(x)&&x>0&&x<=1e12;
 const time=(x:unknown)=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(x)?Date.parse(x):NaN;
 const dated=(x:unknown,now:Date)=>Number.isFinite(time(x))&&time(x)<=+now;
-type MarketRow={symbol:string;quote:CurrentQuote|null;price:number|null;session:string|null;status:string;scan:EquityEmaScan|null;momentum:Momentum[];fourHour?:FourHRead};
+type MarketRow={symbol:string;quote:CurrentQuote|null;price:number|null;session:string|null;status:string;scan:EquityEmaScan|null;momentum:Momentum[]};
 type Instrument={id:string;symbol:string;name:string;market:"US"|"MY";currency:"USD"|"MYR";category:string;holding:{quantity:number;averageCost:number}|null;watch:boolean};
 function instrument(raw:unknown):Instrument|null{
  const x=obj(raw);
@@ -48,7 +47,7 @@ export function powerStack(raw:unknown,rows:readonly MarketRow[],now:Date){
  const c=latest(ideas.map(x=>consideration(x,i,now)).filter((x):x is NonNullable<ReturnType<typeof consideration>>=>!!x));
  const h=i.holding,invested=h?h.quantity*h.averageCost:null,marketValue=h&&price!==null?h.quantity*price:null;
  const pnl=marketValue!==null&&invested!==null?marketValue-invested:null;
- return {...i,price,changePct:q?.changePct??null,priceAsOf,priceStatus,priceSource:q?.source??(historical!==null?"Provider completed close":null),invested,marketValue,pnl,pnlPct:pnl!==null&&invested!==null?100*pnl/invested:null,valuation:v,upsidePct:v?.status==="CURRENT"&&price!==null?100*(v.base/price-1):null,consideration:c,attention:c?.status==="CURRENT"?c.action:"UNASSESSED",momentum:r?.momentum??[],ema:r?.scan?.observations.filter(x=>x.warmup==="READY")??[],fourHour:r?.fourHour?.status==="INDICATIVE"?r.fourHour:null};
+ return {...i,price,changePct:q?.changePct??null,priceAsOf,priceStatus,priceSource:q?.source??(historical!==null?"Provider completed close":null),invested,marketValue,pnl,pnlPct:pnl!==null&&invested!==null?100*pnl/invested:null,valuation:v,upsidePct:v?.status==="CURRENT"&&price!==null?100*(v.base/price-1):null,consideration:c,attention:c?.status==="CURRENT"?c.action:"UNASSESSED",momentum:r?.momentum??[],ema:r?.scan?.observations.filter(x=>x.warmup==="READY")??[]};
  });
  const totals=["USD","MYR"].map(currency=>{
  const held=items.filter(i=>i.currency===currency&&i.holding),priced=held.filter(i=>i.marketValue!==null);
