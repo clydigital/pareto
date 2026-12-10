@@ -1,12 +1,10 @@
 import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
-import {fourHCacheKey} from "../core/bluebelly-4h-levels.ts";
 import {parseCompassQuote,type CompassId} from "../collectors/compass-quotes.ts";
 import {parseTwelveQuote,type QuoteSymbol} from "../collectors/twelve-data-quote.ts";
 import {parseTwelveHistory} from "../collectors/twelve-data-history.ts";
-import {readFourHour} from "../collectors/four-hour.ts";
 import {parseNominal} from "../core/macro-conditions.ts";
 import {PILOT_ETFS,type PilotEtf} from "../collectors/us-etf-history.ts";
-export type Lane="compass"|"quote"|"history"|"fourhour"|"macro";
+export type Lane="compass"|"quote"|"history"|"macro";
 export type Job={lane:Lane;symbol:string;provider:"Twelve Data"|"FMP";key:string};
 export type Inputs={compass:Record<string,unknown>;quotes:Record<string,unknown>;history:Record<string,unknown>;fourhour:Record<string,unknown>;macro:Record<string,unknown>;calendar:Record<string,unknown>};
 export type Attempt={at:number;provider:Job["provider"];key:string};
@@ -36,15 +34,10 @@ export function planRefresh(input:Inputs,attempts:readonly Attempt[],now:Date,pr
  let h=null;try{h=parseTwelveHistory(s,input.history[s],now);}catch{}
  add("history",s,"Twelve Data",!!expected&&(!h||h.status!=="CURRENT"||h.asOf!==expected));
  }
- for(const s of ["XAU/USD","USD/JPY","EUR/USD","SPY","QQQ","SMH"]){
- const raw=input.fourhour[s],q=readFourHour(s,raw,now),retrieved=nowStamp(raw);
- const same=Number.isFinite(retrieved)&&fourHCacheKey(s,new Date(retrieved))===fourHCacheKey(s,now);
- add("fourhour",s,"Twelve Data",q.status!=="INDICATIVE"||!same);
- }
  const n=parseNominal(input.macro.nominal,now);
  add("macro","US_TREASURY","FMP",!!expected&&(!n||n.rows.at(-1)?.date!==expected));
- // Interleave lanes so quote requests cannot starve historical/4H acquisition.
- const order:Lane[]=["compass","history","fourhour","quote","macro"],ordered:Job[]=[];
+ // Interleave lanes so quote requests cannot starve historical acquisition.
+ const order:Lane[]=["compass","history","quote","macro"],ordered:Job[]=[];
  while(jobs.length){for(const lane of order){const i=jobs.findIndex(j=>j.lane===lane);if(i>=0)ordered.push(jobs.splice(i,1)[0]);}}
  return ordered;
 }
