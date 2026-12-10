@@ -146,3 +146,29 @@ export function leadershipRebound(history:Record<string,Bar[]>,cutoff:string,inc
  return {basis:includeCredit?"LEADERSHIP_HYG_LQD_PRICE_RATIO":"ETF_RELATIVE_PRICE_LEADERSHIP",eligibleWeeks:observed.length,excludedWeeks:weeks.filter(x=>x.index>=251).length-observed.length,reboundWeeks:primary.length,latestAlignedDay,latestCompletedWeek,
   outcomes:outcomes(primary),...(includeCredit?{}:{allWeeks:outcomes(observed),drawdownRebounds:outcomes(observed.filter(x=>x.drawdownRebound))})};
 }
+
+
+export const MOOD_SYMBOLS=["SPY","RSP","IWM","SMH","QQQ","XLY","XLP","HYG","LQD"] as const;
+const moodGroups=["OFF_TO_MIXED","MIXED_TO_ON","OFF_TO_ON","ON_TO_MIXED","MIXED_TO_OFF","ON_TO_OFF","UNCHANGED_ON","UNCHANGED_MIXED","UNCHANGED_OFF","ALL_ELIGIBLE","ALL_TRANSITIONS","SPY_NEG_TO_NONNEG","SPY_POS_TO_NONPOS"];
+// Complete matched sessions only. The caller supplies the verified calendar.
+export function moodTransitions(history:Record<string,Bar[]>,cutoff:string,session:(d:string)=>boolean|null){
+ if(!validDate(cutoff))throw Error("INVALID_CUTOFF");
+ const inputs=MOOD_SYMBOLS.map(s=>{const a=history[s];if(!a||!barsValid(a))throw Error("INVALID_MOOD_HISTORY");return a.filter(x=>x.date<=cutoff);});
+ if(inputs.some(a=>a.length<8))throw Error("INSUFFICIENT_MOOD");
+ const start=inputs.map(a=>a[0].date).sort().at(-1)!,end=inputs.map(a=>a.at(-1)!.date).sort()[0];
+ if(start>end)throw Error("INSUFFICIENT_MOOD");
+ const aligned=inputs.map(a=>a.filter(x=>x.date>=start&&x.date<=end)),spy=aligned[0],qqq=aligned[4],dates=spy.map(x=>x.date),dateSet=new Set(dates);
+ if(spy.length<8||aligned.some(a=>a.length!==spy.length||a.some((x,i)=>x.date!==dates[i])))throw Error("MOOD_SESSION_GAPS");
+ for(let t=Date.parse(start);t<=Date.parse(end);t+=DAY){const d=new Date(t).toISOString().slice(0,10),expected=session(d);if(expected===null||expected!==dateSet.has(d))throw Error("MOOD_CALENDAR_UNVERIFIED_OR_GAPPED");}
+ const sign=(v:number)=>v>.1000000001?1:v<-.1000000001?-1:0;
+ const vote=(a:number[])=>a.every(v=>sign(v)===1)?1:a.every(v=>sign(v)===-1)?-1:0;
+ const readings=spy.slice(5).map((_,j)=>{const i=j+5;const [s,r,w,m,q,y,p,h,l]=aligned.map(a=>100*(a[i].close/a[i-5].close-1));const votes=[vote([s]),vote([r-s,w-s]),vote([y-p,m-q]),vote([h-l])];const on=votes.filter(v=>v===1).length,off=votes.filter(v=>v===-1).length;return {index:i,date:dates[i],state:on>=3?"ON":off>=3?"OFF":"MIXED",on,off,tape:sign(s)};});
+ const events:Event[]=[];let latestTransition:{date:string,group:string}|null=null;
+ for(let k=1;k<readings.length;k++){const a=readings[k-1],b=readings[k],changed=a.state!==b.state,group=changed?a.state+"_TO_"+b.state:"UNCHANGED_"+b.state;
+ events.push({index:b.index,group},{index:b.index,group:"ALL_ELIGIBLE"});if(changed){events.push({index:b.index,group:"ALL_TRANSITIONS"});latestTransition={date:b.date,group};}
+ if(a.tape===-1&&b.tape>=0)events.push({index:b.index,group:"SPY_NEG_TO_NONNEG"});
+ if(a.tape===1&&b.tape<=0)events.push({index:b.index,group:"SPY_POS_TO_NONPOS"});}
+ const previous=readings.at(-2)!,current=readings.at(-1)!;
+ const lateEvents=events.filter(e=>dates[e.index]>="2025-01-01");
+ return {basis:"ETF_PRICE_MOOD_TRANSITIONS",start,end,sessions:spy.length,eligible:readings.length-1,current:{...current,previous:previous.state,transition:previous.state===current.state?null:previous.state+"_TO_"+current.state},latestTransition,spy:sessionOutcomes(spy,events,undefined,moodGroups),qqq:sessionOutcomes(qqq,events,spy,moodGroups),lateSpy:sessionOutcomes(spy,lateEvents,undefined,moodGroups),lateQqq:sessionOutcomes(qqq,lateEvents,spy,moodGroups)};
+}
