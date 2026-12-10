@@ -26,7 +26,7 @@ export function fitsOfficialCache(old:Record<string,unknown>,entries:Record<stri
 export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date(),deadline=Infinity){
  const lock=join(dir,".official-lock"),handle=await open(lock,"wx",0o600),tmp=join(dir,".official-"+randomUUID());
  try{
- const old=compactOfficialObservations(await loadObject(dir,"official-cache.json",3_000_000)).payload,entries=(old.version===1&&old.entries&&typeof old.entries==="object"&&!Array.isArray(old.entries)?old.entries:{}) as Record<string,CacheEntry>,results: {id:string;status:string;reason?:string}[]=[];
+ const old=compactOfficialObservations(await loadObject(dir,"official-cache.json",7_000_000)).payload,entries=(old.version===1&&old.entries&&typeof old.entries==="object"&&!Array.isArray(old.entries)?old.entries:{}) as Record<string,CacheEntry>,results: {id:string;status:string;reason?:string}[]=[];
  const retryIds=new Set(['jp-cpi','my-cycle-mei','my-cycle-ipi','INDPRO','TCU','RRSFS','NEWORDER','M2SL','BUSLOANS','HOUST','my-fx','my-cpi','my-labour','eia-weekly','eia-stocks-api','de2y','twse-revenue-2330',...Object.keys(BLS_DIRECT).map(s=>'bls-direct-'+s),...recoveryJobs]),retryKey='official-source-attempts',rawRetry=entries[retryKey]?.value;
  const retry:Record<string,string>=rawRetry&&typeof rawRetry==='object'&&!Array.isArray(rawRetry)?Object.fromEntries(Object.entries(rawRetry).filter(([id,v])=>retryIds.has(id)&&typeof v==='string'&&Number.isFinite(Date.parse(v)))) as Record<string,string>:{};
  const run=async(id:string,ttl:number,fn:()=>Promise<unknown>)=>{
@@ -127,7 +127,7 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  entries["public-recovery-health"]=cacheEntry(recoveryReceipt,clock(),entries["public-recovery-health"]);
  entries[retryKey]=cacheEntry(retry,clock(),entries[retryKey]);
  const record={...old,version:1,entries,receipt:{asOf:clock().toISOString(),results}};
- const body=JSON.stringify(record);if(Buffer.byteLength(body)>2800000)throw Error("Official cache exceeds bound");await writeFile(tmp,body,{mode:0o600,flag:"wx"});await rename(tmp,join(dir,"official-cache.json"));return record.receipt;
+ const body=JSON.stringify(record);if(Buffer.byteLength(body)>7000000)throw Error("Official cache exceeds bound");await writeFile(tmp,body,{mode:0o600,flag:"wx"});await rename(tmp,join(dir,"official-cache.json"));return record.receipt;
  }finally{await unlink(tmp).catch(()=>{});await handle.close();await unlink(lock);}
 }
 if(process.argv[1]?.replaceAll("\\","/").endsWith("/jobs/official-refresh.ts")||process.argv[1]==="jobs/official-refresh.ts"){
