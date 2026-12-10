@@ -1,4 +1,5 @@
 import {QUANT_UNIVERSE,verifiedSplitProvenance} from "../core/quant-readiness.ts";
+import {MOOD_SYMBOLS} from "../core/quant-retro.ts";
 import {historyRequestDepth,reconcileIncrementalHistory,INCREMENTAL_DEPTH} from "../collectors/incremental-history.ts";
 import {fetchTwelveHistory,parseTwelveHistory,packTwelveHistory} from "../collectors/twelve-data-history.ts";
 import {fetchCompassQuote,parseCompassQuote,type CompassId} from "../collectors/compass-quotes.ts";
@@ -39,6 +40,12 @@ export function planHostedMarket(cache:unknown,now:Date){
  const bulkReady=bulkCovered.size>=25;
  const add=(lane:Lane,symbol:string,due:boolean)=>{const key=lane+"|"+symbol,attempt=Date.parse(String(p.lastTried[key]??""));if(due&&(!Number.isFinite(attempt)||+now-attempt>=30*60000))jobs.push({lane,symbol,key});};
  const studySet=new Set<string>(QUANT_UNIVERSE),studyRepairs=new Set<string>();
+ // A populated nine-ETF cohort is only as fresh as its oldest member.
+ // Reserve up to two of the existing three repair slots for eligible laggards.
+ // Do not change bootstrap behavior or the frozen protocol's universe.
+ const moodSet=new Set<string>(MOOD_SYMBOLS),moodRepairs=new Set<string>();
+ const moodEstablished=MOOD_SYMBOLS.every(s=>{try{return parseTwelveHistory(s,p.history[s],now).bars.length>=80;}catch{return false;}});
+ const expected=expectedHomeEtfSession(now);
  // New baseline seeds must not exhaust headroom reserved for existing histories and official data.
  const newUniverse=new Set<string>(BULK_HISTORY_ADDITIONS),canSeedNew=Buffer.byteLength(JSON.stringify(cache??{}))<=6700000;
  const newSeed=(j:Job)=>newUniverse.has(j.symbol)&&!p.history[j.symbol];
@@ -54,7 +61,10 @@ export function planHostedMarket(cache:unknown,now:Date){
   const attempted=Date.parse(String(p.lastTried["history|"+s]??""));
   const priorityRepair=(repair||studyStale)&&(!Number.isFinite(attempted)||+now-attempted>=12*3600000);
   if(priorityRepair)studyRepairs.add(s);
-  add("history",s,!current||priorityRepair);
+  if(moodEstablished&&moodSet.has(s)&&expected&&(!Number.isFinite(attempted)||+now-attempted>=12*3600000)){
+   try{const h=parseTwelveHistory(s,p.history[s],now);if(h.asOf!==expected||h.status!=="CURRENT"||!verifiedSplitProvenance(obj(p.history[s]),now))moodRepairs.add(s);}catch{}
+  }
+  add("history",s,!current||priorityRepair||moodRepairs.has(s));
  }
  // During the known weekend gap, retain dated FX/metal observations. Do
  // not assert that a venue is open at Sunday 22:00 UTC: provider state still
@@ -102,7 +112,8 @@ export function planHostedMarket(cache:unknown,now:Date){
  // Restore the primary Compass index/metal native inputs first when stale.
 // Keep the three-study-repair cap, cooldown, quote capacity and remaining
 // history slot; a failed core attempt still rotates out under the same gate.
- const repairJobs=coreEstablished?h.filter(j=>studyRepairs.has(j.symbol)).sort((a,b)=>Number(compassHistory.has(b.symbol))-Number(compassHistory.has(a.symbol))||order(a,b)).slice(0,Math.min(3,reserve-1)):[];
+ const moodJobs=coreEstablished?h.filter(j=>moodRepairs.has(j.symbol)).sort(order).slice(0,Math.min(2,reserve-2)):[];
+ const repairJobs=coreEstablished?[...moodJobs,...h.filter(j=>studyRepairs.has(j.symbol)&&!moodJobs.includes(j)).sort((a,b)=>Number(compassHistory.has(b.symbol))-Number(compassHistory.has(a.symbol))||order(a,b))].slice(0,Math.min(3,reserve-1)):[];
  const selectedProtected=repairJobs.length?[...repairJobs,...protectedJobs.filter(j=>!repairJobs.includes(j))].slice(0,reserve-1):protectedJobs;
  const queue=repairJobs.length?[...new Set([...rest,...protectedJobs])].filter(j=>!selectedProtected.includes(j)):rest;
  const chosen=[...selectedProtected,...queue.splice(0,reserve-selectedProtected.length),...other];
@@ -139,7 +150,7 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  if(lane==="history"){
  const sym=s as HistorySymbol;
  let prior;try{prior=parseTwelveHistory(sym,p.history[s],clock());}catch{}
- const priorRaw=p.history[s],studyRepair=(QUANT_UNIVERSE as readonly string[]).includes(sym)&&(!prior||prior.bars.length<1002||!verifiedSplitProvenance(obj(priorRaw),now)),size=studyRepair?studyRepairDepth(sym,prior?.bars.length??0):historyRequestDepth(sym,priorRaw,historyDepth(sym),now);
+ const priorRaw=p.history[s],studyRepair=((QUANT_UNIVERSE as readonly string[]).includes(sym)||(MOOD_SYMBOLS as readonly string[]).includes(sym)&&!!prior)&&(!prior||prior.bars.length<1002||!verifiedSplitProvenance(obj(priorRaw),now)),size=studyRepair?studyRepairDepth(sym,prior?.bars.length??0):historyRequestDepth(sym,priorRaw,historyDepth(sym),now);
  const next=await fetchTwelveHistory(sym,key,bounded,size,clock,size===INCREMENTAL_DEPTH?obj(obj(priorRaw).payload).meta?.mic_code:undefined);
  if(size===INCREMENTAL_DEPTH){
  const merged=reconcileIncrementalHistory(sym,priorRaw,next,clock());
