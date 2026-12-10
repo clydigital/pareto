@@ -35,7 +35,7 @@ export function parseFed(raw:string,now:Date,publisher:"fed"|"sec"="fed"){
  return rows.sort((a,b)=>b.publishedAt.localeCompare(a.publishedAt)).slice(0,25);
 }
 export const STRESS_SERIES=["NFCI","ANFCI","STLFSI4"] as const;
-export function stressUrl(now:Date){const u=new URL(MACRO_KEYLESS_URLS.financialStress);u.searchParams.set("id",STRESS_SERIES.join(","));u.searchParams.set("cosd",new Date(+now-400*D).toISOString().slice(0,10));return u;}
+export function stressUrl(now:Date){const u=new URL(MACRO_KEYLESS_URLS.financialStress);u.searchParams.set("id",STRESS_SERIES.join(","));u.searchParams.set("cosd",new Date(+now-400*D).toISOString().slice(0,10));u.searchParams.set("coed",now.toISOString().slice(0,10));return u;}
 export function parseFinancialStress(raw:string,now:Date){
  const lines=raw.replace(/^\uFEFF/,"").trim().split(/\r?\n/),header=lines.shift()?.split(",").map(v=>v.trim().replace(/^"([^"]*)"$/,"$1"))??[];
  if(!["observation_date","DATE"].includes(header[0])||header.length!==4||new Set(header.slice(1)).size!==3||STRESS_SERIES.some(s=>!header.includes(s))||!lines.length||lines.length>5000)throw Error("STRESS_SCHEMA");
@@ -44,7 +44,7 @@ export function parseFinancialStress(raw:string,now:Date){
  if(!series.some(s=>s.observations.length))throw Error("STRESS_VALUE");
  return {basis:"WEEKLY_CURRENT_VINTAGE",series:series.map(s=>{const obs=s.observations.sort((a,b)=>b.date.localeCompare(a.date)),latest=obs[0]??null,prior=obs[1]??null;return {id:s.id,sourceUrl:"https://fred.stlouisfed.org/series/"+s.id,latest,change1w:latest&&prior&&Date.parse(latest.date)-Date.parse(prior.date)===7*D?latest.value-prior.value:null,observations:obs.slice(0,53)};})};
 }
-const hours:Record<Source,number>={tic:24,tff:24,fedPolicy:6,fedSpeech:6,financialStress:24,secPress:6,secSuspensions:6};
+const hours:Record<Source,number>={tic:24,tff:24,fedPolicy:6,fedSpeech:6,financialStress:6,secPress:6,secSuspensions:6};
 const safeClock=(v:any,now:Date)=>typeof v==="string"&&Number.isFinite(Date.parse(v))&&Date.parse(v)<=+now+60000?v:null;
 export async function collectKeylessMacro(cache:any,transport:typeof fetch,now:Date,secAgent?:string,onlyStress=false){
  const store={...(cache.keylessMacro?.version===1?cache.keylessMacro.sources:{})},statuses:Record<string,string>={};
