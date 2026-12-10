@@ -1,3 +1,4 @@
+import {observedEpisodes,weeklyDuration,failedRallies,accelerationAt,relativeOpportunity} from "./structural-recovery.ts";
 // Close-based, observed-history research diagnostic; never an ATH or forecast claim.
 import {calculateEmaBand} from "./ema-sd-levels.ts";
 import type {WatchBar} from "./pizzino-signal-watch.ts";
@@ -30,6 +31,11 @@ export function downturnPersistence(bars:readonly WatchBar[],benchmark:readonly 
  const weekly20=band&&weeklyClose!=null?{asOf:weeks.at(-1)!.date,ema:band.ema,lower:band.lower,upper:band.upper,status:band.status,position:weeklyClose<band.lower?"BELOW":weeklyClose>band.upper?"ABOVE":"INSIDE"}:null;
  const trailingYear=bars.findLast(b=>Date.parse(b.date)<=Date.parse(bars[i].date)-365*DAY);
  const momentum12mPct=trailingYear?pct(p,trailingYear.close):null;
+ const weeklyDurations=[20,50,100,200].map(n=>weeklyDuration(weeks,n));
+ const failures=ep?failedRallies(c,ep.start):null;
+ const blowOff=ep?accelerationAt(c,ep.peakIndex):accelerationAt(c,peak);
+ const survivalResearch=[.10,.20,.30].map(n=>observedEpisodes(c,n));
+ const opportunity=relativeOpportunity(bars,benchmark);
  const state=!ep?"NO_ACTIVE_10PCT_DRAWDOWN":belowMidpoint&&weakness>=4?"PERSISTENT_DOWNTURN":accumulation?"ACCUMULATION_CANDIDATE":belowMidpoint?"COUNTERTREND_OR_UNCONFIRMED":breakout&&p>sma200&&sma100>prior100?"STRUCTURAL_REPAIR_CANDIDATE":"MIDPOINT_RECLAIM_UNCONFIRMED";
  // Prior non-overlapping completed episodes only; exclude initial boundary peak and condition on age.
  // Full peak recovery, not midpoint; a tiny sample is not a probability. Current episode never used.
@@ -39,5 +45,5 @@ export function downturnPersistence(bars:readonly WatchBar[],benchmark:readonly 
  const year=Number(bars[i].date.slice(0,4)),q3Year=bars[i].date.slice(5,7)>="10"?year:year-1;
  const h1=bars.filter(b=>b.date>=q3Year+"-01-01"&&b.date<q3Year+"-07-01"),q3=bars.filter(b=>b.date>=q3Year+"-07-01"&&b.date<q3Year+"-10-01");
  const q3LowerHigh=bars[0].date<=q3Year+"-01-01"&&h1.length>=100&&q3.length>=50?Math.max(...q3.map(b=>b.close))<Math.max(...h1.map(b=>b.close)):null;
- return {protocol:DOWNTURN_PROTOCOL,state,measurementOnly:true,asOf:bars[i].date,historyStart:bars[0].date,historyBars:bars.length,peakDate:bars[ep?.peakIndex??peak].date,peak:observedPeak,peakBoundaryLimited:(ep?.peakIndex??peak)===0,drawdownPct:pct(p,observedPeak),rolling252DrawdownPct:pct(p,Math.max(...window)),underwaterDays:days(bars[ep?.peakIndex??peak].date,bars[i].date),episodeAgeSessions:ep?age:null,trough,troughDate:bars[ep?.troughIndex??i].date,daysSinceTrough:days(bars[ep?.troughIndex??i].date,bars[i].date),midpoint:ep?mid:null,recoveredPct:ep?100*(p-trough)/(observedPeak-trough):null,firstMidpointDate:ep?.midpointIndex!=null?bars[ep.midpointIndex].date:null,weaknessCount:ep?weakness:null,negativeTrend,negativeMomentum,lowerHigh,lowerLow,sma100,sma200,weekly20,momentum12mPct,relative63Pct:relative63,accumulation,breakout,rangeWidthPct:rangeWidth,q3Year,q3LowerHigh,completedEpisodes:finished.length,persistence,limitations:["Observed close peak, not lifetime ATH","Historical cohort completed episodes only; selection and small-sample bias; not calibrated odds","No CPI, total-return, or verified macro adjustment in this diagnostic"]};
+ return {protocol:DOWNTURN_PROTOCOL,state,measurementOnly:true,asOf:bars[i].date,historyStart:bars[0].date,historyBars:bars.length,peakDate:bars[ep?.peakIndex??peak].date,peak:observedPeak,peakBoundaryLimited:(ep?.peakIndex??peak)===0,drawdownPct:pct(p,observedPeak),rolling252DrawdownPct:pct(p,Math.max(...window)),underwaterDays:days(bars[ep?.peakIndex??peak].date,bars[i].date),episodeAgeSessions:ep?age:null,trough,troughDate:bars[ep?.troughIndex??i].date,daysSinceTrough:days(bars[ep?.troughIndex??i].date,bars[i].date),midpoint:ep?mid:null,recoveredPct:ep?100*(p-trough)/(observedPeak-trough):null,firstMidpointDate:ep?.midpointIndex!=null?bars[ep.midpointIndex].date:null,weaknessCount:ep?weakness:null,negativeTrend,negativeMomentum,lowerHigh,lowerLow,sma100,sma200,weekly20,weeklyDurations,momentum12mPct,relative63Pct,failedRecovery:failures?{count:failures.count,lastFailureDate:failures.lastFailure===null?null:bars[failures.lastFailure].date,openRally:failures.openRally,rule:failures.rule}:null,blowOff,survivalResearch,opportunity,forecastStatus:"UNVALIDATED":relative63,accumulation,breakout,rangeWidthPct:rangeWidth,q3Year,q3LowerHigh,completedEpisodes:finished.length,persistence,limitations:["Observed close peak, not lifetime ATH","Legacy age-matched completed counts are biased; separate descriptive KM includes observed right censoring, not a current conditional forecast","No CPI, total-return, or verified macro adjustment in this diagnostic"]};
 }
