@@ -143,5 +143,6 @@ test("established mood cohort repairs six lagging histories in rotating bounded 
  assert.equal(repaired.size,6);
  assert.ok(MOOD_SYMBOLS.every(s=>parseTwelveHistory(s,histories[s],at).asOf==="2026-12-09"));
  const final=planHostedMarket({entries:{"market-pilot":{value:{history:histories,lastTried}}}},at);
- assert.ok(final.every(j=>!repaired.has(j.symbol)));
+ // A weekly history request is a distinct lane, not a repeated daily repair.
+ assert.ok(final.filter(j=>j.lane==="history").every(j=>!repaired.has(j.symbol)));
 });

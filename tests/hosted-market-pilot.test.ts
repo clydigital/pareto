@@ -63,6 +63,15 @@ test("weekly acquisition uses an existing spare slot, validated current baseline
  const lastTried=Object.fromEntries([...HISTORY.map(s=>"history|"+s),...["XAUUSD","USDJPY","EURUSD","SEMIS"].map(s=>"compass|"+s),...["TSLA","TTWO","XYL","SMR","NUKZ","GRAB"].map(s=>"quote|"+s)].map(k=>[k,clock.toISOString()]));
  const cache={version:1,entries:{"market-pilot":{value:{history,lastTried}}}};
  const plan=planHostedMarket(cache,clock);assert.equal(plan.length,1);assert.equal(plan[0].key,"weekly|SPY");
+ // A populated cache with simultaneous quote/history demand must still
+ // rotate one weekly request in, while preserving four daily and one quote.
+ const busy={version:1,entries:{"market-pilot":{value:{history,lastTried:{"history|SPY":clock.toISOString()}}}}};
+ const busyPlan=planHostedMarket(busy,clock);
+ assert.equal(busyPlan.length,6);
+ assert.equal(busyPlan.filter(j=>j.lane==="weekly").length,1);
+ assert.equal(busyPlan.filter(j=>j.lane==="history").length,4);
+ assert.equal(busyPlan.filter(j=>j.lane==="compass"||j.lane==="quote").length,1);
+
  const rows=Array.from({length:605},(_,i)=>({datetime:new Date(Date.parse("2026-12-07")-i*7*86400000).toISOString().slice(0,10),close:100}));
  const meta={symbol:"SPY",interval:"1week",currency:"USD",type:"ETF",exchange_timezone:"America/New_York",mic_code:"ARCX"};
  let calls=0;const f=(async(url:URL|string)=>{calls++;const u=new URL(String(url));assert.equal(u.searchParams.get("interval"),"1week");assert.equal(u.searchParams.get("adjust"),"splits");return new Response(JSON.stringify({status:"ok",meta,values:rows}));}) as typeof fetch;
