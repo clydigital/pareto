@@ -8,6 +8,19 @@ import {analyzeHistory} from "./history-analytics.ts";
 import {equityMomentum} from "./stoch-rsi.ts";
 import {technicalChanges} from "./technical-changes.ts";
 import {expectedHomeEtfSession} from "./bluebelly-home-etf-history.ts";
+// Scanner-only numerical sensitivity check. Does not modify READY, events or Quant.
+export function scannerConvergence(closes:readonly number[],period:number,width:number,mark:number){
+ const n=closes.length,full=calculateEmaBand(closes,period,width);
+ if(!full||!Number.isFinite(mark)||mark<=0||closes.some(v=>!Number.isFinite(v)||v<=0)||n<3*period)return {state:"LIMITED_HISTORY",deltaPct:null,nearBoundary:false};
+ // With a strict-length reference compare a 3N suffix; otherwise use a more
+ // demanding 2N suffix as a seed stress test, not external chart parity.
+ const comparison=calculateEmaBand(closes.slice(-(n>=5*period?3:2)*period),period,width);
+ if(!comparison)return {state:"LIMITED_HISTORY",deltaPct:null,nearBoundary:false};
+ const delta=Math.abs(full.ema-comparison.ema),half=width*full.sd;
+ const stable=delta<=Math.min(full.ema*.001,half*.1);
+ const nearBoundary=Math.min(Math.abs(mark-full.lower),Math.abs(mark-full.upper),Math.abs(mark-full.ema))<=Math.max(delta,full.ema*.0001);
+ return {state:stable?"STABLE":"SEED_SENSITIVE",deltaPct:Math.round(delta/full.ema*1000000)/10000,nearBoundary};
+}
 // Developing W/M use the latest completed daily mark, not an intraday quote.
 export function developingPeriodBands(bars:readonly {time:number;close:number}[],session:string){
  const out:{frame:"W"|"M";period:number;ema:number;lower:number;upper:number;warmup:"READY"|"SHORT_WARMUP";sampleCount:number;requiredReadySamples:number;anchorDay:string;state:"DEVELOPING_FROM_DAILY_CLOSE"}[]=[];
@@ -49,7 +62,7 @@ export function extendedPeriodBands(raw:any,h:History,session:string,now:Date,te
  if(k!==expected)return empty;
  const anchor=finalPeriodSession(expected,f);if(!anchor)return empty;
  const closes=rows.map(x=>x.close);
- const make=(values:number[],developing:boolean)=>EMA_PERIODS.flatMap((period,i)=>{const b=calculateEmaBand(values,period,EMA_WIDTHS[i]);return b&&b.lower>0?[{frame:f,period,ema:b.ema,lower:b.lower,upper:b.upper,warmup:b.status,sampleCount:values.length,requiredReadySamples:5*period,anchorDay:developing?session:anchor,source:"EXTENDED_PROVIDER_PERIOD_CLOSE",state:developing?"DEVELOPING_FROM_DAILY_CLOSE":"COMPLETED_PERIOD_CONTEXT"}]:[];});
+ const make=(values:number[],developing:boolean)=>EMA_PERIODS.flatMap((period,i)=>{const b=calculateEmaBand(values,period,EMA_WIDTHS[i]);return b&&b.lower>0?[{frame:f,period,ema:b.ema,lower:b.lower,upper:b.upper,warmup:b.status,sampleCount:values.length,requiredReadySamples:5*period,anchorDay:developing?session:anchor,source:"EXTENDED_PROVIDER_PERIOD_CLOSE",state:developing?"DEVELOPING_FROM_DAILY_CLOSE":"COMPLETED_PERIOD_CONTEXT",...(f==="W"&&!developing?{scanner:scannerConvergence(values,period,EMA_WIDTHS[i],technicalClose??values.at(-1)!)}:{})}]:[];});
  return {confirmed:make(closes,false),developing:typeof technicalClose==="number"&&Number.isFinite(technicalClose)&&technicalClose>0?make([...closes,technicalClose],true):[],sampleCount:closes.length,anchorDay:anchor};
 }
 const positive=(x:unknown):x is number=>typeof x==="number"&&Number.isFinite(x)&&x>0;
@@ -77,7 +90,9 @@ export function dailyUniverse(history:Record<string,unknown>,bulk:any,now:Date,p
    if(!bands.length)return {...unavailable,historySession:baselineSession,reason:"INSUFFICIENT_DAILY_BARS"};
    const allMomentum=equityMomentum(h,now),momentum=allMomentum.filter(m=>m.frame==="D"),daily=momentum[0],weekly=allMomentum.find(m=>m.frame==="W"),technicalClose=h.bars.at(-1)!.close;
    const dailyStochRsi=daily?.status==="INDICATIVE"&&daily.asOf===session&&typeof daily.d==="number"&&Number.isFinite(daily.d)&&daily.d>=0&&daily.d<=100?{frame:daily.frame,status:daily.status,asOf:daily.asOf,k:daily.k,d:daily.d,deltaK:daily.deltaK,deltaD:daily.deltaD,zone:daily.zone,cross:daily.cross,zoneChange:daily.zoneChange,sampleCount:daily.sampleCount}:null;
-   const compact=(b:typeof bands[number])=>({frame:b.frame,period:b.period,ema:b.ema,lower:b.lower,upper:b.upper,band:b.band,warmup:b.warmup,anchorDay:b.anchorDay,sampleCount:b.sampleCount,requiredReadySamples:b.requiredReadySamples});
+   const weeklyCloses=new Map<string,number>();const currentWeek=periodDay(session!,"W");for(const x of h.bars){const day=new Date(x.time*1000).toISOString().slice(0,10),week=periodDay(day,"W");if(week<currentWeek)weeklyCloses.set(week,x.close);}
+   const dailyCloses=h.bars.map(x=>x.close);
+   const compact=(b:typeof bands[number])=>({frame:b.frame,period:b.period,ema:b.ema,lower:b.lower,upper:b.upper,band:b.band,warmup:b.warmup,anchorDay:b.anchorDay,sampleCount:b.sampleCount,requiredReadySamples:b.requiredReadySamples,...(b.frame==="D"||b.frame==="W"?{scanner:scannerConvergence(b.frame==="D"?dailyCloses:[...weeklyCloses.values()],b.period,b.multiplier,technicalClose)}:{})});
    // W/M are prior completed-period anchors tested by the current daily close.
    // No partial-week/month candle, synthetic OHLC or projected retest/hold.
    const higherBands=a.scan.observations.filter(b=>b.frame!=="D"&&b.asOf===session&&b.anchorDay<session).map(compact);
