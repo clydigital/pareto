@@ -94,6 +94,15 @@ async function seedIfPending(){
   await publish(l,next,now);
   return true;
  }
+ if(l.seed?.kind==="OFFICIAL_FUNDAMENTALS_REFRESH"){
+  if(!/^fundamentals-refresh-[0-9]{8}-[0-9]{4}$/.test(l.seed.id??"")||Object.keys(l.seed).sort().join(",")!=="id,kind")throw Error("Invalid fundamentals refresh seed");
+  await writeFile(join(dir,"official-cache.json"),JSON.stringify(l.payload),{mode:0o600});
+  const receipt=await officialRefresh(dir,process.env,fetch,()=>new Date(),Date.now()+90000,"fundamentals");
+  const next=JSON.parse(await readFile(join(dir,"official-cache.json"),"utf8"));
+  await stage("OFFICIAL_FUNDAMENTALS","CHECKED",receipt.results.map(r=>r.id+" "+r.status+(r.reason?" ("+r.reason+")":"")).join(" · "));
+  console.log(JSON.stringify({lane:"official_fundamentals",checkedAt:receipt.asOf,sources:receipt.results}));
+  await publish(l,{...next,connectorSeedId:l.seed.id},new Date());return true;
+ }
  if(l.seed?.kind==="OFFICIAL_MACRO_REFRESH"){
   if(!/^macro-refresh-[0-9]{8}-[0-9]{4}$/.test(l.seed.id??"")||Object.keys(l.seed).sort().join(",")!=="id,kind")throw Error("Invalid macro refresh seed");
   await writeFile(join(dir,"official-cache.json"),JSON.stringify(l.payload),{mode:0o600});
