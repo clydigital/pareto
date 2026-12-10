@@ -214,7 +214,7 @@ function xlSentimentView(x){
  return {price,sentiment,reading:readings[x.state]??readings.UNAVAILABLE};
 }
 function xlSentimentPanel(m,onlyWatches=false){
- const p=snapshot.researchVault?.reports?readSentiSense(snapshot.researchVault.reports,m.session):{rows:[],state:"UNAVAILABLE"};
+ const p=readSentiSense(sentiSenseReports(snapshot.researchVault),m.session,Date.now(),"SECTOR");
  const all=xlSentimentModel(m,p),available=all.filter(x=>x.observation),rows=onlyWatches?all.filter(x=>x.state==="DIVERGENCE WATCH"):all;
  const source='<p class="small">SentiSense · '+available.length+'/11 sectors · '+esc(p.state)+' · <a href="https://sentisense.ai/" target="_blank" rel="noopener noreferrer">Source</a> '+(p.marker?btn("Research","report",p.marker):"")+'</p>';
  if(!available.length)return '<div class="inside"><h3>Price vs sentiment</h3>'+source+'<p class="small">Awaiting delivered sector observations. '+btn("Data Health","page","data-health")+'</p></div>';
@@ -676,7 +676,8 @@ function officialPanel(){const o=snapshot.official;return officialExtensionsPane
 const signalPrefix="PARETO_SIGNALS_V1 ";
 const signalKinds=new Set(["PREDICTION","GPU","POSITIONING"]);
 const sentiPrefix="PARETO_SENTISENSE_V1 ";
-function readSentiSense(reports,session,now=Date.now()){
+function sentiSenseReports(vault){return [...new Map([...(vault?.reports??[]),...(vault?.sentimentReports??[])].filter(r=>r?.marker).map(r=>[r.marker,r])).values()];}
+function readSentiSense(reports,session,now=Date.now(),kind=null){
  const today=new Date(now).toISOString().slice(0,10);
  const dateOK=d=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(Date.parse(d)).toISOString().slice(0,10)===d&&d<=today;
  const short=(v,n)=>typeof v==="string"&&v.trim().length>0&&v.length<=n;
@@ -697,14 +698,15 @@ function readSentiSense(reports,session,now=Date.now()){
    rows.push({...x,freshness:!dateOK(session)||x.asOf>session?"SESSION UNMATCHED":x.asOf<session?"OLDER OBSERVATION":"MATCHED SESSION"});
   }
   if(!rows.length){emptyMarker??=r.marker;continue;}
+  if(kind&&!rows.some(x=>x.kind===kind))continue;
   return {rows,state:r===list[0]?"DATED":"RETAINED",marker:r.marker,reportDay:r.report_day,emptyMarker};
  }
  return {rows:[],state:emptyMarker?"EMPTY":"UNAVAILABLE",marker:emptyMarker};
 }
 function sentiSensePanel(compact=false){
- const p=readSentiSense(snapshot.researchVault?.reports,snapshot.expectedSession);
+ const reports=sentiSenseReports(snapshot.researchVault),p=readSentiSense(reports,snapshot.expectedSession),sectorPacket=readSentiSense(reports,snapshot.expectedSession,Date.now(),"SECTOR");
  const rows=p.rows.filter(x=>x.kind!=="SECTOR").slice(0,compact?6:9);
- const sectors=p.rows.filter(x=>x.kind==="SECTOR");
+ const sectors=sectorPacket.rows.filter(x=>x.kind==="SECTOR");
  const sectorTable=sectors.length?'<div class="inside"><h3>Sector narrative vs market</h3><div style="overflow-x:auto"><table><thead><tr><th>Sector</th><th>Relative tone</th><th>Observation</th></tr></thead><tbody>'+sectors.map(x=>'<tr><td><b>'+esc(x.label)+'</b></td><td>'+esc(x.relativeTone.replaceAll("_"," "))+'</td><td>'+esc(x.asOf)+' · '+esc(x.freshness)+'</td></tr>').join("")+'</tbody></table></div><p class="small">Relative news/social tone, not ETF returns or flows. See XL comparison for matched price tests.</p></div>':"";
  const tones={BULLISH:"#39835d",BEARISH:"#b85850",NEUTRAL:"#888",MIXED:"#a47d35",UNKNOWN:"#888"};
  const cards=rows.map(x=>'<article class="ps-card"><div class="small">'+esc(x.kind)+' · '+esc(x.asOf)+' · '+esc(x.freshness)+'</div><h3>'+esc(x.label)+'</h3><div style="border-left:4px solid '+tones[x.stance]+';padding-left:10px"><b>'+esc(x.stance)+'</b></div><p>'+esc(x.note)+'</p></article>').join("");
@@ -715,11 +717,11 @@ function sentiSensePanel(compact=false){
  return card("Sentiment intelligence",context+(rows.length?'<div class="ps-grid">'+cards+'</div>':empty("Awaiting a delivered sentiment report. Check Data Health for packet and delivery diagnostics."))+sectorTable+overlay,"Qualitative research context, not live quotes or trade signals. Observation and report dates differ; older evidence cannot confirm the current session. No sentiment-only rank uplift.");
 }
 function sentiSenseHealth(){
- const p=readSentiSense(snapshot.researchVault?.reports,snapshot.expectedSession);
- const reports=(snapshot.researchVault?.reports??[]).filter(r=>r.lane==="INVESTIGATION");
+ const reports=sentiSenseReports(snapshot.researchVault).filter(r=>r.lane==="INVESTIGATION");
+ const p=readSentiSense(reports,snapshot.expectedSession),sectorPacket=readSentiSense(reports,snapshot.expectedSession,Date.now(),"SECTOR");
  const packets=reports.filter(r=>typeof r.body==="string"&&r.body.split("\n").some(l=>l.startsWith(sentiPrefix))).length;
  const state=p.state==="INVALID"?"Packet rejected":p.state==="UNAVAILABLE"?(packets?"No eligible packet":"Awaiting delivered SentiSense packet"):p.rows.length?(p.emptyMarker?"Retained after empty delivery":"Parsed"):"Empty packet";
- return card("SentiSense · delivery diagnostics",'<div class="inside"><p><b>'+esc(state)+'</b> · '+p.rows.length+' admitted observations</p><p class="small">'+reports.length+' loaded Investigation reports · '+packets+' packet-bearing reports · '+(p.reportDay?'Latest packet research date '+esc(p.reportDay):'No admitted packet date')+'</p><p class="small">The panel reads delivered research, not the provider directly. Missing packets do not establish failed authentication. Review source observation dates separately.</p>'+(p.marker?btn("Source report","report",p.marker):"")+'</div>');
+ return card("SentiSense · delivery diagnostics",'<div class="inside"><p><b>'+esc(state)+'</b> · '+p.rows.length+' admitted observations</p><p class="small">'+reports.length+' loaded Investigation reports · '+packets+' packet-bearing reports · '+sectorPacket.rows.filter(r=>r.kind==='SECTOR').length+'/11 sector observations · dedicated reader '+esc(snapshot.delivery?.['sentiment-reports']?.state??'UNAVAILABLE')+' · '+(p.reportDay?'Latest packet research date '+esc(p.reportDay):'No admitted packet date')+'</p><p class="small">The panel reads delivered research, not the provider directly. Missing packets do not establish failed authentication. Review source observation dates separately.</p>'+(p.marker?btn("Source report","report",p.marker):"")+'</div>');
 }
 function signalBody(body){return typeof body==="string"?body.split("\n").filter(l=>!l.startsWith(signalPrefix)&&!l.startsWith(sentiPrefix)).join("\n"):"";}
 function readResearchSignals(reports,now=Date.now()){
