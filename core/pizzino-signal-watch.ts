@@ -1,3 +1,4 @@
+import {downturnPersistence} from "./downturn-persistence.ts";
 import {parseTwelveHistory} from "../collectors/twelve-data-history.ts";
 import type {HistorySymbol} from "../collectors/us-etf-history.ts";
 import {quantSession,verifiedSplitProvenance} from "./quant-readiness.ts";
@@ -35,6 +36,7 @@ export function parsePizzinoBtc(raw:unknown,now:Date):WatchBar[]{
 }
 export function pizzinoSignalWatch(history:Record<string,unknown>,cache:any,now:Date,expected:string|null){
  const utc=date(+now-DAY);const unavailable=()=>({reversal:"UNAVAILABLE",lossRecapture:"UNAVAILABLE",sweep:"UNAVAILABLE",highVolumeSweep:"UNAVAILABLE",midpointReclaim:"UNAVAILABLE",topWarning:"UNAVAILABLE"});
+ let benchmark:WatchBar[]=[];try{const raw=history.SPY as Record<string,unknown>;if(raw&&verifiedSplitProvenance(raw,now)){const h=parseTwelveHistory("SPY" as HistorySymbol,raw,now);const b=h.bars.map(x=>({date:date(x.time*1000),open:x.open!,high:x.high!,low:x.low!,close:x.close,volume:x.volume}));if(h.status==="CURRENT"&&b.at(-1)?.date===expected&&b.every(valid)&&contiguous(b,false))benchmark=b;}}catch{}
  const rows=PIZZINO_WATCH_SYMBOLS.map(symbol=>{
  const crypto=symbol==="BTCUSDT",session=crypto?utc:expected;
  let bars:WatchBar[]=[],asOf:string|null=null,observedAt:string|null=null,source:string|null=null;const blockers:string[]=[];
@@ -45,7 +47,8 @@ export function pizzinoSignalWatch(history:Record<string,unknown>,cache:any,now:
  const current=!!asOf&&asOf===session&&!blockers.some(b=>["STALE","GAPPED","UNVERIFIED_CALENDAR","NOT_CURRENT_COMPLETED_SESSION","INVALID_OR_UNSUPPORTED_HISTORY"].includes(b));
  const signals=current?pizzinoAt(bars,bars.length-1,crypto):unavailable();
  const lastMatches:Record<string,string>={};if(current)for(let i=bars.length-1;i>=Math.max(0,bars.length-20);i--){for(const [k,v] of Object.entries(pizzinoAt(bars,i,crypto)))if(v==="MATCH"&&!lastMatches[k])lastMatches[k]=bars[i].date;}
- return {symbol,session,asOf,observedAt,source,status:current?"MEASURED_UNQUALIFIED":"UNAVAILABLE",signals,lastMatches,blockers};
+ const downturn=current&&!blockers.includes("SPLIT_PROVENANCE_NOT_VERIFIED")&&bars.every(valid)&&contiguous(bars,crypto)?downturnPersistence(bars,benchmark):null;
+ return {symbol,session,asOf,observedAt,source,downturn,status:current?"MEASURED_UNQUALIFIED":"UNAVAILABLE",signals,lastMatches,blockers};
  });
  return {version:1,checkedAt:now.toISOString(),scope:"OWNER_PRIVATE_RESEARCH_WATCH",qualified:0,rows};
 }
