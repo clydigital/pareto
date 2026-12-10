@@ -26,8 +26,8 @@ export const historyDepth=(symbol:string)=>deep.has(symbol)?DEEP_HISTORY_BARS:CO
 export function studyRepairDepth(symbol:string,priorBars:number){return Math.min(DEEP_HISTORY_BARS,Math.max(historyDepth(symbol),Number.isSafeInteger(priorBars)&&priorBars>0?priorBars+5:historyDepth(symbol)));}
 export const COMPASS=["XAUUSD","USDJPY","EURUSD","SEMIS"] as const;
 export const QUOTES=["TSLA","TTWO","XYL","SMR","NUKZ","GRAB"] as const;
-export const WEEKLY_PRIORITY=["SPY","QQQ","SMH","GLD","RSP","IWM",...PILOT_ETFS.filter(s=>s.startsWith("XL")),...EXTRA_HISTORY_SYMBOLS,...PRIORITY_HISTORY_SYMBOLS] as const;
-const KEYS=[...HISTORY.map(s=>"history|"+s),...WEEKLY_PRIORITY.map(s=>"weekly|"+s),...COMPASS.map(s=>"compass|"+s),...QUOTES.map(s=>"quote|"+s),...FOUR_H_CORE.map(s=>"four-hour|"+s)];
+export const WEEKLY_PRIORITY=["SPY","QQQ","SMH","GLD","RSP","IWM",...PILOT_ETFS.filter(s=>s.startsWith("XL")),...EXTRA_HISTORY_SYMBOLS,...PRIORITY_HISTORY_SYMBOLS,...BULK_HISTORY_ADDITIONS,...PILOT_ETFS.filter(s=>!s.startsWith("XL"))] as const;
+const KEYS=[...HISTORY.map(s=>"history|"+s),...[...new Set(WEEKLY_PRIORITY)].map(s=>"weekly|"+s),...COMPASS.map(s=>"compass|"+s),...QUOTES.map(s=>"quote|"+s),...FOUR_H_CORE.map(s=>"four-hour|"+s)];
 const obj=(x:unknown):Record<string,any>=>x&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,any>:{};
 export function marketInput(cache:unknown){
  const raw=obj(obj(obj(cache).entries)["market-pilot"]).value,p=obj(raw);
@@ -132,7 +132,7 @@ export function planHostedMarket(cache:unknown,now:Date){
  if(established&&expected&&Buffer.byteLength(JSON.stringify(cache??{}))<=6700000){
   const stored=obj(obj(cache).higherPeriodHistory);
   const candidates:Job[]=[];
-  for(const s of WEEKLY_PRIORITY){
+  for(const s of new Set(WEEKLY_PRIORITY)){
    const key="weekly|"+s,attempt=Date.parse(String(p.lastTried[key]??""));
    if(Number.isFinite(attempt)&&+now-attempt<7*86400000||plan.some(j=>j.lane==="history"&&j.symbol===s))continue;
    try{
@@ -149,6 +149,11 @@ export function planHostedMarket(cache:unknown,now:Date){
   const weekly=candidates[0];
   if(weekly){
    if(plan.length<6)plan.push(weekly);
+   // Preserve four daily slots and one live quote. Rotate the second quote
+   // slot into weekly depth when two are due; otherwise it can starve forever.
+   else if(plan.filter(j=>j.lane==="history").length>=4&&plan.filter(j=>j.lane==="compass"||j.lane==="quote").length>=2){
+    const i=plan.findLastIndex(j=>j.lane==="compass"||j.lane==="quote");plan[i]=weekly;
+   }
    else if(plan.filter(j=>j.lane!=="history").length<2){const i=plan.findLastIndex(j=>j.lane==="history"&&!!p.history[j.symbol]&&!core.has(j.symbol)&&!studySet.has(j.symbol)&&!moodSet.has(j.symbol)&&!selectedProtected.includes(j));if(i>=0)plan[i]=weekly;}
   }
  }
