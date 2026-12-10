@@ -46,3 +46,17 @@ test("Market Conditions separates the five views and retains explicit missingnes
  assert.match(app,/d\.macroview&&macroTabs\.includes\(d\.macroview\)/);
  assert.equal(vm.runInContext('macroChange({status:"LATEST_AVAILABLE",changeUnit:"USD bn"},2)',ctx).includes("2.00 USD bn"),true);
 });
+
+test("rates transmission keeps real yield independent, validates decomposition and classifies curve",()=>{
+ const r=vm.runInContext(`(()=>{
+ const mk=(id,value,change5,date="2026-12-04")=>({id,value,change5,date,status:"LATEST_AVAILABLE",changeUnit:"bps"});
+ const sample=[mk("US10Y",4.65,15),mk("US10Y_REAL",2.05,-15),mk("US10Y_BREAKEVEN",2.6,30),mk("US02Y",4,-15)];
+ const noBE=sample.filter(x=>x.id!=="US10Y_BREAKEVEN");
+ return {full:ratesTransmissionModel(sample),partial:ratesTransmissionModel(noBE),proxy:ratesTransmissionModel([...noBE,mk("US10Y_BREAKEVEN_PROXY",2.6,30)]),stale:ratesTransmissionModel(sample.map(x=>x.id==="US10Y_REAL"?{...x,status:"STALE_OR_LAGGED"}:x)),conflict:ratesTransmissionModel(sample.map(x=>x.id==="US10Y_BREAKEVEN"?{...x,change5:5}:x)),bull:ratesTransmissionModel([mk("US10Y",4.5,-5),mk("US02Y",4,-15)]),mismatch:ratesTransmissionModel(sample.map(x=>x.id==="US02Y"?{...x,date:"2026-12-03"}:x))};
+ })()`,context);
+ assert.equal(r.full.ready,true);assert.equal(r.full.rateSignal,"Real-rate tailwind");assert.equal(r.full.bd,30);assert.equal(r.full.curve,"Mixed steepening");
+ assert.equal(r.partial.ready,false);assert.equal(r.partial.rateSignal,"Real-rate tailwind");assert.equal(r.partial.bd,null);
+ assert.equal(r.proxy.compensationBasis,"Nominal-minus-real proxy");assert.equal(r.proxy.ready,true);
+ assert.equal(r.stale.rateSignal,"Unconfirmed");assert.equal(r.stale.rd,null);assert.equal(r.conflict.ready,false);assert.equal(r.conflict.bd,null);
+ assert.equal(r.bull.curve,"Bull steepening");assert.equal(r.mismatch.curve,"Unconfirmed");
+});
