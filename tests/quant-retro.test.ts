@@ -28,9 +28,9 @@ test("productivity revised anchor is separate from release vintage, bp units",()
  const p=[{date:"2020-01-01",value:100},{date:"2020-04-01",value:101}],u=[{date:"2020-01-01",value:100},{date:"2020-04-01",value:99}],t=[{date:"2020-04-01",value:1},{date:"2020-06-30",value:2}];const rr=revisedProductivityEvents(p,u,t,t,"2020-12-31");assert.equal(rr[0].availableOn,"2020-06-30");assert.ok(rr[0].productivity>4);
 });
 test("public source validation and one request per admitted slot; no ICE, no duplicate",async()=>{
- const now=new Date("2026-12-09T20:00:00Z");const ids=["DTWEXBGS","DFEDTARL","DFEDTARU","DGS10","DFII10"];
- const raw="observation_date,"+ids.join(",")+"\n2026-12-01,100,2,2.25,4,2\n2026-12-02,101,2,2.25,4.1,2.1";
- assert.equal(parseQuantPublic(raw,ids,now).DTWEXBGS.length,2);assert.throws(()=>parseQuantPublic(raw+"\n2026-12-02,1,2,3,4,5",ids,now));
+ const now=new Date("2026-12-09T20:00:00Z");const ids=["DTWEXBGS","DFEDTARL","DFEDTARU","DGS10","DFII10","DGS3MO"];
+ const raw="observation_date,"+ids.join(",")+"\n2026-12-01,100,2,2.25,4,2,4.2\n2026-12-02,101,2,2.25,4.1,2.1,4.3";
+ assert.equal(parseQuantPublic(raw,ids,now).DTWEXBGS.length,2);assert.equal(parseQuantPublic(raw,ids,now).DGS3MO[1].value,4.3);assert.throws(()=>parseQuantPublic(raw+"\n2026-12-02,1,2,3,4,5,6",ids,now));
  const urls:string[]=[];const transport=async(u:URL)=>{urls.push(u.toString());return new Response(u.searchParams.get("id")?.includes("OPHNFB")?"observation_date,OPHNFB,ULCNFB\n2026-01-01,100,100\n2026-04-01,101,99":raw);};
  const a=await collectQuantPublic({},transport as typeof fetch,now);const b=await collectQuantPublic(a.cache,transport as typeof fetch,now);const c=await collectQuantPublic(b.cache,transport as typeof fetch,now);
  assert.equal(urls.length,2);assert.equal(c.status.daily,"COOLDOWN");assert.ok(urls.every(u=>!u.includes("BAML")&&!u.includes("apikey")));
