@@ -209,19 +209,41 @@ function paretoMarketMood(s){
  const label=coverage<3||credit==="Unavailable"||participation==="Unavailable"?"Insufficient coverage":on>=3?"Risk-on leaning":off>=3?"Risk-off leaning":"Mixed / transitional";
  return {session,source,groups,coverage,on,off,label};
 }
+// Near-term transition uses a single unadjusted bulk-price source, not a
+// splice into the separately registered native-history retrospective study.
+function currentBulkMoodTransition(s){
+ const m=s?.bulkMarket,session=s?.expectedSession;
+ if(!session||s.publicResearch&&!s.privateMarket||m?.session!==session||typeof m.source!=="string"||!m.source||!Array.isArray(m.bridgeSessions)||!Array.isArray(m.rows))return null;
+ const dates=m.bridgeSessions.slice(0,7);
+ if(dates.length!==7||dates[0]!==session||dates.some((d,i)=>typeof d!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(d)||i>0&&d>=dates[i-1]))return null;
+ const syms=["SPY","RSP","IWM","SMH","QQQ","XLY","XLP","HYG","LQD"],prices=new Map();
+ for(const sym of syms){
+  const rows=m.rows.filter(r=>r?.symbol===sym);if(rows.length!==1)return null;const r=rows[0];
+  if(r.session!==session||r.status!=="COMPLETED_CLOSE"||r.source!==m.source||!Array.isArray(r.bridgeCloses))return null;
+  const values=dates.map(d=>{const a=r.bridgeCloses.filter(x=>x?.date===d);return a.length===1&&Number.isFinite(a[0].close)&&a[0].close>0?a[0].close:null;});
+  if(values.some(v=>v===null)||values[0]!==r.close)return null;prices.set(sym,values);
+ }
+ const sign=x=>x>.1000000001?1:x<-.1000000001?-1:0;
+ const vote=a=>a.every(v=>sign(v)===1)?1:a.every(v=>sign(v)===-1)?-1:0;
+ const classify=i=>{const [s,r,w,m,q,y,p,h,l]=syms.map(s=>{const a=prices.get(s);return 100*(a[i]/a[i+5]-1);});const v=[vote([s]),vote([r-s,w-s]),vote([y-p,m-q]),vote([h-l])];return v.filter(x=>x===1).length>=3?"ON":v.filter(x=>x===-1).length>=3?"OFF":"MIXED";};
+ const state=classify(0),previous=classify(1);
+ return {date:session,previousDate:dates[1],state,previous,transition:state===previous?null:previous+"_TO_"+state,source:m.source};
+}
 function paretoMarketMoodPanel(s,compact=false){
  const m=paretoMarketMood(s),available=m.coverage>=3&&m.label!=="Insufficient coverage";
  const state=m.label==="Risk-on leaning"?"ON":m.label==="Risk-off leaning"?"OFF":m.label==="Mixed / transitional"?"MIXED":null;
  const label=state==="ON"?"Strong risk appetite":state==="OFF"?"Weak risk appetite":state==="MIXED"?"Mixed risk appetite":"Insufficient current evidence";
  const reading=state==="ON"?"Risk assets are showing relative strength. Not a buy signal.":state==="OFF"?"Defensive conditions; a rebound is still possible. Weakness is not a sell signal.":state==="MIXED"?"Evidence is split; direction remains unconfirmed.":"Wait for matched market data; missing is not neutral.";
  const q=s.marketAccess==="CONNECTED"&&s.privateMarket?s.quantRetrospective:null,r=q?.rows?.find(x=>x.id==="QUANT-RETRO-MARKET-MOOD-TRANSITIONS-v1"),cur=r?.measurement?.current;
- const valid=available&&m.coverage===4&&r?.status==="MEASURED_UNQUALIFIED"&&q?.session===m.session&&cur?.date===m.session&&cur.state===state;
+ const bulk=currentBulkMoodTransition(s),bulkValid=available&&m.coverage===4&&bulk?.state===state&&bulk?.date===m.session;
+ const nativeValid=available&&m.coverage===4&&r?.status==="MEASURED_UNQUALIFIED"&&q?.session===m.session&&cur?.date===m.session&&cur.state===state;
+ const valid=bulkValid||nativeValid,observed=bulkValid?bulk:cur;
  const names={OFF_TO_MIXED:"Early recovery candidate",MIXED_TO_ON:"Risk appetite strengthening",OFF_TO_ON:"Sharp improvement candidate",ON_TO_MIXED:"Risk appetite cooling",MIXED_TO_OFF:"Weakness broadening",ON_TO_OFF:"Sharp deterioration candidate"};
- const transition=valid?(names[cur.transition]??"No regime change on the latest completed session"):"Not verified for this session";
+ const transition=valid?(names[observed.transition]??"No regime change on the latest completed session"):"Not verified for this session";
  const rows=m.groups.map(g=>[esc(g.name),g.metrics.map(([n,v])=>esc(n)+" "+xlSigned(v,n!=="SPY 5D")).join(" · "),esc(g.state==="Risk-on"?"Strong":g.state==="Risk-off"?"Weak":g.state)]);
  const strong=m.groups.filter(g=>g.state==="Risk-on").map(g=>g.name).join(", "),weak=m.groups.filter(g=>g.state==="Risk-off").map(g=>g.name).join(", ");
  const details=rows.length?table(["Evidence","5-session change","Reading"],rows):'<p class="small">Awaiting authorized matched observations.</p>';
- const body='<div class="inside"><div class="eyebrow">Current conditions · not a forecast</div><h3>'+esc(label)+'</h3><p>'+esc(reading)+'</p><p class="small">'+esc(m.session??"Session unavailable")+' · '+m.coverage+'/4 evidence groups · '+esc(m.source??"Source unavailable")+'</p>'+(strong?'<p><b>Strength:</b> '+esc(strong)+'</p>':'')+(weak?'<p><b>Weakness:</b> '+esc(weak)+'</p>':'')+'<p><b>Recovery / deterioration watch:</b> '+esc(transition)+'</p><p class="small">'+(valid?'Consecutive historical completed sessions; retrospective research only.':cur?.date?'Historical calculation last aligned '+esc(cur.date)+'; not used to infer today’s transition.':'Awaiting a matched historical transition receipt.')+'</p>'+(compact?'<details><summary>Evidence breakdown</summary>'+details+'</details><p>'+btn("Market conditions","page","market-conditions")+'</p>':details)+'<p class="small">ETF price-based conditions, not social sentiment or predictive probabilities. Quant transition study is exploratory. Credit and participation are proxies.</p></div>';
+ const body='<div class="inside"><div class="eyebrow">Current conditions · not a forecast</div><h3>'+esc(label)+'</h3><p>'+esc(reading)+'</p><p class="small">'+esc(m.session??"Session unavailable")+' · '+m.coverage+'/4 evidence groups · '+esc(m.source??"Source unavailable")+'</p>'+(strong?'<p><b>Strength:</b> '+esc(strong)+'</p>':'')+(weak?'<p><b>Weakness:</b> '+esc(weak)+'</p>':'')+'<p><b>Recovery / deterioration watch:</b> '+esc(transition)+'</p><p class="small">'+(bulkValid?'Matched bulk-price sessions '+esc(bulk.previousDate)+' → '+esc(bulk.date)+' · '+esc(bulk.source)+'; unadjusted diagnostic, separate from Quant history.':valid?'Consecutive native historical completed sessions; retrospective research only.':cur?.date?'Historical calculation last aligned '+esc(cur.date)+'; not used to infer today’s transition.':'Awaiting a matched historical transition receipt.')+'</p>'+(compact?'<details><summary>Evidence breakdown</summary>'+details+'</details><p>'+btn("Market conditions","page","market-conditions")+'</p>':details)+'<p class="small">ETF price-based conditions, not social sentiment or predictive probabilities. Quant transition study is exploratory. Credit and participation are proxies.</p></div>';
  return card("Market conditions & recovery watch",body);
 }
 function xlChart(m,n,benchmark){
