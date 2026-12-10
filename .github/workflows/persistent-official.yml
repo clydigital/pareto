@@ -36,7 +36,7 @@ on:
   push:
     branches: [main]
     # Push checks apply an explicitly staged maintenance seed only; no collection.
-    paths: ['.github/workflows/persistent-official.yml', 'jobs/market-seed.ts', 'jobs/creator-discovery.py', 'jobs/private-cache-repack.ts', 'jobs/persistent-official-oidc.ts', 'jobs/hosted-market-pilot.ts', 'jobs/hosted-x-wire.ts', 'storage/x-wire-lane.sql', 'collectors/four-hour.ts', 'collectors/twelve-data-history.ts', 'collectors/massive-bulk-market.ts', 'collectors/incremental-history.ts', 'research/collection-watchdog.ts', 'web/collection-schedule.js']
+    paths: ['.github/workflows/persistent-official.yml', 'jobs/market-seed.ts', 'jobs/creator-discovery.py', 'jobs/private-cache-repack.ts', 'jobs/persistent-official-oidc.ts', 'jobs/official-refresh.ts', 'collectors/sec-companyfacts.ts', 'jobs/hosted-market-pilot.ts', 'jobs/hosted-x-wire.ts', 'storage/x-wire-lane.sql', 'collectors/four-hour.ts', 'collectors/twelve-data-history.ts', 'collectors/massive-bulk-market.ts', 'collectors/incremental-history.ts', 'research/collection-watchdog.ts', 'web/collection-schedule.js']
 permissions:
   contents: read
   id-token: write
@@ -64,6 +64,17 @@ jobs:
       - name: Validate keyless creator discovery
         if: github.event_name != 'schedule'
         run: python3 jobs/creator-discovery.py --test
+      - name: SEC contact readiness (no credentials printed)
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'collect' && inputs.approve)
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: |
+          if [[ "$SEC_USER_AGENT" != *@* ]]; then
+            echo "::warning::SEC_USER_AGENT missing or invalid; SEC financial coverage will remain partial."
+            echo "- SEC contact: CONTACT_REQUIRED (see fundamentals documentation)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- SEC contact: CONFIGURED (retrieval still requires source receipt)" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Private cache operation
         run: node --experimental-strip-types jobs/persistent-official-oidc.ts
         env:

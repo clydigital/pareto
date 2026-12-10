@@ -23,7 +23,7 @@ export function fitsOfficialCache(old:Record<string,unknown>,entries:Record<stri
  const current=Buffer.byteLength(JSON.stringify({...old,entries})),next=Buffer.byteLength(JSON.stringify({...old,entries:{...entries,[id]:candidate}}));
  return next<=7000000||next<=current;
 }
-export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date(),deadline=Infinity,focus:boolean|"fundamentals"=false){
+export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date(),deadline=Infinity,focus:boolean|"fundamentals"=false,skipFundamentals=false){
  const lock=join(dir,".official-lock"),handle=await open(lock,"wx",0o600),tmp=join(dir,".official-"+randomUUID());
  try{
  const old=compactOfficialObservations(await loadObject(dir,"official-cache.json",7_000_000)).payload,entries=(old.version===1&&old.entries&&typeof old.entries==="object"&&!Array.isArray(old.entries)?old.entries:{}) as Record<string,CacheEntry>,results: {id:string;status:string;reason?:string}[]=[];
@@ -49,20 +49,22 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  }catch(e){results.push({id,status:prior?"RETAINED_UNAVAILABLE":"UNAVAILABLE",reason:officialFailure(e)});}
  };
  // Fundamentals previously ran at the end of the budget. Collect the same bounded rotating batch first, except on macro-only seeds.
- if(focus!==true){
+ if(focus!==true&&!skipFundamentals){
  const factKeys=Object.keys(SEC_FACT_ISSUERS) as (keyof typeof SEC_FACT_ISSUERS)[];
  if(env.SEC_USER_AGENT&&/@/.test(env.SEC_USER_AGENT)&&env.SEC_USER_AGENT.length<200){
   const key="sec-facts-attempts",raw=entries[key]?.value;
   const tried:Record<string,string>=raw&&typeof raw==="object"&&!Array.isArray(raw)?Object.fromEntries(Object.entries(raw).filter(([k,v])=>factKeys.includes(k as any)&&typeof v==="string"&&Number.isFinite(Date.parse(v)))) as Record<string,string>:{};
   const due=factKeys.filter(s=>(!entries["sec-facts-"+s]||+clock()-Date.parse(entries["sec-facts-"+s].checkedAt)>=24*3600000)&&(!tried[s]||+clock()-Date.parse(tried[s])>=12*3600000)).sort((a,b)=>Number(!!entries["sec-facts-"+a])-Number(!!entries["sec-facts-"+b])||Date.parse(tried[a]??"1970-01-01")-Date.parse(tried[b]??"1970-01-01")).slice(0,3);
   for(const s of due){if(+clock()>=deadline){results.push({id:"sec-facts-"+s,status:"DEFERRED_TIME_BUDGET"});continue;}tried[s]=clock().toISOString();await run("sec-facts-"+s,24,()=>fetchSecCompanyFacts(s,env.SEC_USER_AGENT!,transport,clock()));}
-  if(due.length)entries[key]=cacheEntry(tried,clock(),entries[key]);
+  if(due.length)entries[key]=cacheEntry(tried,clock(),entries[key]);else results.push({id:"sec-companyfacts",status:"NOT_DUE"});
  }else results.push({id:"sec-companyfacts",status:"CONTACT_REQUIRED"});
 
  }
+ const secResults=results.filter(r=>r.id==="sec-companyfacts"||r.id.startsWith("sec-facts-"));
+ const fundamentalsReceipt=secResults.length?{asOf:clock().toISOString(),results:secResults}:old.fundamentalsReceipt;
  if(focus==="fundamentals"){
- const record={...old,version:1,entries,fundamentalsReceipt:{asOf:clock().toISOString(),results}};
- const body=JSON.stringify(record);if(Buffer.byteLength(body)>7000000)throw Error("Official cache exceeds bound");await writeFile(tmp,body,{mode:0o600,flag:"wx"});await rename(tmp,join(dir,"official-cache.json"));return record.fundamentalsReceipt;
+ const record={...old,version:1,entries,fundamentalsReceipt};
+ const body=JSON.stringify(record);if(Buffer.byteLength(body)>7000000)throw Error("Official cache exceeds bound");await writeFile(tmp,body,{mode:0o600,flag:"wx"});await rename(tmp,join(dir,"official-cache.json"));return {asOf:clock().toISOString(),results};
  }
  // Rates first on both full and focused runs: direct official source before fallbacks.
  const nominalCache=entries["treasury"]?.value as any,realCache=unpackObservationValue(entries["treasury-real"]?.value);
@@ -155,7 +157,7 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  const recoveryReceipt=recoveryJobs.map(id=>({id,attempt:results.find(r=>r.id===id)?.status??"NOT_RUN",...recoveryHealth(entries[id]?.value,id,clock())}));
  entries["public-recovery-health"]=cacheEntry(recoveryReceipt,clock(),entries["public-recovery-health"]);
  entries[retryKey]=cacheEntry(retry,clock(),entries[retryKey]);
- const record={...old,version:1,entries,receipt:{asOf:clock().toISOString(),results}};
+ const record={...old,version:1,entries,fundamentalsReceipt,receipt:{asOf:clock().toISOString(),results}};
  const body=JSON.stringify(record);if(Buffer.byteLength(body)>7000000)throw Error("Official cache exceeds bound");await writeFile(tmp,body,{mode:0o600,flag:"wx"});await rename(tmp,join(dir,"official-cache.json"));return record.receipt;
  }finally{await unlink(tmp).catch(()=>{});await handle.close();await unlink(lock);}
 }

@@ -99,9 +99,11 @@ async function seedIfPending(){
   await writeFile(join(dir,"official-cache.json"),JSON.stringify(l.payload),{mode:0o600});
   const receipt=await officialRefresh(dir,process.env,fetch,()=>new Date(),Date.now()+90000,"fundamentals");
   const next=JSON.parse(await readFile(join(dir,"official-cache.json"),"utf8"));
-  await stage("OFFICIAL_FUNDAMENTALS","CHECKED",receipt.results.map(r=>r.id+" "+r.status+(r.reason?" ("+r.reason+")":"")).join(" · "));
+  await stage("OFFICIAL_FUNDAMENTALS",receipt.results.some(r=>r.status==="CONTACT_REQUIRED")?"CONTACT_REQUIRED":receipt.results.some(r=>["UPDATED","UNCHANGED","CACHED"].includes(r.status))?"COLLECTED":"PARTIAL",receipt.results.map(r=>r.id+" "+r.status+(r.reason?" ("+r.reason+")":"")).join(" · "));
   console.log(JSON.stringify({lane:"official_fundamentals",checkedAt:receipt.asOf,sources:receipt.results}));
-  await publish(l,{...next,connectorSeedId:l.seed.id},new Date());return true;
+  await publish(l,{...next,connectorSeedId:l.seed.id},new Date());
+  if(receipt.results.some(r=>r.status==="CONTACT_REQUIRED"))console.log("::warning::SEC_USER_AGENT missing or invalid; no issuer collection succeeded.");
+  return true;
  }
  if(l.seed?.kind==="OFFICIAL_MACRO_REFRESH"){
   if(!/^macro-refresh-[0-9]{8}-[0-9]{4}$/.test(l.seed.id??"")||Object.keys(l.seed).sort().join(",")!=="id,kind")throw Error("Invalid macro refresh seed");
@@ -178,6 +180,20 @@ try{
  let bulkStatus=l.marketDue?bulkActivation.status:"NOT_DUE",bulkDetail="";
  if(l.marketDue&&bulkActivation.eligible){try{const b=await collectBulkMarket(market.cache,process.env,fetch);market.cache=b.cache;bulkStatus=b.status;bulkDetail=[b.session,b.reason].filter(Boolean).join(" · ");}catch{bulkStatus="FAILED";bulkDetail="COLLECTOR_EXCEPTION";}}
  await stage("GROUPED_CLOSES",bulkStatus,bulkDetail);
+ // One bounded SEC batch before optional feeds and individual history; no duplicate batch in full refresh.
+ let fundamentalsAttempted=false;
+ if(l.officialDue&&!recovery){
+  const retained=market.cache;
+  try{
+   await writeFile(join(dir,"official-cache.json"),JSON.stringify(retained),{mode:0o600});
+   const fr=await officialRefresh(dir,process.env,fetch,()=>new Date(),Math.min(workerStarted+145000,Date.now()+75000),"fundamentals");
+   const updated=JSON.parse(await readFile(join(dir,"official-cache.json"),"utf8"));if(updated.version!==1)throw Error("Invalid fundamentals cache");
+   market.cache=updated;fundamentalsAttempted=true;
+   const blocked=fr.results.some(r=>r.status==="CONTACT_REQUIRED"),good=fr.results.some(r=>["UPDATED","UNCHANGED","CACHED"].includes(r.status)),due=fr.results.every(r=>r.status==="NOT_DUE");
+   await stage("OFFICIAL_FUNDAMENTALS",blocked?"CONTACT_REQUIRED":good?"COLLECTED":due?"NOT_DUE":"PARTIAL",fr.results.map(r=>r.id+" "+r.status+(r.reason?" ("+r.reason+")":"")).join(" · "));
+   if(blocked)console.log("::warning::SEC_USER_AGENT missing or invalid; issuer facts not acquired. See fundamentals setup in repository docs.");
+  }catch{market.cache=retained;fundamentalsAttempted=true;await stage("OFFICIAL_FUNDAMENTALS","FAILED");}
+ }else if(l.officialDue)await stage("OFFICIAL_FUNDAMENTALS","DEFERRED","Recovery slot reserved for original lane");
  // Reserve a bounded early slot so optional feeds are not silently starved by slow macro refresh.
  if(!recovery&&Date.now()-workerStarted<180000){try{const social=await collectKeylessSocial(market.cache,fetch,new Date());market.cache=social.cache;await stage("KEYLESS_SOCIAL","CHECKED",Object.entries(social.statuses).map(([k,v])=>k+" "+v).join(" · "));}catch{await stage("KEYLESS_SOCIAL","FAILED");}}
  else if(!recovery)await stage("KEYLESS_SOCIAL","DEFERRED","TIME_BUDGET");
@@ -192,7 +208,7 @@ try{
  if(l.officialDue){
   const retained=market.cache;
   try{await writeFile(join(dir,"official-cache.json"),JSON.stringify(retained),{mode:0o600});
-  receipt=await officialRefresh(dir,process.env,fetch,()=>new Date(),Math.min(workerStarted+390000,Date.now()+210000));
+  receipt=await officialRefresh(dir,process.env,fetch,()=>new Date(),Math.min(workerStarted+390000,Date.now()+210000),false,fundamentalsAttempted||recovery);
   const refreshed=JSON.parse(await readFile(join(dir,"official-cache.json"),"utf8"));if(refreshed.version!==1)throw Error("Invalid refreshed cache");market.cache=refreshed;}
   catch{market.cache=retained;receipt={asOf:new Date().toISOString(),results:[{id:"official_lane",status:"FAILED"}]};}
  }
