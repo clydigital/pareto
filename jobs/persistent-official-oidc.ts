@@ -83,7 +83,17 @@ async function seedIfPending(){
  const l=await call("acquire_seed");
  if(l.status==="NO_PENDING_SEED"||l.status==="DEFERRED")return false;
  if(!/^[0-9a-f-]{36}$/.test(l.lease??"")||!Number.isSafeInteger(l.revision))throw Error("Invalid seed lease");
- const now=new Date(),seed=importMarketSeed(l.payload,l.seed,now);
+ const now=new Date();
+ if(l.seed?.kind==="FINANCIAL_STRESS_REFRESH"){
+  if(!/^stress-refresh-[0-9]{8}-[0-9]{4}$/.test(l.seed.id??"")||Object.keys(l.seed).sort().join(",")!=="id,kind")throw Error("Invalid stress refresh seed");
+  const result=await collectKeylessMacro(l.payload,fetch,now,undefined,true);
+  const status=result.statuses.financialStress??"UNKNOWN";
+  const next={...result.cache,connectorSeedId:l.seed.id};
+  await stage("FINANCIAL_STRESS",status,"Dedicated keyless source refresh; no paid market requests");
+  await publish(l,next,now);
+  return true;
+ }
+ const seed=importMarketSeed(l.payload,l.seed,now);
  const r=await publish(l,seed.payload,now);
  console.log(JSON.stringify({status:r.status,revision:r.revision,lane:"connector_seed",results:seed.results}));
  return true;
