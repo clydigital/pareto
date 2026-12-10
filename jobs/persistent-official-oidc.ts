@@ -17,7 +17,7 @@ import {importMarketSeed} from "./market-seed.ts";
 import {prepareHostedPacket} from "../research/hosted-packet.ts";
 import {collectionHealth} from "../research/collection-health.ts";
 import {collectHostedMarket} from "./hosted-market-pilot.ts";
-import {collectBulkMarket} from "../collectors/massive-bulk-market.ts";
+import {collectBulkMarket,groupedReleaseDue} from "../collectors/massive-bulk-market.ts";
 import {officialDashboard} from "../research/official-dashboard.ts";
 import {readEarningsArchive} from "../core/earnings-archive.ts";
 import {sharedMarket} from "../web/shared-market.js";
@@ -125,9 +125,16 @@ try{
  else if(mode==="recovery_skip"){/* no provider, lease, seed or enrichment calls */}
  else if(mode==="check"){await seedIfPending();const r=await call("check");if(r.status!=="CONNECTED"||!Number.isSafeInteger(r.revision))throw Error("Check rejected");console.log(JSON.stringify({status:r.status,revision:r.revision,committedAt:r.committedAt}));}
  else if(mode==="collect"&&process.env.PARETO_OFFICIAL_APPROVED==="yes"){
- let l=await call("acquire_lanes",{market:activation.eligible||bulkActivation.eligible});
+ // A delayed/retired cron may execute after the exchange close but before
+ // grouped EOD is released. Do not spend a shared market reservation then.
+ // Official collection remains eligible; manual requests retain existing behavior.
+ const admissionNow=new Date(),completed=expectedHomeEtfSession(admissionNow);
+ const waitingForGrouped=process.env.GITHUB_EVENT_NAME==="schedule"&&bulkActivation.eligible&&!!completed&&!groupedReleaseDue(completed,admissionNow);
+ const requestMarket=(activation.eligible||bulkActivation.eligible)&&!waitingForGrouped;
+ if(waitingForGrouped)await stage("MARKET_ADMISSION","WAITING_PROVIDER_EOD",completed??"");
+ let l=await call("acquire_lanes",{market:requestMarket});
  // One bounded retry for an active maintenance lease; no provider calls before admission.
- if(l.status==="DEFERRED"&&l.reason==="LEASE"){await stage("LEASE","RETRY_ONCE");await new Promise(r=>setTimeout(r,30000));l=await call("acquire_lanes",{market:activation.eligible||bulkActivation.eligible});}
+ if(l.status==="DEFERRED"&&l.reason==="LEASE"){await stage("LEASE","RETRY_ONCE");await new Promise(r=>setTimeout(r,30000));l=await call("acquire_lanes",{market:requestMarket});}
  if(l.status==="DEFERRED"){const reason=l.reason==="LEASE"?"LEASE":l.reason==="NOT_DUE_OR_BUDGET"?"NOT_DUE_OR_BUDGET":"UNKNOWN";await stage("LEASE","DEFERRED",reason);console.log("::warning::Collection deferred ("+reason+"); no acquisition claimed.");}
  else{
  if(!/^[0-9a-f-]{36}$/.test(l.lease??"")||!Number.isSafeInteger(l.revision)||!l.payload||typeof l.payload!=="object"||Array.isArray(l.payload))throw Error("Invalid lease");
