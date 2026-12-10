@@ -99,3 +99,16 @@ test("owner stress is narrowly projected, independent of cash session, and absen
  assert.equal(overlayOwnerMarket(base,null,now).ownerFinancialStress,undefined);
  assert.equal(overlayOwnerMarket(base,row,now+15*86400000).ownerFinancialStress,undefined);
 });
+
+test("system liquidity survives market session rollover but remains owner-only and recomputed",()=>{
+ const history=[{date:"2026-11-25",assets:6800,tga:800,rrp:10,net:5990,reserves:2950},{date:"2026-12-02",assets:6700,tga:600,rrp:0,net:6100,reserves:3100}];
+ const sources=[["FED_ASSETS","WALCL"],["US_TGA","WTREGEN"],["US_RRP","RRPONTSYD"],["US_RESERVES","WRESBAL"]].map(([id,ticker])=>({id,ticker,date:"2026-12-02",value:1,observedAt:"2026-12-03T22:00:00Z"}));
+ const liquidity={version:1,basis:"WEDNESDAY_MIXED_BASIS_USD_BN",history,sources,changes:{w1:{net:9999}},raw:"private"};
+ const row={...owner,snapshot:{...owner.snapshot,expectedSession:"2026-12-03",macro:{metrics:[],liquidity,raw:"private"}}};
+ const next=overlayOwnerMarket(base,row,now);
+ assert.equal(next.ownerSystemLiquidity?.latest?.net,6100);assert.equal(next.ownerSystemLiquidity?.changes.w1?.net,110);assert.equal(next.privateMarket,undefined);
+ assert.equal(next.macro,base.macro);assert.equal(next.ownerSystemLiquidity?.raw,undefined);
+ assert.equal(overlayOwnerMarket(base,null,now).ownerSystemLiquidity,undefined);
+ assert.equal(overlayOwnerMarket(base,row,now+10*86400000).ownerSystemLiquidity?.status,"STALE_OR_LAGGED");
+ assert.equal(overlayOwnerMarket(base,{...row,snapshot:{...row.snapshot,macro:{liquidity:{...liquidity,history:[...history,{...history[1],net:9999}]}}}},now).ownerSystemLiquidity,undefined);
+});
