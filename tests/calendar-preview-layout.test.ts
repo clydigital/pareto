@@ -25,6 +25,8 @@ test("SentiSense uses provider observation dates and rejects invalid packets",()
  assert.equal(read([report],"2026-12-04",now).rows[0].freshness,"MATCHED SESSION");
  assert.equal(read([{...report,body:report.body+"\n"+report.body}],"2026-12-08",now).state,"INVALID");
  assert.equal(read([],"2026-12-08",now).state,"UNAVAILABLE");
+ const empty={...report,marker:"z-empty",body:"PARETO_SENTISENSE_V1 "+JSON.stringify({version:1,rows:[]})};
+ const retained=read([empty,report],"2026-12-08",now);assert.equal(retained.rows.length,1);assert.equal(retained.state,"RETAINED");assert.equal(retained.emptyMarker,"z-empty");assert.equal(read([empty],"2026-12-08",now).state,"EMPTY");
 });
 
 test("Adanos supplements the existing sentiment card only for authenticated owner view",()=>{
