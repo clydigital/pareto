@@ -99,3 +99,22 @@ test("mood panel separates weak conditions from dated transition evidence",()=>{
  assert.doesNotMatch(render(receipt(session,"ON","MIXED_TO_ON")),/Risk appetite strengthening/);
  assert.match(render({...receipt(session,"OFF","MIXED_TO_OFF"),marketAccess:"SIGNED_OUT"}),/Not verified for this session/);
 });
+
+test("current mood transition uses seven matched bulk closes independently from stale native history",()=>{
+ const ds=["2026-12-04","2026-12-03","2026-12-02","2026-12-01","2026-11-30","2026-11-28","2026-11-27"];
+ // Fixture calendar uses the collector's exact ordered session identity.
+ ds.splice(5,2,"2026-11-27","2026-11-25");
+ const returns={SPY:-2,RSP:-3,IWM:-4,QQQ:-2,SMH:-5,XLY:-3,XLP:-1,HYG:-1,LQD:0};
+ const rows=Object.entries(returns).map(([s,r])=>({...row(s,r),close:100,bridgeCloses:ds.map((date,i)=>({date,close:i<2?100:100/(1+r/100)})).reverse()}));
+ const data={...fixture,marketAccess:"CONNECTED",privateMarket:{revision:1},bulkMarket:{session,source,rows,bridgeSessions:ds}};
+ assert.equal(evaluate(data,"currentBulkMoodTransition(snapshot).state"),"OFF");
+ assert.equal(evaluate(data,"currentBulkMoodTransition(snapshot).previous"),"OFF");
+ assert.equal(evaluate(data,"currentBulkMoodTransition(snapshot).transition"),null);
+ assert.match(evaluate(data,"paretoMarketMoodPanel(snapshot,true)"),/No regime change on the latest completed session/);
+ const gap={...data,bulkMarket:{...data.bulkMarket,rows:rows.map(r=>r.symbol==="HYG"?{...r,bridgeCloses:r.bridgeCloses.filter(x=>x.date!==ds[6])}:r)}};
+ assert.equal(evaluate(gap,"currentBulkMoodTransition(snapshot)"),null);
+ assert.match(evaluate(gap,"paretoMarketMoodPanel(snapshot,true)"),/Not verified for this session/);
+ const wrong={...data,bulkMarket:{...data.bulkMarket,rows:rows.map(r=>r.symbol==="LQD"?{...r,source:"other"}:r)}};
+ assert.equal(evaluate(wrong,"currentBulkMoodTransition(snapshot)"),null);
+ assert.equal(evaluate({...data,publicResearch:true,privateMarket:null},"currentBulkMoodTransition(snapshot)"),null);
+});
