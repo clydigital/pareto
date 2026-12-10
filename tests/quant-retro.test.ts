@@ -1,6 +1,6 @@
 import test from "node:test";import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";import {runInNewContext} from "node:vm";
-import {capitulation,creditEquity,dollarStreak,productivity,revisedProductivityEvents,leadershipRebound,LEADERSHIP_CREDIT_SYMBOLS,shift,type Bar,type Point} from "../core/quant-retro.ts";
+import {capitulation,creditEquity,dollarStreak,productivity,revisedProductivityEvents,leadershipRebound,moodTransitions,MOOD_SYMBOLS,LEADERSHIP_CREDIT_SYMBOLS,shift,type Bar,type Point} from "../core/quant-retro.ts";
 import {retrospectiveQuant} from "../core/quant-retro-cache.ts";
 import {parseQuantPublic,collectQuantPublic} from "../collectors/quant-public.ts";
 const bar=(date:string,close=100):Bar=>({date,open:close,low:close*.99,close});
@@ -36,7 +36,7 @@ test("public source validation and one request per admitted slot; no ICE, no dup
  assert.equal(urls.length,2);assert.equal(c.status.daily,"COOLDOWN");assert.ok(urls.every(u=>!u.includes("BAML")&&!u.includes("apikey")));
 });
 test("missing data never produces a qualified result; owner UI never shows unsigned receipts",()=>{
- const r=retrospectiveQuant({}, {},new Date("2026-12-09T20:00:00Z"),"2026-12-08");assert.equal(r.rows.length,9);assert.ok(r.rows.every(x=>x.status==="BLOCKED"));assert.equal(r.qualified,0);assert.equal(r.ledgerMutated,false);
+ const r=retrospectiveQuant({}, {},new Date("2026-12-09T20:00:00Z"),"2026-12-08");assert.equal(r.rows.length,10);assert.ok(r.rows.every(x=>x.status==="BLOCKED"));assert.equal(r.qualified,0);assert.equal(r.ledgerMutated,false);
  const app=readFileSync(new URL("../web/app.js",import.meta.url),"utf8");const code=app.slice(app.indexOf("function retrospectiveResultsPanel(){"),app.indexOf("function quantPage(){"));
  const render=(snapshot:unknown)=>runInNewContext(code+"\nretrospectiveResultsPanel()",{snapshot,esc:String,card:(a:string,b:string)=>a+b,empty:String,table:()=>"<table/>"});
  assert.doesNotMatch(render({marketAccess:"SIGNED_OUT",privateMarket:{},quantRetrospective:r}),/EXACT_OAS/);
@@ -56,4 +56,19 @@ test("leadership and credit interaction share the aligned rebound cohort, zero c
  const shortened={...input,LQD:input.LQD.filter(b=>b.date!==ds[365])};const gap=leadershipRebound(shortened,cutoff,true);assert.ok(gap.latestAlignedDay!.date<cutoff);assert.ok(gap.excludedWeeks>0);
  const without={...input};delete without.LQD;assert.throws(()=>leadershipRebound(without,cutoff,true));assert.doesNotThrow(()=>leadershipRebound(without,cutoff,false));
  assert.deepEqual(leadershipRebound(input,cutoff,true),leadershipRebound(Object.fromEntries(Object.entries(input).map(([s,b])=>[s,b.filter(x=>x.date<=cutoff)])),cutoff,true));
+});
+
+test("mood transition uses consecutive matched sessions, next open and explicit no-event cohorts",()=>{
+ const ds=dates("2024-01-02",100),cal=(d:string)=>![0,6].includes(new Date(d).getUTCDay());
+ const slopes:Record<string,number>={SPY:1,RSP:2,IWM:2,SMH:2,QQQ:1,XLY:2,XLP:1,HYG:2,LQD:1};
+ const all=Object.fromEntries(MOOD_SYMBOLS.map(s=>[s,ds.map((d,i)=>bar(d,100*Math.exp(slopes[s]*(i<15?-i:i-30)*.003)))]));
+ const result=moodTransitions(all,ds[90],cal);
+ assert.equal(result.end,ds[90]);assert.equal(result.current.state,"ON");
+ assert.ok(result.spy[0].groups.find(g=>g.group==="OFF_TO_MIXED")!.n>0||result.spy[0].groups.find(g=>g.group==="OFF_TO_ON")!.n>0);
+ assert.equal(result.spy[0].groups.find(g=>g.group==="ON_TO_OFF")!.n,0);
+ assert.equal(result.spy[0].groups.find(g=>g.group==="ON_TO_OFF")!.mean,null);
+ assert.deepEqual(result,moodTransitions(Object.fromEntries(Object.entries(all).map(([s,a])=>[s,a.filter(x=>x.date<=ds[90])])),ds[90],cal));
+ assert.throws(()=>moodTransitions({...all,LQD:all.LQD.filter(x=>x.date!==ds[50])},ds[90],cal),/MOOD_SESSION_GAPS/);
+ assert.throws(()=>moodTransitions(all,ds[90],()=>null),/MOOD_CALENDAR/);
+ assert.equal(result.lateSpy[0].groups.find(g=>g.group==="ALL_ELIGIBLE")!.n,0);
 });
