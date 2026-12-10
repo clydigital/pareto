@@ -14,7 +14,7 @@ async function request(path,options={}){
  if(r.status===204)return null;
  const reader=r.body?.getReader();if(!reader)throw Error("Missing response");
  let n=0,s="";const decoder=new TextDecoder();
- try{while(true){const c=await reader.read();if(c.done)break;n+=c.value.length;if(n>2100000)throw Error("Response exceeds bound");s+=decoder.decode(c.value,{stream:true});}const body=s+decoder.decode();return body?JSON.parse(body):null;}
+ try{while(true){const c=await reader.read();if(c.done)break;n+=c.value.length;if(n>3000000)throw Error("Response exceeds bound");s+=decoder.decode(c.value,{stream:true});}const body=s+decoder.decode();return body?JSON.parse(body):null;}
  finally{await reader.cancel().catch(()=>{});}
 }
 async function ownerRow(t){
