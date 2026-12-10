@@ -149,7 +149,7 @@ export function planHostedMarket(cache:unknown,now:Date){
   const weekly=candidates[0];
   if(weekly){
    if(plan.length<6)plan.push(weekly);
-   else{const i=plan.findLastIndex(j=>j.lane==="history"&&!!p.history[j.symbol]&&!core.has(j.symbol)&&!studySet.has(j.symbol)&&!moodSet.has(j.symbol)&&!selectedProtected.includes(j));if(i>=0)plan[i]=weekly;}
+   else if(plan.filter(j=>j.lane!=="history").length<2){const i=plan.findLastIndex(j=>j.lane==="history"&&!!p.history[j.symbol]&&!core.has(j.symbol)&&!studySet.has(j.symbol)&&!moodSet.has(j.symbol)&&!selectedProtected.includes(j));if(i>=0)plan[i]=weekly;}
   }
  }
  return plan;
