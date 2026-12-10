@@ -66,3 +66,21 @@ export function packTwelveHistory(symbol:HistorySymbol,raw:unknown,now:Date){
  const depthRequested=Number.isInteger(r.depthRequested)&&Number(r.depthRequested)>=30&&Number(r.depthRequested)<=5000?Number(r.depthRequested):undefined;
  return {provider:"Twelve Data",...(["DIRECT_TIME_SERIES_EXPLICIT_ADJUST","VERIFIED_SPLIT_INCREMENTAL"].includes(String(r.provenance))&&r.adjustmentRequested==="splits"?{provenance:r.provenance,adjustmentRequested:r.adjustmentRequested}:r.provenance==="CONNECTOR_CSV_PLUS_EXACT_REFERENCE"?{provenance:r.provenance}:{}),...(typeof r.fullReconciledAt==="string"&&Number.isFinite(Date.parse(r.fullReconciledAt))&&Date.parse(r.fullReconciledAt)<=Date.parse(h.retrievedAt)?{fullReconciledAt:r.fullReconciledAt}:{}),...(r.reconciliationRequired===true?{reconciliationRequired:true}:{}),...(depthRequested===undefined?{}:{depthRequested}),retrievedAt:h.retrievedAt,payload:{status:"ok",meta:{symbol,interval:"1day",currency:"USD",type:m.type,exchange_timezone:m.exchange_timezone,mic_code:m.mic_code},...encoding}};
 }
+
+/** One explicitly authorized weekly request. Private close-only context, never
+ * a native daily or frozen-study input. The caller verifies daily overlap. */
+export async function fetchTwelveWeeklyClose(symbol:HistorySymbol,key:string,mic:string,transport:typeof fetch,clock=()=>new Date()){
+ if(!(HISTORY_SYMBOLS as readonly string[]).includes(symbol)||!key.trim()||!mics.has(mic))throw Error("Invalid weekly request");
+ const now=clock(),session=expectedHomeEtfSession(now);if(!session)throw Error("No completed session");
+ const week=new Date(session+"T00:00:00Z");week.setUTCDate(week.getUTCDate()-((week.getUTCDay()+6)%7));const current=week.toISOString().slice(0,10);
+ const url=new URL("https://api.twelvedata.com/time_series");for(const [k,v] of Object.entries({symbol,country:"US",mic_code:mic,interval:"1week",outputsize:"1005",prepost:"false",adjust:"splits"}))url.searchParams.set(k,v);
+ const res=await transport(url,{headers:{Authorization:"apikey "+key,accept:"application/json"},signal:AbortSignal.timeout(12000),redirect:"error"});
+ if(!res.ok)throw Error("Weekly provider unavailable");const reader=res.body?.getReader();if(!reader)throw Error("Missing weekly body");
+ const decoder=new TextDecoder();let bytes=0,body="";try{while(true){const c=await reader.read();if(c.done)break;bytes+=c.value.byteLength;if(bytes>2000000)throw Error("Weekly response exceeds limit");body+=decoder.decode(c.value,{stream:true});}body+=decoder.decode();}finally{await reader.cancel().catch(()=>{});}
+ const payload=obj(JSON.parse(body)),m=obj(payload.meta);
+ if(payload.status!=="ok"||m.symbol!==symbol||m.interval!=="1week"||m.currency!=="USD"||m.type!==historyAssetType(symbol)||m.exchange_timezone!=="America/New_York"||m.mic_code!==mic||!Array.isArray(payload.values)||payload.values.length>1005)throw Error("Weekly metadata mismatch");
+ const rows:[string,number][]=[];
+ for(const v of payload.values){const r=obj(v),d=r.datetime,close=num(r.close);if(!day(d)||new Date(d+"T00:00:00Z").getUTCDay()!==1||!Number.isFinite(close)||close<=0||d>current)throw Error("Invalid weekly candle");if(d<current)rows.push([d,close]);}
+ rows.sort((a,b)=>a[0].localeCompare(b[0]));if(rows.length<20)throw Error("Insufficient weekly closes");
+ return {version:1,symbol,interval:"1week",provider:"Twelve Data",provenance:"DIRECT_WEEKLY_EXPLICIT_ADJUST",adjustmentRequested:"splits",mic,retrievedAt:clock().toISOString(),rows};
+}

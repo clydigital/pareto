@@ -1,7 +1,7 @@
 import {QUANT_UNIVERSE,verifiedSplitProvenance} from "../core/quant-readiness.ts";
 import {MOOD_SYMBOLS} from "../core/quant-retro.ts";
 import {historyRequestDepth,reconcileIncrementalHistory,INCREMENTAL_DEPTH} from "../collectors/incremental-history.ts";
-import {fetchTwelveHistory,parseTwelveHistory,packTwelveHistory} from "../collectors/twelve-data-history.ts";
+import {fetchTwelveHistory,parseTwelveHistory,packTwelveHistory,fetchTwelveWeeklyClose} from "../collectors/twelve-data-history.ts";
 import {fetchCompassQuote,parseCompassQuote,type CompassId} from "../collectors/compass-quotes.ts";
 import {fetchTwelveQuote,parseTwelveQuote,type QuoteSymbol} from "../collectors/twelve-data-quote.ts";
 import {twelveKey} from "../runtime/credentials.ts";
@@ -9,6 +9,7 @@ import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
 import {EXTRA_HISTORY_SYMBOLS,PRIORITY_HISTORY_SYMBOLS,BULK_HISTORY_ADDITIONS,PILOT_ETFS,type HistorySymbol} from "../collectors/us-etf-history.ts";
 import {cacheEntry} from "../collectors/official-sources.ts";
 import {readBulkMarket} from "../collectors/massive-bulk-market.ts";
+import {extendedPeriodBands} from "../core/universe-daily.ts";
 // Keep the existing priority order, but admit every registered ETF into the hosted cache.
 const priority=["SPY","QQQ","SMH","RSP","IWM","GLD","HYG","LQD","XLK","XLP","XLY","XLF","UUP","TLT","IEF","XLE","XLRE",...EXTRA_HISTORY_SYMBOLS] as const;
 export const HISTORY:readonly HistorySymbol[]=[...new Set<HistorySymbol>([...priority,...PILOT_ETFS,...PRIORITY_HISTORY_SYMBOLS,...BULK_HISTORY_ADDITIONS])];
@@ -25,14 +26,15 @@ export const historyDepth=(symbol:string)=>deep.has(symbol)?DEEP_HISTORY_BARS:CO
 export function studyRepairDepth(symbol:string,priorBars:number){return Math.min(DEEP_HISTORY_BARS,Math.max(historyDepth(symbol),Number.isSafeInteger(priorBars)&&priorBars>0?priorBars+5:historyDepth(symbol)));}
 export const COMPASS=["XAUUSD","USDJPY","EURUSD","SEMIS"] as const;
 export const QUOTES=["TSLA","TTWO","XYL","SMR","NUKZ","GRAB"] as const;
-const KEYS=[...HISTORY.map(s=>"history|"+s),...COMPASS.map(s=>"compass|"+s),...QUOTES.map(s=>"quote|"+s),...FOUR_H_CORE.map(s=>"four-hour|"+s)];
+export const WEEKLY_PRIORITY=["SPY","QQQ","SMH","GLD","RSP","IWM",...PILOT_ETFS.filter(s=>s.startsWith("XL")),...EXTRA_HISTORY_SYMBOLS,...PRIORITY_HISTORY_SYMBOLS] as const;
+const KEYS=[...HISTORY.map(s=>"history|"+s),...WEEKLY_PRIORITY.map(s=>"weekly|"+s),...COMPASS.map(s=>"compass|"+s),...QUOTES.map(s=>"quote|"+s),...FOUR_H_CORE.map(s=>"four-hour|"+s)];
 const obj=(x:unknown):Record<string,any>=>x&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,any>:{};
 export function marketInput(cache:unknown){
  const raw=obj(obj(obj(cache).entries)["market-pilot"]).value,p=obj(raw);
  const select=(v:unknown,keys:readonly string[])=>Object.fromEntries(keys.filter(k=>Object.hasOwn(obj(v),k)).map(k=>[k,obj(v)[k]]));
  return {history:select(p.history,HISTORY),compass:select(p.compass,[...COMPASS,"SPX","NDX"]),quotes:select(p.quotes,[...QUOTES,"SMH"]),fourHour:select(p.fourHour,FOUR_H_CORE),lastTried:select(p.lastTried,KEYS)};
 }
-type Lane="history"|"compass"|"quote";
+type Lane="history"|"compass"|"quote"|"weekly";
 type Job={lane:Lane;symbol:string;key:string};
 export function planHostedMarket(cache:unknown,now:Date){
  const p=marketInput(cache),jobs:Job[]=[];
@@ -123,12 +125,40 @@ export function planHostedMarket(cache:unknown,now:Date){
   if(i>=0)chosen[i]=extra;
  }
  for(const j of other){const i=q.indexOf(j);if(i>=0)q.splice(i,1);}
- return [...chosen,...[...queue,...q].filter(j=>!chosen.includes(j)).sort(order)].slice(0,6);
+ const plan=[...chosen,...[...queue,...q].filter(j=>!chosen.includes(j)).sort(order)].slice(0,6);
+ // At most one direct weekly request, within the same six-request cap.
+ // Only current daily baselines can independently validate the weekly seed.
+ // No displacement of core, frozen/mood study, or missing daily baselines.
+ if(established&&expected&&Buffer.byteLength(JSON.stringify(cache??{}))<=6700000){
+  const stored=obj(obj(cache).higherPeriodHistory);
+  const candidates:Job[]=[];
+  for(const s of WEEKLY_PRIORITY){
+   const key="weekly|"+s,attempt=Date.parse(String(p.lastTried[key]??""));
+   if(Number.isFinite(attempt)&&+now-attempt<7*86400000||plan.some(j=>j.lane==="history"&&j.symbol===s))continue;
+   try{
+    const raw=obj(p.history[s]),h=parseTwelveHistory(s,raw,now),mic=obj(obj(raw.payload).meta).mic_code;
+    if(h.status!=="CURRENT"||h.asOf!==expected)continue;
+    const old=obj(obj(stored[s])["1week"]),validated=old.mic===mic?extendedPeriodBands(old,h,expected,now):null;
+    if(validated&&validated.sampleCount>=600)continue;
+    // Recently retrieved shorter series may reflect listing age, not failure.
+    if(validated?.confirmed.length&&+now-Date.parse(old.retrievedAt)<90*86400000&&old.provenance==="DIRECT_WEEKLY_EXPLICIT_ADJUST")continue;
+    candidates.push({lane:"weekly",symbol:s,key});
+   }catch{}
+  }
+  candidates.sort(order);
+  const weekly=candidates[0];
+  if(weekly){
+   if(plan.length<6)plan.push(weekly);
+   else if(plan.filter(j=>j.lane!=="history").length<2){const i=plan.findLastIndex(j=>j.lane==="history"&&!!p.history[j.symbol]&&!core.has(j.symbol)&&!studySet.has(j.symbol)&&!moodSet.has(j.symbol)&&!selectedProtected.includes(j));if(i>=0)plan[i]=weekly;}
+  }
+ }
+ return plan;
 }
 export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()){
  if(env.PARETO_MARKET_APPROVED!=="yes")return {cache,receipt:{status:"NOT_APPROVED",attempts:0,results:[]}};
  const c=obj(cache);if(c.version!==1||!c.entries||typeof c.entries!=="object")throw Error("Invalid official cache");
  const p=marketInput(c),key=twelveKey(env),results:{id:string;status:string}[]=[];let attempts=0,blocked=false;
+ let stored={...obj(c.higherPeriodHistory)},weeklyChanged=false;const weeklyResults:{id:string;status:string}[]=[];
  // Same fenced six-hour DB lease as official refresh. At most six Twelve Data
  // calls in one run, no retries or background scheduling. Separate provider quota.
  const bounded:typeof fetch=async(url,init)=>{
@@ -147,7 +177,17 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  const now=clock();
  p.lastTried[jobKey]=now.toISOString();attempts++;
  try{
- if(lane==="history"){
+ if(lane==="weekly"){
+ const sym=s as HistorySymbol,raw=obj(p.history[s]),h=parseTwelveHistory(sym,raw,now),mic=obj(obj(raw.payload).meta).mic_code,session=expectedHomeEtfSession(now);
+ if(!session||h.status!=="CURRENT"||h.asOf!==session)throw Error("Weekly baseline not current");
+ const next=await fetchTwelveWeeklyClose(sym,key,mic,bounded,clock),validated=extendedPeriodBands(next,h,session,clock());
+ if(!validated.confirmed.length)throw Error("Weekly overlap mismatch");
+ const old=obj(obj(stored[s])["1week"]);
+ if(Array.isArray(old.rows)&&old.rows.length>next.rows.length&&old.mic===mic&&extendedPeriodBands(old,h,session,clock()).confirmed.length){results.push({id:s+"|1week",status:"RETAINED_LONGER_HISTORY"});weeklyResults.push({id:s+"|1week",status:"RETAINED_LONGER_HISTORY"});continue;}
+ const candidate={...stored,[s]:{...obj(stored[s]),"1week":next}};
+ if(Buffer.byteLength(JSON.stringify({...c,higherPeriodHistory:candidate,entries:{...c.entries,"market-pilot":cacheEntry(p,clock(),c.entries["market-pilot"])}}))>6900000){results.push({id:s+"|1week",status:"CACHE_LIMIT_RETAINED"});weeklyResults.push({id:s+"|1week",status:"CACHE_LIMIT_RETAINED"});continue;}
+ stored=candidate;weeklyChanged=true;results.push({id:s+"|1week",status:"ACQUIRED"});weeklyResults.push({id:s+"|1week",status:"ACQUIRED"});continue;
+ }else if(lane==="history"){
  const sym=s as HistorySymbol;
  let prior;try{prior=parseTwelveHistory(sym,p.history[s],clock());}catch{}
  const priorRaw=p.history[s],studyRepair=((QUANT_UNIVERSE as readonly string[]).includes(sym)||(MOOD_SYMBOLS as readonly string[]).includes(sym)&&!!prior)&&(!prior||prior.bars.length<1002||!verifiedSplitProvenance(obj(priorRaw),now)),size=studyRepair?studyRepairDepth(sym,prior?.bars.length??0):historyRequestDepth(sym,priorRaw,historyDepth(sym),now);
@@ -181,10 +221,10 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  if(!q||old&&q.observedAt<old.observedAt)throw Error("Quote not newer");p.quotes[sym]=next;
  }
  results.push({id:s,status:"ACQUIRED"});
- }catch{results.push({id:s,status:"UNAVAILABLE"});}
+ }catch{const id=lane==="weekly"?s+"|1week":s;results.push({id,status:"UNAVAILABLE"});if(lane==="weekly")weeklyResults.push({id,status:"UNAVAILABLE"});}
  }
  
- const next={...c,entries:{...c.entries,"market-pilot":cacheEntry(p,clock(),c.entries["market-pilot"])}};
+ const next={...c,...(weeklyChanged?{higherPeriodHistory:stored}:{}),...(weeklyResults.length?{higherPeriodReceipt:{asOf:clock().toISOString(),results:weeklyResults}}:{}),entries:{...c.entries,"market-pilot":cacheEntry(p,clock(),c.entries["market-pilot"])}};
  if(Buffer.byteLength(JSON.stringify(next))>7000000)return {cache,receipt:{status:"SIZE_LIMIT_RETAINED",attempts,results:results.map(r=>r.status==="ACQUIRED"?{...r,status:"CACHE_LIMIT_RETAINED"}:r)}};
  return {cache:next,receipt:{status:!plan.length?"NOT_DUE":results.some(r=>r.status==="ACQUIRED")?"ACQUIRED":"NO_NEW_DATA",attempts,results}};
 }

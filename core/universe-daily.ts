@@ -47,7 +47,7 @@ function finalPeriodSession(key:string,f:"W"|"M"){let t=Date.parse(shiftPeriod(k
 export function extendedPeriodBands(raw:any,h:History,session:string,now:Date,technicalClose:number|null=null){
  const f=raw?.interval==="1week"?"W":raw?.interval==="1month"?"M":null;
  const empty={confirmed:[],developing:[],sampleCount:0,anchorDay:null};
- if(!f||raw?.version!==1||raw.provider!=="Twelve Data"||raw.provenance!=="CONNECTOR_PERIOD_CLOSE_PLUS_REFERENCE"||raw.symbol!==h.symbol||h.source!=="twelve-data"||!Number.isFinite(Date.parse(raw.retrievedAt))||Date.parse(raw.retrievedAt)>+now||!Array.isArray(raw.rows)||raw.rows.length<20||raw.rows.length>1005)return empty;
+ if(!f||raw?.version!==1||raw.provider!=="Twelve Data"||!(raw.provenance==="CONNECTOR_PERIOD_CLOSE_PLUS_REFERENCE"||f==="W"&&raw.provenance==="DIRECT_WEEKLY_EXPLICIT_ADJUST"&&raw.adjustmentRequested==="splits")||raw.symbol!==h.symbol||h.source!=="twelve-data"||!Number.isFinite(Date.parse(raw.retrievedAt))||Date.parse(raw.retrievedAt)>+now||!Array.isArray(raw.rows)||raw.rows.length<20||raw.rows.length>1005)return empty;
  const current=periodDay(session,f);if(!current)return empty;const expected=shiftPeriod(current,f,-1);
  const source:{day:string;close:number}[]=[];
  for(const r of raw.rows){if(!Array.isArray(r)||r.length!==2||typeof r[0]!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(r[0])||periodDay(r[0],f)!==r[0]||r[0]>=current||!Number.isFinite(r[1])||r[1]<=0||source.length&&shiftPeriod(source.at(-1)!.day,f,1)!==r[0])return empty;source.push({day:r[0],close:r[1]});}
