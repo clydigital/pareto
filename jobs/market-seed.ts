@@ -1,3 +1,4 @@
+import {parsePizzinoBtc} from "../core/pizzino-signal-watch.ts";
 // Private history maintenance: connector-ema-backfill-20261209-batch-f
 import {extendedPeriodBands} from "../core/universe-daily.ts";
 import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
@@ -12,6 +13,16 @@ const obj=(x:unknown):Record<string,any>=>x&&typeof x==="object"&&!Array.isArray
 const mics=new Set(["ARCX","XNYS","XNAS","XNGS","XNMS","XNCM","XASE","BATS","CBOE","IEXG"]);
 export function importMarketSeed(cache:unknown,raw:unknown,now:Date){
  const c=obj(cache),s=obj(raw);
+ if(s.kind==="PIZZINO_BTC_CONNECTOR"){
+  const captured=new Date(s.retrievedAt),expected=new Date(+now-86400000).toISOString().slice(0,10);
+  if(c.version!==1||!/^connector-pizzino-btc-[0-9]{8}-[0-9]{4}$/.test(s.id??"")||s.provider!=="Binance spot BTCUSDT"||Object.keys(s).sort().join(",")!=="id,kind,provider,raw,retrievedAt"||!Number.isFinite(+captured)||+captured>+now||+now-+captured>86400000)throw Error("Invalid BTC seed envelope");
+  const bars=parsePizzinoBtc(s.raw,captured);if(bars.length<255||bars.at(-1)!.date!==expected||s.raw.length!==bars.length)throw Error("BTC seed not complete/current");
+  const old=c.pizzinoBtc,oldClock=Date.parse(old?.successAt??"");
+  if(Number.isFinite(oldClock)&&oldClock>=+captured)return {payload:{...c,connectorSeedId:s.id},results:[{id:"BTCUSDT",status:"RETAINED_NEWER"}]};
+  const payload={...c,connectorSeedId:s.id,pizzinoBtc:{provider:s.provider,attemptedAt:captured.toISOString(),successAt:captured.toISOString(),raw:s.raw}};
+  if(Buffer.byteLength(JSON.stringify(payload))>6900000)throw Error("BTC seed cache limit");
+  return {payload,results:[{id:"BTCUSDT",status:"ACQUIRED"}]};
+ }
  if(s.kind==="TWELVE_PERIOD_CLOSE_CONNECTOR"){
   if(c.version!==1||typeof s.id!=="string"||!/^connector-[A-Za-z0-9-]{1,80}$/.test(s.id)||!Number.isFinite(Date.parse(s.retrievedAt))||Date.parse(s.retrievedAt)>+now||!Array.isArray(s.records)||s.records.length<1||s.records.length>6)throw Error("Invalid period seed");
   const p=marketInput(c),stored={...obj(c.higherPeriodHistory)},seen=new Set<string>(),results:{id:string;status:string}[]=[];
