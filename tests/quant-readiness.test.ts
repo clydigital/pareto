@@ -116,3 +116,32 @@ test("stale core Compass histories receive the three reserved repair slots befor
  const p=planHostedMarket({entries:{"market-pilot":{value:{history:histories,lastTried}}}},at);
  assert.equal(p.length,6);assert.ok(p.slice(0,3).every(j=>j.lane==="history"&&["SPY","QQQ","GLD","SMH"].includes(j.symbol)));assert.equal(new Set(p.map(j=>j.key)).size,6);
 });
+
+import {MOOD_SYMBOLS} from "../core/quant-retro.ts";
+test("established mood cohort repairs six lagging histories in rotating bounded slots while preserving frozen and quote capacity",()=>{
+ const at=new Date("2026-12-10T07:25:00Z");
+ const histories:Record<string,unknown>=Object.fromEntries(HISTORY.map(s=>[s,{}]));
+ const lastTried:Record<string,string>={};
+ const current=(s:string)=>{const r=make(s,1005),row=r.payload.values[0];return {...r,retrievedAt:at.toISOString(),payload:{...r.payload,values:["2026-12-09","2026-12-08","2026-12-07"].map(datetime=>({...row,datetime})).concat(r.payload.values)}};};
+ const lagging=new Set<string>(["HYG","LQD","XLP","XLY","RSP","IWM"]);
+ for(const s of MOOD_SYMBOLS){
+  const r=make(s,1005);
+  histories[s]=lagging.has(s)?(["HYG","LQD","XLP","XLY"].includes(s)?{...r,provenance:"CONNECTOR_CSV_PLUS_EXACT_REFERENCE",adjustmentRequested:undefined}:r):current(s);
+  lastTried["history|"+s]=new Date(+at-(["HYG","LQD","XLP","XLY"].includes(s)?72:lagging.has(s)?24:1)*3600000).toISOString();
+ }
+ for(const s of QUANT_UNIVERSE)if(!MOOD_SYMBOLS.some(x=>x===s))histories[s]=make(s,1005);
+ const repaired=new Set<string>();
+ for(let round=0;round<3;round++){
+  const plan=planHostedMarket({entries:{"market-pilot":{value:{history:histories,lastTried}}}},at);
+  assert.equal(plan.length,6);assert.equal(new Set(plan.map(j=>j.key)).size,6);
+  assert.ok(plan.filter(j=>j.lane!=="history").length<=2);
+  assert.ok(plan.slice(0,2).every(j=>j.lane==="history"&&lagging.has(j.symbol)&&!repaired.has(j.symbol)));
+  if(round===0)assert.deepEqual(plan.slice(0,2).map(j=>j.symbol),["HYG","LQD"]);
+  for(const j of plan){lastTried[j.key]=at.toISOString();if(lagging.has(j.symbol)){histories[j.symbol]=current(j.symbol);repaired.add(j.symbol);}}
+  if(repaired.size===lagging.size)break;
+ }
+ assert.equal(repaired.size,6);
+ assert.ok(MOOD_SYMBOLS.every(s=>parseTwelveHistory(s,histories[s],at).asOf==="2026-12-09"));
+ const final=planHostedMarket({entries:{"market-pilot":{value:{history:histories,lastTried}}}},at);
+ assert.ok(final.every(j=>!repaired.has(j.symbol)));
+});
