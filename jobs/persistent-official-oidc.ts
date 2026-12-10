@@ -100,6 +100,8 @@ async function seedIfPending(){
   const receipt=await officialRefresh(dir,process.env,fetch,()=>new Date(),Date.now()+210000,true);
   const next=JSON.parse(await readFile(join(dir,"official-cache.json"),"utf8"));
   await stage("OFFICIAL_MACRO","CHECKED",receipt.results.filter(r=>/^(treasury|DFII(?:5|7|10|20|30)$|T5YIE$|T10YIE$|T5YIFR$|DGS5$|GS2$|EXPINF2YR$|DFEDTARU|BAML|de2y|jgb2y)/.test(r.id)).map(r=>r.id+" "+r.status+(r.reason?" ("+r.reason+")":"")).join(" · "));
+  const rateReceipt=receipt.results.filter(r=>/^(treasury|DFII|T5YIE|T10YIE|T5YIFR|DGS5|GS2|EXPINF2YR)/.test(r.id));
+  console.log(JSON.stringify({lane:"official_macro_rates",checkedAt:receipt.asOf,sources:rateReceipt.map(r=>({id:r.id,status:r.status,reason:r.reason??null}))}));
   await publish(l,{...next,connectorSeedId:l.seed.id,officialReceipt:receipt},new Date());
   return true;
  }
