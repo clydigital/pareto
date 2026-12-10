@@ -21,7 +21,7 @@ const obj=(x:any)=>x&&typeof x==="object"&&!Array.isArray(x)?x:{};
 // Conservative next-day cutoff (05:00 UTC = midnight EST, or 01:00 EDT).
 const availableAfter=(date:string)=>new Date(Date.parse(date)+29*3600000).toISOString();
 const days=(a:string,b:string)=>(Date.parse(b)-Date.parse(a))/86400000+1;
-const tags={REVENUE:["RevenueFromContractWithCustomerExcludingAssessedTax","Revenues","SalesRevenueNet"],NET_INCOME:["NetIncomeLoss"],GROSS_PROFIT:["GrossProfit"],OPERATING_INCOME:["OperatingIncomeLoss"],OCF:["NetCashProvidedByUsedInOperatingActivities"],CAPEX:["PaymentsToAcquirePropertyPlantAndEquipment"],CASH:["CashAndCashEquivalentsAtCarryingValue"],DEBT_CURRENT:["LongTermDebtCurrent"],DEBT_NONCURRENT:["LongTermDebtNoncurrent"],EQUITY:["StockholdersEquity"],PRETAX:["IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest"],TAX:["IncomeTaxExpenseBenefit"],EPS:["EarningsPerShareDiluted"],DA:["DepreciationDepletionAndAmortization"],INTEREST:["InterestExpense"]} as const;
+const tags={REVENUE:["RevenueFromContractWithCustomerExcludingAssessedTax","Revenues","SalesRevenueNet"],NET_INCOME:["NetIncomeLoss"],GROSS_PROFIT:["GrossProfit"],OPERATING_INCOME:["OperatingIncomeLoss"],OCF:["NetCashProvidedByUsedInOperatingActivities"],CAPEX:["PaymentsToAcquirePropertyPlantAndEquipment"],CASH:["CashAndCashEquivalentsAtCarryingValue"],DEBT_CURRENT:["LongTermDebtCurrent"],DEBT_NONCURRENT:["LongTermDebtNoncurrent"],EQUITY:["StockholdersEquity"],PRETAX:["IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest"],TAX:["IncomeTaxExpenseBenefit"],EPS:["EarningsPerShareDiluted"],DA:["DepreciationDepletionAndAmortization","DepreciationAndAmortization"],DEPRECIATION:["Depreciation"],AMORTIZATION:["AmortizationOfIntangibleAssets"],INTEREST:["InterestExpense"]} as const;
 type Fact={start?:string;end:string;filed:string;accn:string;form:string;val:number;tag:string};
 type Metric={id:string;value:number;unit:string;currency?:string;basis:string;period:string;publishedAt:string;observedAt:string;source:string;url:string;definition:string};
 function facts(raw:any,aliases:readonly string[],now:Date,instant=false,unit="USD"):Fact[]{
@@ -65,8 +65,9 @@ export function parseSecCompanyFacts(symbol:Symbol,payload:unknown,now:Date){
   const ocf=cf("OCF",revenue),capex=cf("CAPEX",revenue),fcf=ocf!==null&&capex!==null&&capex>=0?ocf-capex:null;
   const cashBasis="Discrete or same fiscal-start cumulative difference; prior filing when derived";
   for(const [id,v] of [["OCF",ocf],["CAPEX",capex]] as const)if(v!==null&&(id!=="CAPEX"||v>=0)&&!series[id].some(x=>same(x,revenue)))add(id,revenue,basis,v,cashBasis);
-  const da=cf("DA",revenue);
-  if(da!==null&&da>=0){add("DA",revenue,basis,da,"Reported depreciation depletion and amortization; "+cashBasis);if(da>0&&capex!==null&&capex>=0)add("CAPEX_DA",revenue,basis,capex/da,"Cash PP&E capex / reported D&A; not maintenance capex","multiple");}
+  const combined=cf("DA",revenue),depr=cf("DEPRECIATION",revenue),amort=cf("AMORTIZATION",revenue);
+  const da=combined!==null&&combined>=0&&(amort===null||combined>=amort)?combined:depr!==null&&depr>=0&&amort!==null&&amort>=0?depr+amort:null;
+  if(da!==null&&da>=0){add("DA",revenue,basis,da,"Reported combined D&A or matched depreciation plus intangible amortization; "+cashBasis);if(da>0&&capex!==null&&capex>=0)add("CAPEX_DA",revenue,basis,capex/da,"Cash PP&E capex / reported D&A; not maintenance capex","multiple");}
   if(ocf!==null&&ocf>0&&fcf!==null)add("FCF_OCF",revenue,basis,100*fcf/ocf,"Cash FCF / operating cash flow","percent");
   if(capex!==null&&capex>=0&&revenue.val>0)add("CAPEX_REVENUE",revenue,basis,100*capex/revenue.val,"Cash PP&E capex / revenue; "+cashBasis,"percent");
   if(fcf!==null){add("FCF",revenue,basis,fcf,"OCF less cash PP&E capex; "+cashBasis);if(revenue.val>0)add("FCF_MARGIN",revenue,basis,100*fcf/revenue.val,"Cash FCF / revenue","percent");}

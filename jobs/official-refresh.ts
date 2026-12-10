@@ -1,5 +1,6 @@
 import {compactOfficialObservations,packObservationEntry,unpackObservationValue} from "../collectors/official-observation-packing.ts";
 import {recoveryJobs,fetchRecovery,recoveryHealth} from "../collectors/public-source-recovery.ts";
+import {ERP_URL,parseEquityPremium} from "../core/capital-cost.ts";
 import {fetchTwseRevenue} from "../collectors/twse-revenue.ts";
 import {SEC_FACT_ISSUERS,fetchSecCompanyFacts} from "../collectors/sec-companyfacts.ts";
 import {BLS_DIRECT,fetchBlsDirect} from "../collectors/bls-direct.ts";
@@ -27,7 +28,7 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  const lock=join(dir,".official-lock"),handle=await open(lock,"wx",0o600),tmp=join(dir,".official-"+randomUUID());
  try{
  const old=compactOfficialObservations(await loadObject(dir,"official-cache.json",7_000_000)).payload,entries=(old.version===1&&old.entries&&typeof old.entries==="object"&&!Array.isArray(old.entries)?old.entries:{}) as Record<string,CacheEntry>,results: {id:string;status:string;reason?:string}[]=[];
- const retryIds=new Set([...PUBLIC_RATE_SERIES,'treasury','treasury-real','jp-cpi','my-cycle-mei','my-cycle-ipi','INDPRO','TCU','RRSFS','NEWORDER','M2SL','BUSLOANS','HOUST','my-fx','my-cpi','my-labour','eia-weekly','eia-stocks-api','de2y','twse-revenue-2330',...Object.keys(BLS_DIRECT).map(s=>'bls-direct-'+s),...recoveryJobs]),retryKey='official-source-attempts',rawRetry=entries[retryKey]?.value;
+ const retryIds=new Set([...PUBLIC_RATE_SERIES,'us-equity-risk-premium','treasury','treasury-real','jp-cpi','my-cycle-mei','my-cycle-ipi','INDPRO','TCU','RRSFS','NEWORDER','M2SL','BUSLOANS','HOUST','my-fx','my-cpi','my-labour','eia-weekly','eia-stocks-api','de2y','twse-revenue-2330',...Object.keys(BLS_DIRECT).map(s=>'bls-direct-'+s),...recoveryJobs]),retryKey='official-source-attempts',rawRetry=entries[retryKey]?.value;
  const retry:Record<string,string>=rawRetry&&typeof rawRetry==='object'&&!Array.isArray(rawRetry)?Object.fromEntries(Object.entries(rawRetry).filter(([id,v])=>retryIds.has(id)&&typeof v==='string'&&Number.isFinite(Date.parse(v)))) as Record<string,string>:{};
  const run=async(id:string,ttl:number,fn:()=>Promise<unknown>,upgrade=false)=>{
  const now=clock(),prior=entries[id],age=+now-Date.parse(prior?.checkedAt??"");
@@ -60,6 +61,7 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  }else results.push({id:"sec-companyfacts",status:"CONTACT_REQUIRED"});
 
  }
+ if(focus!==true&&!skipFundamentals)await run("us-equity-risk-premium",168,async()=>{const value=parseEquityPremium(await boundedText(new URL(ERP_URL),transport,{accept:"text/html"},1500000,undefined,10000),clock());const prior=entries["us-equity-risk-premium"]?.value as any;if(prior?.date&&value.date<prior.date)throw Error("Older ERP reference period");return value;});
  const secResults=results.filter(r=>r.id==="sec-companyfacts"||r.id.startsWith("sec-facts-"));
  const fundamentalsReceipt=secResults.length?{asOf:clock().toISOString(),results:secResults}:old.fundamentalsReceipt;
  if(focus==="fundamentals"){

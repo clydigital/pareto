@@ -1,0 +1,32 @@
+import {safeSource} from "./macro-conditions.ts";
+export const ERP_URL="https://pages.stern.nyu.edu/adamodar/New_Home_Page/home.htm";
+export function parseEquityPremium(html:string,now:Date){
+ const plain=html.replace(/<[^>]*>/g," ").replace(/&nbsp;|&#160;/gi," ").replace(/\s+/g," ");
+ const matches=[...plain.matchAll(/Implied ERP on ([A-Za-z]+ \d{1,2}, \d{4})\s*=\s*(\d+(?:\.\d+)?)\s*%\s*\(Trailing 12 month, with adjusted payout\)/gi)];
+ if(matches.length!==1)throw Error("Unrecognized ERP source");
+ const time=Date.parse(matches[0][1]+" UTC"),value=Number(matches[0][2]);
+ if(!Number.isFinite(time)||time>+now||value<=0||value>20)throw Error("Invalid ERP");
+ return {value,date:new Date(time).toISOString().slice(0,10),source:"Aswath Damodaran · adjusted payout implied ERP",url:ERP_URL,observedAt:now.toISOString()};
+}
+type Bar={time:number;close:number};
+export function matchedBeta(stock:Bar[],benchmark:Bar[],session:string){
+ const last=(xs:Bar[])=>new Date(xs.at(-1)!.time*1000).toISOString().slice(0,10);
+ if(stock.length<253||benchmark.length<253||last(stock)!==session||last(benchmark)!==session)return null;
+ const x=stock.slice(-253),y=benchmark.slice(-253);
+ if(x.some((v,i)=>v.time!==y[i].time||!Number.isFinite(v.close)||v.close<=0||!Number.isFinite(y[i].close)||y[i].close<=0||i>0&&v.time<=x[i-1].time))return null;
+ const r=x.slice(1).map((v,i)=>v.close/x[i].close-1),b=y.slice(1).map((v,i)=>v.close/y[i].close-1),avg=(z:number[])=>z.reduce((p,q)=>p+q,0)/z.length,rm=avg(r),bm=avg(b),den=b.reduce((p,v)=>p+(v-bm)**2,0);
+ const beta=den>1e-10?b.reduce((p,v,i)=>p+(v-bm)*(r[i]-rm),0)/den:null;
+ return beta!==null&&Number.isFinite(beta)&&beta>=-5&&beta<=10?beta:null;
+}
+export function estimateCapitalCost(company:any,rf:any,erp:any,beta:number|null,session:string,now:Date){
+ const m=Array.isArray(company?.metrics)?company.metrics:[],valid=(x:any)=>Number.isFinite(x?.value)&&typeof x.observedAt==="string"&&Date.parse(x.observedAt)<=+now&&safeSource(x.url);
+ const pick=(id:string,maxAge:number)=>m.filter((x:any)=>x.id===id&&x.basis==="POINT_IN_TIME"&&valid(x)&&/^\d{4}-\d{2}-\d{2}$/.test(x.period)&&Date.parse(x.period)<=+now&&+now-Date.parse(x.period)<=maxAge*86400000).sort((x:any,y:any)=>y.period.localeCompare(x.period))[0]??null;
+ const riskFree=rf?.status==="LATEST_AVAILABLE"&&rf.date===session&&Number.isFinite(rf.value)&&rf.value>=0&&rf.value<25?rf.value:null;
+ const premium=erp?.url===ERP_URL&&Number.isFinite(erp.value)&&erp.value>0&&erp.value<=20&&Date.parse(erp.date)<=+now&&+now-Date.parse(erp.date)<=45*86400000&&Date.parse(erp.observedAt)<=+now?erp.value:null;
+ const eq=pick("MARKET_CAP",7),debt=pick("DEBT_MARKET_VALUE",180)??pick("DEBT",180),kd=pick("MARGINAL_DEBT_COST",45),tax=pick("MARGINAL_TAX_RATE",370);
+ const e=eq&&eq.value>0?eq:null,dd=debt&&debt.value>=0?debt:null,k=kd&&kd.value>=0&&kd.value<=100?kd:null,tr=tax&&tax.value>=0&&tax.value<=100?tax:null;
+ const ke=riskFree!==null&&premium!==null&&beta!==null?riskFree+beta*premium:null;
+ const missing=[riskFree===null?"Nominal 10Y":null,premium===null?"Current ERP":null,beta===null?"252 matched daily returns":null,!e?"Market cap":null,!dd?"Market or total book debt":null,!k?"Marginal debt cost":null,!tr?"Marginal tax rate":null].filter(Boolean);
+ const estimate=missing.length===0&&ke!==null?(e.value*ke+dd.value*k.value*(1-tr.value/100))/(e.value+dd.value):null;
+ return {id:company.id,session,riskFree,premium,erpDate:premium!==null?erp.date:null,beta,costEquity:ke,wacc:estimate,missing,inputs:{equity:e,debt:dd,debtCost:k,tax:tr},status:estimate!==null?"MODEL_ESTIMATE":"INPUT_GAPS",debtBasis:dd?.id==="DEBT_MARKET_VALUE"?"Market debt":dd?"Book total debt proxy":null};
+}
