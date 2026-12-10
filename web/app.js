@@ -1871,7 +1871,7 @@ function structuralRows(s){
 function structuralInline(s,symbol){
  const r=structuralRows(s).find(x=>x.symbol===symbol),d=r?.downturn;
  if(!d)return "";
- return '<div class="small"><b>Structural:</b> '+esc(d.state.replaceAll("_"," "))+' · '+esc(d.underwaterDays)+'d from observed peak · '+esc(Number.isFinite(d.recoveredPct)?d.recoveredPct.toFixed(1)+"% repaired":"No active 10% episode")+(d.failedRecovery?.count?' · '+esc(d.failedRecovery.count)+' failed rallies':"")+' · '+esc(r.asOf)+'</div>';
+ return '<div class="small"><b>Structural:</b> '+esc(d.state.replaceAll("_"," "))+' · '+esc(d.underwaterDays)+'d from observed peak · '+esc(Number.isFinite(d.recoveredPct)?d.recoveredPct.toFixed(1)+"% repaired":"No active 10% episode")+(d.failedRecovery?.count?' · '+esc(d.failedRecovery.count)+' failed rallies':"")+(d.recoveryQuality?' · midpoint '+esc(d.recoveryQuality.status.replaceAll("_"," ")): "")+' · '+esc(r.asOf)+'</div>';
 }
 function structuralContextPanel(s,mode,symbols){
  if(s?.marketAccess!=="CONNECTED"||!s.privateMarket)return "";
@@ -1880,11 +1880,12 @@ function structuralContextPanel(s,mode,symbols){
  if(!rows.length)return card(label,empty("No current verified structural receipt for this scope."),"No missing signal interpreted as weakness.");
  const number=(v,unit="")=>Number.isFinite(v)?v.toFixed(1)+unit:"—";
  const items=rows.map(r=>{const d=r.downturn,w=(d.weeklyDurations??[]).map(x=>x.period+"W: "+(x.belowWeeks===null?"warmup":(x.lowerBound?"≥":"")+x.belowWeeks+"w below")).join(" · "),o=(d.opportunity??[]).map(x=>x.horizonMatchedSessions+"s: "+number(x.relativePct,"%")).join(" · ");
+ const quality=d.recoveryQuality; const held=quality?" · midpoint "+quality.status.replaceAll("_"," ")+" · "+quality.failures+" lost reclaims · "+quality.failedThenNewLow+" followed by new low":"";
  const failed=d.failedRecovery?d.failedRecovery.count+" failed 10% rallies"+(d.failedRecovery.lastFailureDate?" · last "+d.failedRecovery.lastFailureDate:""):"No active episode";
  const landmark=d.landmark; const analog=landmark?.age!=null?"Age "+landmark.age+" bars · depth "+landmark.depthBand+"% band · "+landmark.nMatched+" matched / "+landmark.nAge+" same-age prior episodes; "+landmark.rows.map(h=>h.horizonSessions+" bars: "+h.stillUnderwater+"/"+h.n+" underwater, "+h.freshLow+"/"+h.n+" fresh low").join("; "):landmark?.status??"Unavailable";
  const cash=(d.cashOpportunity??[]).map(x=>x.horizonBars+" bars: "+number(x.relativePct,"%")).join(" · ");
  const cohorts=(d.survivalResearch??[]).map(x=>x.thresholdPct+"%: "+x.completed+" recovered / "+x.censored+" censored; "+x.survival.map(h=>h.horizonSessions+"s "+(h.estimate==null?h.status:(100*h.estimate).toFixed(0)+"% descriptive") ).join(", ")).join(" | ");
- return [esc(r.symbol),esc(r.asOf),esc(d.state.replaceAll("_"," ")),esc(mode==="ema"?w||"Unavailable":mode==="power"?(o||"Unavailable")+" | vs hypothetical cash carry: "+(cash||"Unavailable"):mode==="quant"?failed+" · prior peak acceleration "+(d.blowOff?.match==null?"unknown":d.blowOff.match?"matched":"not matched"):failed),...(mode==="quant"?[esc(cohorts||"Unavailable"),esc(analog)]:[])];});
+ return [esc(r.symbol),esc(r.asOf),esc(d.state.replaceAll("_"," ")),esc(mode==="ema"?w||"Unavailable":mode==="power"?(o||"Unavailable")+" | vs hypothetical cash carry: "+(cash||"Unavailable"):mode==="quant"?failed+held+" · prior peak acceleration "+(d.blowOff?.match==null?"unknown":d.blowOff.match?"matched":"not matched"):failed),...(mode==="quant"?[esc(cohorts||"Unavailable"),esc(analog)]:[])];});
  return card(label,table(["Instrument","Session","Structural state",mode==="ema"?"Consecutive completed weeks below EMA":mode==="power"?"Relative price return vs SPY (matched sessions)":"Failed recovery / peak context",...(mode==="quant"?["Historical survival research · not forecast","Age & depth matched · counts, not forecasts"]:[])],items),mode==="stress"?"Compare independently with dated credit, real yields and breadth above. Stress is context, not a causal or calibrated signal.":mode==="power"?"SPY-relative price returns; cash comparison uses hypothetical lagged 3-month Treasury yield accrual (current vintage), not realized bill returns. No dividends, CPI or portfolio decision.": "Research only. No automatic rank or weight change; 1/3/6/12-month forecasts remain unvalidated.");
 }
 function downturnPersistencePanel(q){

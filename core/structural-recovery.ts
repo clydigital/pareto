@@ -100,3 +100,18 @@ export function cashCarryOpportunity(bars:readonly WatchBar[],yields:readonly Ca
   return {horizonBars:h,assetPct:100*(asset-1),cashCarryPct:100*(cash-1),relativePct:pct(asset,cash),status:"HYPOTHETICAL_CURRENT_VINTAGE"};
  });
 }
+
+// Running-low midpoint episodes are evaluated using only observations available at each bar.
+// The level is fixed at the moment of each reclaim to detect subsequent loss of that level.
+export function reclaimQuality(closes:readonly number[],peakIndex:number,start:number){
+ if(!Number.isInteger(peakIndex)||!Number.isInteger(start)||peakIndex<0||start<=peakIndex||start>=closes.length||closes.some(x=>!Number.isFinite(x)||x<=0))return null;
+ const peak=closes[peakIndex];let low=closes[start],level:number|null=null,streak=0,reclaims=0,failures=0,lastReclaim:number|null=null,lastFailure:number|null=null,failedThenNewLow=0,failedLow:number|null=null;
+ for(let i=start+1;i<closes.length;i++){const p=closes[i];
+  if(failedLow!==null&&p<failedLow){failedThenNewLow++;failedLow=null;}
+  if(level!==null){if(p<level){failures++;lastFailure=i;failedLow=low;level=null;streak=0;}else streak++;}
+  low=Math.min(low,p);
+  if(level===null&&p>=(peak+low)/2&&closes[i-1]<(peak+low)/2){level=(peak+low)/2;streak=1;reclaims++;lastReclaim=i;}
+ }
+ const movingMidpoint=(peak+low)/2;
+ return {reclaims,failures,failedThenNewLow,lastReclaim,lastFailure,heldBars:streak,fixedReclaimLevel:level,movingMidpoint,status:level===null?"NOT_HELD":streak>=5?"HELD_5_BARS":"EARLY_RECLAIM",measurementOnly:true};
+}
