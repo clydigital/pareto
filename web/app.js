@@ -660,6 +660,7 @@ function readSentiSense(reports,session,now=Date.now()){
  const dateOK=d=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(Date.parse(d)).toISOString().slice(0,10)===d&&d<=today;
  const short=(v,n)=>typeof v==="string"&&v.trim().length>0&&v.length<=n;
  const list=(Array.isArray(reports)?reports:[]).filter(r=>r?.lane==="INVESTIGATION"&&dateOK(r.report_day)&&short(r.marker,100)).sort((a,b)=>b.report_day.localeCompare(a.report_day)||(Date.parse(b.loggedAt)||0)-(Date.parse(a.loggedAt)||0)||b.marker.localeCompare(a.marker));
+ let emptyMarker=null;
  for(const r of list){
   if(!["COMPLETE","PARTIAL","LIMITED","RECOVERED"].includes(r.status)||typeof r.body!=="string"||r.body.length>100000)continue;
   const lines=r.body.split("\n").filter(l=>l.startsWith(sentiPrefix));
@@ -674,26 +675,29 @@ function readSentiSense(reports,session,now=Date.now()){
    const key=x.kind+"|"+x.label.toUpperCase();if(seen.has(key))return {rows:[],state:"INVALID",marker:r.marker};seen.add(key);
    rows.push({...x,freshness:!dateOK(session)||x.asOf>session?"SESSION UNMATCHED":x.asOf<session?"OLDER OBSERVATION":"MATCHED SESSION"});
   }
-  return {rows,state:r===list[0]?"DATED":"RETAINED",marker:r.marker,reportDay:r.report_day};
+  if(!rows.length){emptyMarker??=r.marker;continue;}
+  return {rows,state:r===list[0]?"DATED":"RETAINED",marker:r.marker,reportDay:r.report_day,emptyMarker};
  }
- return {rows:[],state:"UNAVAILABLE"};
+ return {rows:[],state:emptyMarker?"EMPTY":"UNAVAILABLE",marker:emptyMarker};
 }
 function sentiSensePanel(compact=false){
  const p=readSentiSense(snapshot.researchVault?.reports,snapshot.expectedSession);
  const rows=p.rows.filter(x=>x.kind!=="SECTOR").slice(0,compact?6:9);
+ const sectors=p.rows.filter(x=>x.kind==="SECTOR");
+ const sectorTable=sectors.length?'<div class="inside"><h3>Sector narrative vs market</h3><div style="overflow-x:auto"><table><thead><tr><th>Sector</th><th>Relative tone</th><th>Observation</th></tr></thead><tbody>'+sectors.map(x=>'<tr><td><b>'+esc(x.label)+'</b></td><td>'+esc(x.relativeTone.replaceAll("_"," "))+'</td><td>'+esc(x.asOf)+' · '+esc(x.freshness)+'</td></tr>').join("")+'</tbody></table></div><p class="small">Relative news/social tone, not ETF returns or flows. See XL comparison for matched price tests.</p></div>':"";
  const tones={BULLISH:"#39835d",BEARISH:"#b85850",NEUTRAL:"#888",MIXED:"#a47d35",UNKNOWN:"#888"};
  const cards=rows.map(x=>'<article class="ps-card"><div class="small">'+esc(x.kind)+' · '+esc(x.asOf)+' · '+esc(x.freshness)+'</div><h3>'+esc(x.label)+'</h3><div style="border-left:4px solid '+tones[x.stance]+';padding-left:10px"><b>'+esc(x.stance)+'</b></div><p>'+esc(x.note)+'</p></article>').join("");
- const context='<div class="inside"><p class="small">'+esc(p.state)+' · '+p.rows.length+' dated observations'+(p.reportDay?' · research '+esc(p.reportDay):"")+' · <a href="https://sentisense.ai/" target="_blank" rel="noopener noreferrer">SentiSense</a> '+(p.marker?btn("Source report","report",p.marker):"")+'</p></div>';
+ const context='<div class="inside"><p class="small">'+esc(p.state)+' · '+p.rows.length+' dated observations'+(p.emptyMarker?' · latest empty delivery; retained earlier evidence':"")+(p.reportDay?' · research '+esc(p.reportDay):"")+' · <a href="https://sentisense.ai/" target="_blank" rel="noopener noreferrer">SentiSense</a> '+(p.marker?btn("Source report","report",p.marker):"")+'</p></div>';
  const adanos=snapshot.marketAccess==="CONNECTED"&&snapshot.privateMarket?snapshot.adanosSentiment:null;
  const social=(adanos?.rows??[]).filter(x=>Number.isFinite(x.expiresAt)&&x.expiresAt>Date.now());
  const overlay=adanos?'<div class="inside"><h3>Adanos · cross-platform context</h3><p class="small">Owner-only · UTC inclusive source windows, not exchange-session-aligned. Buzz is attention, not trading volume or positioning.</p>'+(social.length?'<div data-adanos-table style="overflow-x:auto"><table><thead><tr><th>Asset / source</th><th>Window UTC</th><th>Buzz / trend</th><th>Mentions</th><th>Net bullish</th></tr></thead><tbody>'+social.slice(0,compact?6:20).map(x=>'<tr data-adanos-expiry="'+esc(x.expiresAt)+'"><td><b>'+esc(x.symbol)+'</b> · '+esc(x.source)+'</td><td>'+esc(x.from)+' – '+esc(x.to)+'</td><td>'+esc(x.buzz)+' / '+esc(x.trend)+'</td><td>'+esc(x.mentions)+'</td><td>'+esc((x.bullishPct-x.bearishPct>0?"+":"")+(x.bullishPct-x.bearishPct).toFixed(1))+' pp</td></tr>').join("")+'</tbody></table></div><p data-adanos-empty hidden>No recent eligible Adanos observations.</p><p class="small">Net bullish = bullish minus bearish share; not the provider sentiment score. Cross-source overlap is not independent evidence.</p>':empty("No recent eligible Adanos observations."))+'</div>':snapshot.marketAccess==="CONNECTED"&&snapshot.privateMarket?'<div class="inside"><p class="small">Adanos: awaiting authorized private snapshot. No public feed or automatic score changes.</p></div>':"";
- return card("Sentiment intelligence",context+(rows.length?'<div class="ps-grid">'+cards+'</div>':empty("Awaiting a delivered sentiment report. Check Data Health for packet and delivery diagnostics."))+overlay,"Qualitative research context, not live quotes or trade signals. Observation and report dates differ; older evidence cannot confirm the current session. No sentiment-only rank uplift.");
+ return card("Sentiment intelligence",context+(rows.length?'<div class="ps-grid">'+cards+'</div>':empty("Awaiting a delivered sentiment report. Check Data Health for packet and delivery diagnostics."))+sectorTable+overlay,"Qualitative research context, not live quotes or trade signals. Observation and report dates differ; older evidence cannot confirm the current session. No sentiment-only rank uplift.");
 }
 function sentiSenseHealth(){
  const p=readSentiSense(snapshot.researchVault?.reports,snapshot.expectedSession);
  const reports=(snapshot.researchVault?.reports??[]).filter(r=>r.lane==="INVESTIGATION");
  const packets=reports.filter(r=>typeof r.body==="string"&&r.body.split("\n").some(l=>l.startsWith(sentiPrefix))).length;
- const state=p.state==="INVALID"?"Packet rejected":p.state==="UNAVAILABLE"?(packets?"No eligible packet":"Awaiting delivered SentiSense packet"):p.rows.length?"Parsed":"Empty packet";
+ const state=p.state==="INVALID"?"Packet rejected":p.state==="UNAVAILABLE"?(packets?"No eligible packet":"Awaiting delivered SentiSense packet"):p.rows.length?(p.emptyMarker?"Retained after empty delivery":"Parsed"):"Empty packet";
  return card("SentiSense · delivery diagnostics",'<div class="inside"><p><b>'+esc(state)+'</b> · '+p.rows.length+' admitted observations</p><p class="small">'+reports.length+' loaded Investigation reports · '+packets+' packet-bearing reports · '+(p.reportDay?'Latest packet research date '+esc(p.reportDay):'No admitted packet date')+'</p><p class="small">The panel reads delivered research, not the provider directly. Missing packets do not establish failed authentication. Review source observation dates separately.</p>'+(p.marker?btn("Source report","report",p.marker):"")+'</div>');
 }
 function signalBody(body){return typeof body==="string"?body.split("\n").filter(l=>!l.startsWith(signalPrefix)&&!l.startsWith(sentiPrefix)).join("\n"):"";}
