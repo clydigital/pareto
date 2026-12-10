@@ -810,7 +810,7 @@ function creditWatchModel(s){
  const session=s?.expectedSession,b=s?.bulkMarket;
  const rows=Array.isArray(b?.rows)&&b.session===session&&typeof session==="string"?b.rows:[];
  const pairs=[["HYG","LQD","High yield / investment grade"],["HYG","IEI","High yield / 3–7Y Treasury"],["HYG","IEF","High yield / 7–10Y Treasury"]];
- const valid=r=>r?.session===session&&r.status==="COMPLETED_CLOSE"&&Number.isFinite(r.close)&&r.close>0;
+ const valid=r=>!!r&&typeof session==="string"&&r.session===session&&r.status==="COMPLETED_CLOSE"&&Number.isFinite(r.close)&&r.close>0;
  return pairs.map(([a,z,label])=>{
   const x=rows.find(r=>r.symbol===a),y=rows.find(r=>r.symbol===z),ready=valid(x)&&valid(y);
   const returns=Object.fromEntries([1,3,5].map(n=>{
