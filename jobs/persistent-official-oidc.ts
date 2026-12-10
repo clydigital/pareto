@@ -99,7 +99,7 @@ async function seedIfPending(){
   await writeFile(join(dir,"official-cache.json"),JSON.stringify(l.payload),{mode:0o600});
   const receipt=await officialRefresh(dir,process.env,fetch,()=>new Date(),Date.now()+210000,true);
   const next=JSON.parse(await readFile(join(dir,"official-cache.json"),"utf8"));
-  await stage("OFFICIAL_MACRO","CHECKED",receipt.results.filter(r=>/^(treasury|DFII10|DFEDTARU|BAML|de2y|jgb2y)/.test(r.id)).map(r=>r.id+" "+r.status).join(" · "));
+  await stage("OFFICIAL_MACRO","CHECKED",receipt.results.filter(r=>/^(treasury|DFII(?:5|7|10|20|30)$|T5YIE$|T10YIE$|T5YIFR$|DGS5$|GS2$|EXPINF2YR$|DFEDTARU|BAML|de2y|jgb2y)/.test(r.id)).map(r=>r.id+" "+r.status).join(" · "));
   await publish(l,{...next,connectorSeedId:l.seed.id,officialReceipt:receipt},new Date());
   return true;
  }
