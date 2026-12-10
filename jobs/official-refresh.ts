@@ -18,7 +18,7 @@ import {open,writeFile,rename,unlink} from "node:fs/promises";
 import {randomUUID} from "node:crypto";
 import {vaultPath} from "../research/private-vault.ts";
 import {loadObject} from "./unified-refresh.ts";
-import {FRED_SERIES,fetchFred,fetchTreasury,parseBlsCalendar,parseBlsScheduleHtml,parseBeaScheduleHtml,calendarMonths,BLS_URL,SEC_ISSUERS,parseSecFilings,CFTC_URL,parseCot,boundedText,officialFailure,cacheEntry,type CacheEntry} from "../collectors/official-sources.ts";
+import {FRED_SERIES,fetchFred,fetchFredRateCsv,fetchTreasury,parseBlsCalendar,parseBlsScheduleHtml,parseBeaScheduleHtml,calendarMonths,BLS_URL,SEC_ISSUERS,parseSecFilings,CFTC_URL,parseCot,boundedText,officialFailure,cacheEntry,type CacheEntry} from "../collectors/official-sources.ts";
 export function fitsOfficialCache(old:Record<string,unknown>,entries:Record<string,CacheEntry>,id:string,candidate:CacheEntry){
  const current=Buffer.byteLength(JSON.stringify({...old,entries})),next=Buffer.byteLength(JSON.stringify({...old,entries:{...entries,[id]:candidate}}));
  return next<=7000000||next<=current;
@@ -55,9 +55,10 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  }
  for(const s of FRED_SERIES){
   if(focus&&!/^(DFII10|T10YIE|BAMLH0A0HYM2|BAMLH0A3HYC|DFEDTARU|ECBDFR|CPIAUCSL|CPILFESL|PCEPI|PCEPILFE|PAYEMS|UNRATE|WALCL|WTREGEN|WRESBAL|RRPONTSYD)(?:_MOM)?$/.test(s[0]))continue;
- if(!env.FRED_API_KEY?.trim()){results.push({id:s[0],status:"NO_CREDENTIAL"});continue;}
+ const publicRate=s[0]==="DFII10"||s[0]==="T10YIE";
+ if(!env.FRED_API_KEY?.trim()&&!publicRate){results.push({id:s[0],status:"NO_CREDENTIAL"});continue;}
  if(s[0].startsWith("BAML")&&env.PARETO_ICE_DATA_APPROVED!=="yes"){results.push({id:s[0],status:"RIGHTS_UNCONFIRMED"});continue;}
- await run(s[0],s[5],()=>fetchFred(s,env.FRED_API_KEY!,transport,clock()));
+ await run(s[0],s[5],async()=>{if(env.FRED_API_KEY?.trim()){try{return await fetchFred(s,env.FRED_API_KEY,transport,clock());}catch(e){if(!publicRate)throw e;}}return fetchFredRateCsv(s,transport,clock());});
  }
  if(focus){
   const record={...old,version:1,entries,receipt:{asOf:clock().toISOString(),results}};
