@@ -30,7 +30,8 @@ test("XL current native history and guarded projected history remain separate; b
  assert.equal(n.bands.length,4);assert.ok(n.higherBands.some(b=>b.frame==="W"&&b.period===20&&b.warmup==="READY"&&b.anchorDay<session));
  assert.ok(p.higherBands.some(b=>b.frame==="W"&&b.period===20&&b.warmup==="READY"&&b.anchorDay<session));assert.equal(bad.higherBands.length,0);
  assert.equal(u.frameCoverage.W[20].native,1);assert.equal(u.frameCoverage.W[20].provisional,1);assert.equal(u.frameCoverage.M[200].native,0);assert.equal(u.frameCoverage.M[200].provisional,0);
- assert.ok(u.changes.filter(e=>e.symbol==="XLP").every(e=>e.basis==="PROVISIONAL_CLOSE_BRIDGE"&&e.frame==="1D"&&e.kind!=="HOLD"&&e.id.startsWith("PROVISIONAL|")));
+ assert.ok(u.changes.filter(e=>e.symbol==="XLP").every(e=>e.basis==="PROVISIONAL_CLOSE_BRIDGE"&&["1D","1W","1D vs 1W","1D / 1W"].includes(e.frame)&&e.kind!=="HOLD"&&e.id.startsWith("PROVISIONAL|")));
+ assert.ok(u.changes.some(e=>e.frame==="1D vs 1W"||e.frame==="1W"||e.frame==="1D / 1W"),"weekly attention must reach the full-universe queue");
  assert.equal(JSON.stringify(histories),before);
  for(const r of u.rows){if(r.dailyStochRsi){assert.equal(r.dailyStochRsi.asOf,session);assert.equal(r.dailyStochRsi.d,r.stochRsiD);assert.ok(r.dailyStochRsi.d!>=0&&r.dailyStochRsi.d!<=100);}else assert.equal(r.stochRsiD,null);}
  const m=u.momentumCoverage;assert.equal(m.native+m.provisional+m.unavailable,116);assert.equal(m.overbought+m.neutral+m.oversold,m.native+m.provisional);
