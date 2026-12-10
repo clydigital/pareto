@@ -4,7 +4,6 @@ import {macroConditions} from "../core/macro-conditions.ts";
 import {readCalendar} from "../contracts/economic-calendar.ts";
 import {technicalChanges} from "../core/technical-changes.ts";
 import {equityMomentum,emptyMomentum} from "../core/stoch-rsi.ts";
-import {readFourHour,FOUR_H_UNIVERSE} from "../collectors/four-hour.ts";
 import {parseTwelveHistory} from "../collectors/twelve-data-history.ts";
 import {readCompassQuotes} from "../collectors/compass-quotes.ts";
 import {readBiases} from "../contracts/market-bias.ts";
@@ -17,14 +16,13 @@ const labels:Record<string,string>={SPY:"S&P 500",RSP:"Equal-weight S&P",QQQ:"Na
 export function readModel(input:unknown,now:Date,quoteInput:unknown={},biasInput:unknown={},compassInput:unknown={},fourHourInput:unknown={},macroInput:unknown={},calendarInput:unknown={},portfolioInput:unknown={},fundamentalsInput:unknown={},intelligenceInput:unknown={}){
  const supplied=input&&typeof input==="object"&&!Array.isArray(input)?input as Record<string,unknown>:{};
  const histories:History[]=[];
- const fourRaw=fourHourInput&&typeof fourHourInput==="object"&&!Array.isArray(fourHourInput)?fourHourInput as Record<string,unknown>:{};
- const fourHour=FOUR_H_UNIVERSE.map(s=>readFourHour(s,fourRaw[s],now));
+ const fourHour:never[]=[]; // Legacy snapshot field: retired, never read.
  const quoteRows=quoteInput&&typeof quoteInput==="object"&&!Array.isArray(quoteInput)?quoteInput as Record<string,unknown>:{};
  const rows=QUOTE_SYMBOLS.map(symbol=>{
   const group=symbol.startsWith("XL")?"Sectors":["SHY","IEF","TLT","TIP","HYG","LQD"].includes(symbol)?"Bonds":["GLD","UUP"].includes(symbol)?"Macro proxies":["SMH","SOXX","NUKZ"].includes(symbol)?"Themes":(PILOT_ETFS as readonly string[]).includes(symbol)||symbol==="DIA"?"Indices":symbol==="IGV"?"Themes":"Equities";
   const raw=Object.hasOwn(quoteRows,symbol)?quoteRows[symbol] as {payload?:unknown;retrievedAt?:string}|null:null;
  const quote:CurrentQuote|null=raw&&typeof raw.retrievedAt==="string"?parseTwelveQuote(symbol,raw.payload,new Date(raw.retrievedAt),now):null;
- const blank={momentum:[emptyMomentum("D","History unavailable"),emptyMomentum("W","History unavailable")],fourHour:fourHour.find(x=>x.symbol===symbol),symbol,label:labels[symbol]??symbol,quote,group,price:null as number|null,session:null as string|null,sourceUrl:null as string|null,status:"UNAVAILABLE",reason:"No authorised local observation",closeHistory:[] as {date:string;close:number}[],returns:null as ReturnType<typeof analyzeHistory>["returns"],scan:null as ReturnType<typeof analyzeHistory>["scan"]};
+ const blank={momentum:[emptyMomentum("D","History unavailable"),emptyMomentum("W","History unavailable")],symbol,label:labels[symbol]??symbol,quote,group,price:null as number|null,session:null as string|null,sourceUrl:null as string|null,status:"UNAVAILABLE",reason:"No authorised local observation",closeHistory:[] as {date:string;close:number}[],returns:null as ReturnType<typeof analyzeHistory>["returns"],scan:null as ReturnType<typeof analyzeHistory>["scan"]};
   if(!(HISTORY_SYMBOLS as readonly string[]).includes(symbol)||!Object.hasOwn(supplied,symbol))return blank;
   try{
    const raw=supplied[symbol];
