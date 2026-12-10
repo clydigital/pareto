@@ -27,17 +27,17 @@ test("existing full comparison table remains accessible and render script parses
  assert.doesNotThrow(()=>new vm.Script(app));assert.match(app,/Full current comparison table/);assert.match(app,/macroVisualGroups\(m\)/);
 });
 
-test("Market Conditions separates the four views and retains explicit missingness",()=>{
- const begin=app.indexOf("const macroTabs="),end=app.indexOf("\nfunction ",app.indexOf("return tabs+coverage+macroVisualGroups(m)",begin));
+test("Market Conditions separates the five views and retains explicit missingness",()=>{
+ const begin=app.indexOf("const macroTabs="),end=app.indexOf("\nlet calendarView=",begin);
  assert.ok(begin>=0&&end>begin);
  const ctx=vm.createContext({
   snapshot:{macro:{metrics:[{id:"A",label:"A",value:4,status:"LATEST_AVAILABLE",changeUnit:"bps",change1:1,date:"2026-12-04"},{id:"B",label:"B",value:5,status:"STALE_OR_LAGGED",changeUnit:"bps",change1:99},{id:"C",label:"C",value:null,status:"UNAVAILABLE"}],note:"Source dates"},biases:[]},
   esc:String,fmt:(v:number)=>v.toFixed(2),tone:()=>"",btn:(v:string,k:string)=>k+":"+v,card:(t:string,b:string)=>t+" "+b,table:(_h:unknown,r:unknown)=>JSON.stringify(r),empty:String,
-  macroValue:(m:{value:number|null})=>String(m.value),macroVisualGroups:()=>"RATE_VISUALS",regimePanel:()=>"RECOVERY",deskBrief:()=>"BRIEF",officialPanel:()=>"OFFICIAL",researchSignalPanel:()=>"PREDICTIONS",preEventResearchPanel:()=>"PRE_EVENT",thesisHistoryChanges:()=>"VERSION_CHANGES",historicalThesisPanel:()=>"UPSTREAM_HISTORY"
+  macroValue:(m:{value:number|null})=>String(m.value),macroVisualGroups:()=>"RATE_VISUALS",creditWatchPanel:()=>"CREDIT_WATCH",financialStressPanel:()=>"FINANCIAL_STRESS",macroReleaseGroups:()=>"RELEASE_GROUPS",macroReceiptPanel:()=>"RECEIPTS",regimePanel:()=>"RECOVERY",deskBrief:()=>"BRIEF",officialPanel:()=>"OFFICIAL",researchSignalPanel:()=>"PREDICTIONS",preEventResearchPanel:()=>"PRE_EVENT",thesisHistoryChanges:()=>"VERSION_CHANGES",historicalThesisPanel:()=>"UPSTREAM_HISTORY"
  });
  vm.runInContext(app.slice(begin,end),ctx);
  const conditions=vm.runInContext("macroPage()",ctx);
- assert.match(conditions,/1 latest for source cadence/);assert.match(conditions,/1 stale or lagged/);assert.match(conditions,/1 unavailable/);assert.match(conditions,/Full current comparison table/);assert.match(conditions,/RATE_VISUALS/);assert.doesNotMatch(conditions,/PREDICTIONS|99.00/);
+ assert.match(conditions,/1 latest for source cadence/);assert.match(conditions,/1 stale or lagged/);assert.match(conditions,/1 unavailable/);assert.match(conditions,/Full current comparison table/);assert.match(conditions,/RATE_VISUALS/);assert.match(conditions,/CREDIT_WATCH/);const stress=vm.runInContext('macroView="Financial stress";macroPage()',ctx);assert.match(stress,/FINANCIAL_STRESS/);assert.match(stress,/CREDIT_WATCH/);assert.doesNotMatch(conditions,/PREDICTIONS|99.00/);
  const impact=vm.runInContext('macroView="Asset impact";macroPage()',ctx);assert.match(impact,/Asset implications/);assert.doesNotMatch(impact,/RATE_VISUALS/);
  const expectations=vm.runInContext('macroView="Expectations";macroPage()',ctx);assert.match(expectations,/PREDICTIONS/);assert.match(expectations,/PRE_EVENT/);assert.doesNotMatch(expectations,/RATE_VISUALS/);
  const timeline=vm.runInContext('macroView="Regime timeline";macroPage()',ctx);assert.match(timeline,/UPSTREAM_HISTORY/);assert.match(timeline,/VERSION_CHANGES/);assert.doesNotMatch(timeline,/PREDICTIONS/);
