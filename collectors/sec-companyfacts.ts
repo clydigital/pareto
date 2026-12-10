@@ -21,7 +21,7 @@ const obj=(x:any)=>x&&typeof x==="object"&&!Array.isArray(x)?x:{};
 // Conservative next-day cutoff (05:00 UTC = midnight EST, or 01:00 EDT).
 const availableAfter=(date:string)=>new Date(Date.parse(date)+29*3600000).toISOString();
 const days=(a:string,b:string)=>(Date.parse(b)-Date.parse(a))/86400000+1;
-const tags={REVENUE:["RevenueFromContractWithCustomerExcludingAssessedTax","Revenues","SalesRevenueNet"],NET_INCOME:["NetIncomeLoss"],GROSS_PROFIT:["GrossProfit"],OPERATING_INCOME:["OperatingIncomeLoss"],OCF:["NetCashProvidedByUsedInOperatingActivities"],CAPEX:["PaymentsToAcquirePropertyPlantAndEquipment"],CASH:["CashAndCashEquivalentsAtCarryingValue"],DEBT_CURRENT:["LongTermDebtCurrent"],DEBT_NONCURRENT:["LongTermDebtNoncurrent"],SHORT_DEBT:["ShortTermBorrowings"],SHARES:["CommonStockSharesOutstanding"],EQUITY:["StockholdersEquity"],PRETAX:["IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest"],TAX:["IncomeTaxExpenseBenefit"],EPS:["EarningsPerShareDiluted"],DA:["DepreciationDepletionAndAmortization","DepreciationAndAmortization"],DEPRECIATION:["Depreciation"],AMORTIZATION:["AmortizationOfIntangibleAssets"],INTEREST:["InterestExpense"]} as const;
+const tags={REVENUE:["RevenueFromContractWithCustomerExcludingAssessedTax","Revenues","SalesRevenueNet"],NET_INCOME:["NetIncomeLoss"],GROSS_PROFIT:["GrossProfit"],OPERATING_INCOME:["OperatingIncomeLoss"],OCF:["NetCashProvidedByUsedInOperatingActivities"],CAPEX:["PaymentsToAcquirePropertyPlantAndEquipment"],CASH:["CashAndCashEquivalentsAtCarryingValue"],DEBT_CURRENT:["LongTermDebtCurrent"],DEBT_NONCURRENT:["LongTermDebtNoncurrent"],SHORT_DEBT:["ShortTermBorrowings"],LT_FAIR_VALUE:["LongTermDebtFairValue"],SHARES:["CommonStockSharesOutstanding"],EQUITY:["StockholdersEquity"],PRETAX:["IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest"],TAX:["IncomeTaxExpenseBenefit"],EPS:["EarningsPerShareDiluted"],DA:["DepreciationDepletionAndAmortization","DepreciationAndAmortization"],DEPRECIATION:["Depreciation"],AMORTIZATION:["AmortizationOfIntangibleAssets"],INTEREST:["InterestExpense"]} as const;
 type Fact={start?:string;end:string;filed:string;accn:string;form:string;val:number;tag:string};
 type Metric={id:string;value:number;unit:string;currency?:string;basis:string;period:string;publishedAt:string;observedAt:string;source:string;url:string;definition:string};
 function facts(raw:any,aliases:readonly string[],now:Date,instant=false,unit="USD"):Fact[]{
@@ -46,7 +46,7 @@ function same(f:Fact,g:Fact){return f.start===g.start&&f.end===g.end&&f.accn===g
 export function parseSecCompanyFacts(symbol:Symbol,payload:unknown,now:Date){
  const [cik,name,theme]=SEC_FACT_ISSUERS[symbol],p=obj(payload),gaap=obj(obj(p.facts)["us-gaap"]);
  if(String(p.cik).padStart(10,"0")!==cik||!Object.keys(gaap).length)throw Error("SEC companyfacts identity mismatch");
- const series=Object.fromEntries(Object.entries(tags).map(([id,t])=>[id,facts(gaap,t,now,["CASH","DEBT_CURRENT","DEBT_NONCURRENT","EQUITY","SHORT_DEBT","SHARES"].includes(id),id==="EPS"?"USD/shares":id==="SHARES"?"shares":"USD")])) as Record<string,Fact[]>;
+ const series=Object.fromEntries(Object.entries(tags).map(([id,t])=>[id,facts(gaap,t,now,["CASH","DEBT_CURRENT","DEBT_NONCURRENT","EQUITY","SHORT_DEBT","LT_FAIR_VALUE","SHARES"].includes(id),id==="EPS"?"USD/shares":id==="SHARES"?"shares":"USD")])) as Record<string,Fact[]>;
  const metrics:Metric[]=[];
  const add=(id:string,f:Fact,basis:string,value:number,definition:string,unit="currency")=>{
   if(!Number.isFinite(value)||Math.abs(value)>1e16)return;
@@ -105,7 +105,10 @@ export function parseSecCompanyFacts(symbol:Symbol,payload:unknown,now:Date){
  // Require explicit short-term borrowing fact; absence does not mean zero.
  const totalDebt=latest(series.DEBT_NONCURRENT.filter(f=>f.val>=0&&series.DEBT_CURRENT.some(g=>same(f,g)&&g.val>=0)&&series.SHORT_DEBT.some(g=>same(f,g)&&g.val>=0)));
  if(totalDebt&&currentBalance(totalDebt)){const current=series.DEBT_CURRENT.find(g=>same(totalDebt,g))!,short=series.SHORT_DEBT.find(g=>same(totalDebt,g))!;add("DEBT",totalDebt,"POINT_IN_TIME",totalDebt.val+current.val+short.val,"Book long-term debt including current maturities plus explicitly reported short-term borrowings; excludes separately reported leases");}
- const shares=latest(series.SHARES.filter(f=>f.val>0));if(shares&&currentBalance(shares))add("COMMON_SHARES",shares,"POINT_IN_TIME",shares.val,"Reported common shares outstanding; share-class identity requires separate validation","shares");
+ const fair=latest(series.LT_FAIR_VALUE.filter(f=>f.val>=0));if(fair&&currentBalance(fair))add("LONG_TERM_DEBT_FAIR_VALUE",fair,"POINT_IN_TIME",fair.val,"Reported fair value of long-term debt at balance-sheet date; not live total debt value");
+ const dei=obj(obj(p.facts).dei),cover=latest(facts(dei,["EntityCommonStockSharesOutstanding"],now,true,"shares").filter(f=>f.val>0)),balanceShares=latest(series.SHARES.filter(f=>f.val>0));
+ const shares=latest([cover,balanceShares].filter((f):f is Fact=>!!f));
+ if(shares&&currentBalance(shares))add("COMMON_SHARES",shares,"POINT_IN_TIME",shares.val,"Reported common shares outstanding ("+shares.tag+"); share-class identity requires separate validation","shares");
  if(!metrics.length)throw Error("No admitted SEC facts");
  return {id:"US:"+symbol,name,theme,currency:"USD",metrics};
 }
