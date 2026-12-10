@@ -42,6 +42,19 @@ export async function fetchFred(spec:FredSpec,key:string,transport:typeof fetch,
  const u=new URL("https://api.stlouisfed.org/fred/series/observations");for(const [k,v] of Object.entries({series_id:spec[0].replace(/_MOM$/,""),api_key:key,file_type:"json",units:spec[3],sort_order:"desc",limit:"100"}))u.searchParams.set(k,v);
  const p=JSON.parse(await boundedText(u,transport,{accept:"application/json"},400000));return parseFred(spec,p,now);
 }
+// Public FRED chart CSV fallback for the two public Treasury-derived rate series only.
+export function parseFredRateCsv(spec:FredSpec,raw:string,now:Date){
+ if(spec[0]!=="DFII10"&&spec[0]!=="T10YIE")throw Error("Unsupported public rate series");
+ const lines=raw.replace(/^\uFEFF/,"").trim().split(/\r?\n/),header=lines.shift()?.split(",").map(x=>x.trim().replace(/^"|"$/g,""));
+ if(!header||header.length!==2||!["observation_date","DATE"].includes(header[0])||header[1]!==spec[0]||!lines.length||lines.length>500)throw Error("Invalid FRED CSV schema");
+ const observations=lines.map(line=>{const cells=line.split(",").map(x=>x.trim().replace(/^"|"$/g,""));if(cells.length!==2||!day(cells[0]))throw Error("Invalid FRED CSV row");const value=cells[1];if(value!==""&&value!=="."&&(!/^-?\d+(?:\.\d+)?$/.test(value)||Number(value)<-5||Number(value)>30))throw Error("Invalid FRED CSV rate");return {date:cells[0],value:value||"."};});
+ return parseFred(spec,{units:"lin",observations},now);
+}
+export async function fetchFredRateCsv(spec:FredSpec,transport:typeof fetch,now:Date){
+ if(spec[0]!=="DFII10"&&spec[0]!=="T10YIE")throw Error("Unsupported public rate series");
+ const u=new URL("https://fred.stlouisfed.org/graph/fredgraph.csv");u.searchParams.set("id",spec[0]);u.searchParams.set("cosd",new Date(+now-160*86400000).toISOString().slice(0,10));u.searchParams.set("coed",now.toISOString().slice(0,10));
+ return parseFredRateCsv(spec,await boundedText(u,transport,{accept:"text/csv"},100000,undefined,10000),now);
+}
 export const TREASURY_URL="https://home.treasury.gov/treasury-daily-interest-rate-xml-feed";
 export function parseTreasury(xml:string,now:Date){
  if(/<!DOCTYPE|<!ENTITY/i.test(xml))throw Error("Unsupported XML");
