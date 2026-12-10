@@ -805,17 +805,41 @@ function macroReceiptPanel(){
  const problems=r.results.filter(x=>!["CACHED","UPDATED","UNCHANGED"].includes(x.status));
  return card("Official-source acquisition",'<div class="inside"><p class="small">Last receipt '+esc(r.asOf??"—")+' · '+r.results.length+' source checks · '+problems.length+' exceptions</p>'+(problems.length?'<details><summary>Inspect source exceptions</summary>'+table(["Source","Outcome","Reason"],problems.map(x=>[esc(x.id),esc(x.status),esc(x.reason??"—")]))+'</details>':empty("No exceptions in this receipt."))+'</div>',"A successful check may return the same observation; an access or rights exception must not be interpreted as a market signal.");
 }
+/* Credit watch v1: source links and matched grouped price proxies, not OAS. */
+function creditWatchModel(s){
+ const session=s?.expectedSession,b=s?.bulkMarket;
+ const rows=Array.isArray(b?.rows)&&b.session===session&&typeof session==="string"?b.rows:[];
+ const pairs=[["HYG","LQD","High yield / investment grade"],["HYG","IEI","High yield / 3–7Y Treasury"],["HYG","IEF","High yield / 7–10Y Treasury"]];
+ const valid=r=>r?.session===session&&r.status==="COMPLETED_CLOSE"&&Number.isFinite(r.close)&&r.close>0;
+ return pairs.map(([a,z,label])=>{
+  const x=rows.find(r=>r.symbol===a),y=rows.find(r=>r.symbol===z),ready=valid(x)&&valid(y);
+  const returns=Object.fromEntries([1,3,5].map(n=>{
+   const l=x?.returns?.[n],r=y?.returns?.[n];
+   return [n,ready&&Number.isFinite(l)&&Number.isFinite(r)&&l>-100&&r>-100?100*((1+l/100)/(1+r/100)-1):null];
+  }));
+  return {a,b:z,label,session:ready?session:null,ratio:ready?x.close/y.close:null,returns,state:!ready||returns[5]===null?"UNAVAILABLE":returns[5]>0?"RISING":returns[5]<0?"FALLING":"FLAT"};
+ });
+}
+function creditWatchPanel(s){
+ const model=creditWatchModel(s),series=[["High yield","BAMLH0A0HYM2"],["CCC and lower","BAMLH0A3HYC"],["Investment grade","BAMLC0A0CM"],["BBB","BAMLC0A4CBBB"]];
+ const link=(label,url)=>'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(label)+'</a>';
+ const chart=(a,b)=>link(a+"/"+b,"https://www.tradingview.com/chart/?symbol="+encodeURIComponent("AMEX:"+a+"/AMEX:"+b));
+ const direct=table(["Actual OAS","FRED / TradingView symbol","Coverage"],series.map(([label,id])=>[esc(label),link("FRED:"+id,"https://fred.stlouisfed.org/series/"+id),"Source link · not ingested (rights pending)"]));
+ const proxy=table(["Price ratio proxy","1D","3D","5D","Session","Direction (5D)"],model.map(r=>[chart(r.a,r.b),pct(r.returns[1]),pct(r.returns[3]),pct(r.returns[5]),esc(r.session??"—"),esc(r.state)]));
+ return card("Credit spreads & risk appetite",'<div class="inside"><p><b>Actual credit spreads</b> · widening means higher risk compensation. Narrowing supports recovery; CCC widening alone suggests weaker-borrower stress.</p>'+direct+'<p class="small">ICE data rights restrict systematic ingestion and numeric republication. Open the original series for dated values; missing is not stable.</p><h3>Matched completed-session ETF ratios</h3>'+proxy+'<p class="small">Rising ratios generally support credit risk appetite; falling ratios challenge it. Exact ratio returns, not subtraction of price returns or OAS. Unadjusted prices, duration and distributions can distort comparisons. 20-session change is not available from this grouped window. '+(s?.bulkMarket?.session===s?.expectedSession?'Completed session '+esc(s.expectedSession)+'.':'Current grouped evidence unavailable; sign in for authorized market coverage if applicable.')+'</p><p>Cross-check '+link("VIX","https://www.tradingview.com/symbols/CBOE-VIX/")+', '+link("MOVE","https://www.tradingview.com/symbols/TVC-MOVE/")+', Treasury yields, RSP/SPY and SMH/QQQ before confirming the recovery.</p></div>',"Daily OAS source links and market-price proxies; no composite risk score.");
+}
+/* End credit watch v1 */
 function macroPage(){
  const m=snapshot.macro.metrics,c=macroCoverage(m);
  const tabs='<div class="toolbar" aria-label="Market Conditions views">'+macroTabs.map(t=>btn(t,"macroview",t,t===macroView)).join("")+'</div>';
- if(macroView==="Financial stress")return tabs+financialStressPanel(snapshot);
+ if(macroView==="Financial stress")return tabs+financialStressPanel(snapshot)+creditWatchPanel(snapshot);
  if(macroView==="Asset impact")return tabs+macroAssetImpact()+regimePanel(true);
  if(macroView==="Expectations")return tabs+researchSignalPanel("PREDICTION")+preEventResearchPanel()+card("Economic releases and consensus",'<div class="inside"><p>Compare original releases, dated forecasts and revisions in the calendar. Prediction-market prices are not the same as economist consensus or a rates-futures-implied path.</p>'+btn("Open economic calendar","page","calendar")+'</div>')+deskBrief([["MACRO","Latest macro research"]],"Macro research briefing");
  if(macroView==="Regime timeline")return tabs+regimePanel(true)+thesisHistoryChanges()+historicalThesisPanel()+card("Thesis research",'<div class="inside">'+btn("Open full thesis monitor","page","thesis-monitor")+'</div>',"Upstream history is not a frozen Pareto regime edition. No measured historical regime series is inferred.");
  const coverage=card("Macro coverage",'<div class="inside"><div class="regime-counts"><span>'+c.current+' latest for source cadence</span><span>'+c.lagged+' stale or lagged</span><span>'+c.missing+' unavailable</span></div><p class="small">'+m.length+' indicators · dates are observation dates, not live quotes.</p></div>');
  const full=card("Measured macro conditions",'<div class="inside"><details><summary>Full current comparison table · '+m.length+' indicators</summary>'+table(["Indicator","Value","1D","3D","5D","Date","Status"],m.map(x=>[btn(x.label,"macro",x.id),macroValue(x),macroChange(x,x.change1),macroChange(x,x.change3),macroChange(x,x.change5),esc(x.date??"—"),esc(x.status.replaceAll("_"," "))]))+'</details></div>',snapshot.macro.note);
  const caveat=card("Inflation comparison caveat",'<div class="inside"><p>October 2026 US CPI YoY is unavailable because October 2025 comparison data are missing. <a href="https://www.bls.gov/cpi/notices/2026/12m-changes-202610.htm" target="_blank" rel="noopener noreferrer">BLS notice</a>. MoM is a separate measure.</p></div>');
- return tabs+coverage+macroVisualGroups(m)+macroReleaseGroups(m)+full+macroReceiptPanel()+regimePanel(false)+deskBrief([["MACRO","Latest macro research"]],"Macro research briefing")+caveat+officialPanel();
+ return tabs+coverage+creditWatchPanel(snapshot)+macroVisualGroups(m)+macroReleaseGroups(m)+full+macroReceiptPanel()+regimePanel(false)+deskBrief([["MACRO","Latest macro research"]],"Macro research briefing")+caveat+officialPanel();
 }
 let calendarView="This week",calendarImpact="High + medium",calendarRegion="All",calendarZone="MYT",calendarFeed="Auto";
 const calendarZones={MYT:"Asia/Kuala_Lumpur",ET:"America/New_York",UK:"Europe/London"};
