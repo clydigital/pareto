@@ -79,11 +79,24 @@ export function ownerFinancialStress(value,now=Date.now()){
  }
  return {status:"UPDATED",successAt:new Date(at).toISOString(),value:{basis:"WEEKLY_CURRENT_VINTAGE",series}};
 }
+// Dated official liquidity is independent of the cash-market session. Never
+// copy the complete private macro model into the public research snapshot.
+export function ownerSystemLiquidity(value,now=Date.now()){
+ if(value?.version!==1||value.basis!=="WEDNESDAY_MIXED_BASIS_USD_BN"||!Array.isArray(value.history)||value.history.length>52||!Array.isArray(value.sources)||value.sources.length!==4)return null;
+ const valid=d=>date(d)&&new Date(Date.parse(d)).toISOString().slice(0,10)===d&&Date.parse(d)<=now;
+ const number=n=>Number.isFinite(n)&&Math.abs(n)<1e7;
+ const seen=new Set();
+ const history=value.history.filter(r=>{if(!valid(r?.date)||new Date(r.date).getUTCDay()!==3||seen.has(r.date)||![r.assets,r.tga,r.rrp,r.net].every(number)||[r.assets,r.tga,r.rrp].some(n=>n<0)||Math.abs(r.net-(r.assets-r.tga-r.rrp))>.002||r.reserves!==null&&(!number(r.reserves)||r.reserves<0))return false;seen.add(r.date);return true;}).sort((a,b)=>a.date.localeCompare(b.date)).map(({date,assets,tga,rrp,net,reserves})=>({date,assets,tga,rrp,net,reserves}));
+ if(history.length!==value.history.length)return null;
+ const latest=history.at(-1)??null,change=w=>{if(!latest)return null;const from=new Date(Date.parse(latest.date)-w*7*86400000).toISOString().slice(0,10),old=history.find(r=>r.date===from);if(!old)return null;const a=latest.assets-old.assets,t=old.tga-latest.tga,r=old.rrp-latest.rrp;return {from,net:a+t+r,assets:a,tga:t,rrp:r,reserves:latest.reserves===null||old.reserves===null?null:latest.reserves-old.reserves};};
+ const sources=[["FED_ASSETS","WALCL"],["US_TGA","WTREGEN"],["US_RRP","RRPONTSYD"],["US_RESERVES","WRESBAL"]].map(([id,ticker])=>{const matches=value.sources.filter(x=>x?.id===id&&x.ticker===ticker),r=matches.length===1?matches[0]:null,at=Date.parse(r?.observedAt??"");return r&&valid(r.date)&&Number.isFinite(at)&&at<=now&&at>=Date.parse(r.date)&&number(r.value)&&r.value>=0?{id,ticker,date:r.date,value:r.value,observedAt:r.observedAt}:{id,ticker,date:null,value:null,observedAt:null};});
+ return {version:1,basis:value.basis,asOf:latest?.date??null,status:!latest?"UNAVAILABLE":now-Date.parse(latest.date)>9*86400000?"STALE_OR_LAGGED":"LATEST_STORED_WEEK",latest,changes:{w1:change(1),w4:change(4),w13:change(13)},history,sources};
+}
 export function overlayOwnerMarket(base,row,now=Date.now()){
  const s=row?.snapshot;
  if(!s||s.version!==1||s.hostedScope!=="MARKET_AND_OFFICIAL"||!Number.isSafeInteger(row.revision)||row.revision<1||!Number.isFinite(Date.parse(s.generatedAt))||Date.parse(s.generatedAt)>now+60000||!date(s.expectedSession)||!Array.isArray(s.rows)||s.rows.length>100||s.rows.some(r=>!r||typeof r.symbol!=="string"||!Array.isArray(r.momentum)))return base;
- const watchdog=refreshCollectionWatchdog(s.collectionWatchdog,now),news=ownerStocktwitsNews(s.stocktwitsNews,now),industry=ownerIndustryRss(s.industryRss,now),stress=ownerFinancialStress(s.keylessMacro?.financialStress,now),extra={...(watchdog?{collectionWatchdog:watchdog}:{}),...(news?{stocktwitsNews:news}:{}),...(industry?{industryRss:industry}:{}),...(stress?{ownerFinancialStress:stress}:{})};
- if(s.expectedSession!==base.expectedSession)return watchdog||news||industry||stress?{...base,...extra}:base;
+ const watchdog=refreshCollectionWatchdog(s.collectionWatchdog,now),news=ownerStocktwitsNews(s.stocktwitsNews,now),industry=ownerIndustryRss(s.industryRss,now),stress=ownerFinancialStress(s.keylessMacro?.financialStress,now),liquidity=ownerSystemLiquidity(s.macro?.liquidity,now),extra={...(watchdog?{collectionWatchdog:watchdog}:{}),...(news?{stocktwitsNews:news}:{}),...(industry?{industryRss:industry}:{}),...(stress?{ownerFinancialStress:stress}:{}),...(liquidity?{ownerSystemLiquidity:liquidity}:{})};
+ if(s.expectedSession!==base.expectedSession)return watchdog||news||industry||stress||liquidity?{...base,...extra}:base;
  // Never copy private account state, full snapshot, raw feeds or auth tokens
  // into the public research model or persist it in public caches.
  const market=Object.fromEntries(marketKeys.filter(k=>Object.hasOwn(s,k)).map(k=>[k,s[k]]));
