@@ -97,8 +97,8 @@ export function dailyUniverse(history:Record<string,unknown>,bulk:any,now:Date,p
    // No partial-week/month candle, synthetic OHLC or projected retest/hold.
    const higherBands=a.scan.observations.filter(b=>b.frame!=="D"&&b.asOf===session&&b.anchorDay<session).map(compact);
    const extension=["1week","1month"].flatMap(frame=>{const r=periodHistory?.[symbol]?.[frame];return r?.mic===rawHistory?.payload?.meta?.mic_code?[extendedPeriodBands(r,nativeHistory,session,now,technicalClose)]:[];});
-   const result=technicalChanges([{symbol,price:technicalClose,status:"INDICATIVE",sourceUrl:h.sourceUrl,scan:{...a.scan,observations:bands},momentum}],[],now);
-   for(const e of result.items)if(e.frame==="1D"&&(basis==="NATIVE_HISTORY"||e.kind!=="HOLD")){
+   const result=technicalChanges([{symbol,price:technicalClose,status:"INDICATIVE",sourceUrl:h.sourceUrl,scan:{...a.scan,observations:a.scan.observations.filter(b=>b.frame==="D"||b.frame==="W")},momentum:allMomentum.filter(m=>m.frame==="D"||m.frame==="W")}],[],now);
+   for(const e of result.items)if(["1D","1W","1D vs 1W","1D / 1W"].includes(e.frame)&&(basis==="NATIVE_HISTORY"||e.kind!=="HOLD")){
     changes.push({...e,basis,...(basis==="PROVISIONAL_CLOSE_BRIDGE"?{id:"PROVISIONAL|"+e.id,source:bulk.sourceUrl??"https://massive.com/docs/rest/stocks/aggregates/daily-market-summary",baselineSource:h.sourceUrl,baselineSession}:{} )});
    }
    return {symbol,close,technicalClose,session,basis,baselineSession,historySession:baselineSession,reason:bands.some(b=>b.warmup==="READY")?"AVAILABLE":"SHORT_WARMUP",bands:bands.map(compact),higherBands,developingBands:developingPeriodBands(h.bars,session),extendedHigherBands:extension.flatMap(x=>x.confirmed),extendedDevelopingBands:extension.flatMap(x=>x.developing),stochRsiD:dailyStochRsi?.d??null,dailyStochRsi,weeklyStochRsi:weekly?.status==="INDICATIVE"?{d:weekly.d,asOf:weekly.asOf}:null};
