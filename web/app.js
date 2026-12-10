@@ -179,6 +179,42 @@ function xlComparisonModel(snapshot,n=5,benchmark="Absolute"){
  return {rows,matrixRows,source:source??null,session,bulkReady,values,absolute,baseline:value(baseline,n),cells:matrixRows.reduce((sum,r)=>sum+xlWindows.filter(k=>r.values[k]!==null).length,0),count:matrixRows.filter(r=>xlWindows.every(k=>r.values[k]!==null)).length};
 }
 function xlSigned(v,relative=false){return Number.isFinite(v)?(v>0?"+":"")+v.toFixed(2)+(relative?" pp":"%"):"—";}
+// Collection-derived risk appetite is distinct from provider news/social sentiment.
+// Use one matched completed US session, one source, five-session returns and no quote fallback.
+function paretoMarketMood(s){
+ const unavailable={session:s?.expectedSession??null,source:null,groups:[],coverage:0,label:"Unavailable"};
+ if(!s?.expectedSession||(s.publicResearch&&!s.privateMarket))return unavailable;
+ const m=xlComparisonModel(s,5,"Absolute"),session=m.session,source=m.source;
+ if(!source)return unavailable;
+ const data=m.bulkReady?s.bulkMarket.rows:s.rows??[];
+ const value=symbol=>{
+  const matches=data.filter(r=>r?.symbol===symbol),r=matches.length===1?matches[0]:null;
+  return r?.session===session&&(m.bulkReady?r.status==="COMPLETED_CLOSE"&&r.source===source:r.status==="INDICATIVE"&&r.sourceUrl===source)&&Number.isFinite(r.returns?.[5])?r.returns[5]:null;
+ };
+ const pair=(a,b)=>{const x=value(a),y=value(b);return x===null||y===null?null:x-y;};
+ // 0.10 pp display deadband, not a calibrated predictive threshold.
+ const sign=x=>x===null?null:x>.1000000001?1:x<-.1000000001?-1:0;
+ const groups=[
+  ["Equity tape",[["SPY 5D",value("SPY")]]],
+  ["Participation proxies",[["RSP − SPY",pair("RSP","SPY")],["IWM − SPY",pair("IWM","SPY")]]],
+  ["Risk leadership",[["XLY − XLP",pair("XLY","XLP")],["SMH − QQQ",pair("SMH","QQQ")]]],
+  ["Credit ETF proxy",[["HYG − LQD",pair("HYG","LQD")]]]
+ ].map(([name,metrics])=>{
+  const votes=metrics.map(x=>sign(x[1]));
+  const state=votes.includes(null)?"Unavailable":votes.every(v=>v===1)?"Risk-on":votes.every(v=>v===-1)?"Risk-off":"Mixed / flat";
+  return {name,metrics,state};
+ });
+ const coverage=groups.filter(g=>g.state!=="Unavailable").length,on=groups.filter(g=>g.state==="Risk-on").length,off=groups.filter(g=>g.state==="Risk-off").length;
+ const credit=groups[3].state,participation=groups[1].state;
+ const label=coverage<3||credit==="Unavailable"||participation==="Unavailable"?"Insufficient coverage":on>=3?"Risk-on leaning":off>=3?"Risk-off leaning":"Mixed / transitional";
+ return {session,source,groups,coverage,on,off,label};
+}
+function paretoMarketMoodPanel(s,compact=false){
+ const m=paretoMarketMood(s);
+ const rows=m.groups.map(g=>[esc(g.name),g.metrics.map(([n,v])=>esc(n)+" "+xlSigned(v,n!=="SPY 5D")).join(" · "),esc(g.state)]);
+ const body='<div class="inside"><h3>'+esc(m.label)+'</h3><p class="small">'+esc(m.session??"Session unavailable")+' · '+esc(m.source??"Matched source unavailable")+' · '+m.coverage+'/4 evidence groups'+(m.coverage?' · '+m.on+' risk-on / '+m.off+' risk-off':'')+'</p>'+(rows.length?table(["Evidence","5-session change","Reading"],rows):'<p class="small">Awaiting authorized matched market observations.</p>')+(compact?'<p>'+btn("Market conditions","page","market-conditions")+'</p>':'')+'<p class="small">Computed from existing completed-session collection on each snapshot refresh. Relative returns are percentage-point differences; ETF credit is not OAS, participation proxies are not constituent breadth. Four-group heuristic; no probability, trade signal or rank change. External SentiSense mood and independently dated financial stress/breadth remain separate.</p></div>';
+ return card("Pareto market mood · observed risk appetite",body);
+}
 function xlChart(m,n,benchmark){
  const rel=benchmark!=="Absolute",max=Math.max(.1,...m.values.map(Math.abs)),half=180,scale=v=>v/max*half;
  // Fixed geometry and SVG attributes work under the existing strict CSP.
@@ -1071,7 +1107,7 @@ function creatorSourceBlocks(r){
  +card("Research notes, catalysts & counterviews",d.notes.length?table(["Type","Details"],d.notes.map(n=>[esc(labels[n.kind]??n.kind.replaceAll("_"," ")),esc(n.text)])):empty("No detailed research notes extracted."),"Upstream analytical notes are distinct from the creator’s own words.");
 }
 function intelDetail(id){const r=snapshot.intelligence.records.find(x=>x.id===id);if(!r)return;detail(r.title,card("Source and context",'<div class="inside"><p>'+creatorHead(r)+esc(r.publisher)+' · '+esc(r.publishedAt)+'</p><p>'+esc(r.summary)+'</p><a href="'+esc(r.url)+'" target="_blank" rel="noopener noreferrer">Original source</a><p class="small">'+(r.recoveredReview?"Archived report cutoff ":"Retrieved ")+esc(r.retrievedAt)+' · '+esc(r.transcriptStatus)+'</p>'+(r.sourceReportMarker?'<p class="small">'+(r.scheduledReview?"Reviewed in ":"Recovered from ")+esc(r.sourceReportMarker)+' · '+btn("Read original research report","report",r.sourceReportMarker)+'</p>':"")+'<p><b>Why it matters:</b> '+esc(r.whyItMatters)+'</p></div>')+(r.kind==="CREATOR"?creatorDossier(r)+creatorSourceBlocks(r):"")+card("Evidence classification",r.claims.length?table(["Type","Observation","Evidence"],r.claims.map(c=>[esc(c.kind),esc(c.text),c.evidenceUrl?'<a href="'+esc(c.evidenceUrl)+'" target="_blank" rel="noopener noreferrer">Evidence</a> · '+esc(c.evidenceAt??""):"—"])):empty("No attributable observations available."))+card("Countercase and next check",'<div class="inside"><p>'+esc(r.countercase)+'</p><p><b>Next:</b> '+esc(r.nextCheck)+'</p>'+r.instruments.filter(id=>snapshot.fundamentals.companies.some(c=>c.id===id)).map(id=>btn(id,"company",id)).join(" ")+'</div>')+(r.kind==="CREATOR"?reportIndex(["CREATOR"],true):""),r.kind==="CREATOR"?"creator":"default");}
-function deferred(){const tabs=later[page];if(page==="power-stack")return psPage();if(page==="market-conditions")return sentiSensePanel()+macroPage();if(page==="calendar")return calendarPage();if(page==="intelligence")return intelligencePage();if(page==="fundamentals")return fundamentalsPage();return '<div class="toolbar">'+tabs.map(t=>'<span class="tag">'+esc(t)+'</span>').join("")+'</div>'+card("Connection pending",empty("This page has no authorised source connected. No fictional records, values or decisions are displayed."))+(page==="power-stack"?card("Price visualisation · market pilot",'<div class="inside"><p>Shared vertical price cards; these are tracked ETF examples, not personal holdings.</p><div class="cards">'+["SPY","QQQ","SMH"].map(s=>'<button class="quote" data-instrument="'+s+'">'+rail(rowFor(s))+'</button>').join("")+'</div></div>'):"")}
+function deferred(){const tabs=later[page];if(page==="power-stack")return psPage();if(page==="market-conditions")return paretoMarketMoodPanel(snapshot)+sentiSensePanel()+macroPage();if(page==="calendar")return calendarPage();if(page==="intelligence")return intelligencePage();if(page==="fundamentals")return fundamentalsPage();return '<div class="toolbar">'+tabs.map(t=>'<span class="tag">'+esc(t)+'</span>').join("")+'</div>'+card("Connection pending",empty("This page has no authorised source connected. No fictional records, values or decisions are displayed."))+(page==="power-stack"?card("Price visualisation · market pilot",'<div class="inside"><p>Shared vertical price cards; these are tracked ETF examples, not personal holdings.</p><div class="cards">'+["SPY","QQQ","SMH"].map(s=>'<button class="quote" data-instrument="'+s+'">'+rail(rowFor(s))+'</button>').join("")+'</div></div>'):"")}
 function automationPanel(){
  if(!snapshot.hostedScope)return "";
  const a=snapshot.automation,m=snapshot.marketReceipt,o=snapshot.officialReceipt,v=snapshot.researchVault,now=Date.now();
@@ -1570,7 +1606,7 @@ function hotpicksPage(){
 }
 function v05Overview(){
  const hasTechnical=snapshot.technicalChanges.items.length>0,hasRadar=snapshot.radar.leads.length>0;
- return deskBrief()+preEventResearchPanel()+marketBreadthPanel(snapshot)+v05Compass()+sectorComparison(true)+researchReviewPanel("MARKET",true)+card("Next steps",'<div class="inside"><div class="toolbar">'+pageLink("Stock research","power-stack")+pageLink("Creator stories","creator-intelligence")+pageLink("Market conditions","market-conditions")+pageLink("Thesis monitor","thesis-monitor")+pageLink("EMA scanner","ema-scanner")+pageLink("Full research archive","intelligence")+'</div></div>')+
+ return deskBrief()+preEventResearchPanel()+paretoMarketMoodPanel(snapshot,true)+marketBreadthPanel(snapshot)+v05Compass()+sectorComparison(true)+researchReviewPanel("MARKET",true)+card("Next steps",'<div class="inside"><div class="toolbar">'+pageLink("Stock research","power-stack")+pageLink("Creator stories","creator-intelligence")+pageLink("Market conditions","market-conditions")+pageLink("Thesis monitor","thesis-monitor")+pageLink("EMA scanner","ema-scanner")+pageLink("Full research archive","intelligence")+'</div></div>')+
  (hasTechnical&&hasRadar?'<div class="grid2">'+technicalDesk()+divergencePreview()+'</div>':hasTechnical?technicalDesk():hasRadar?divergencePreview():"")+((selectedCalendar("Auto")?.events??snapshot.calendar?.events??[]).some(e=>calendarState(e)==="UPCOMING"&&e.importance==="HIGH")?calendarPreview():"")+macroStrip();
 }
 function changesPage(){return attentionPanel("CHANGES","Research attention · what changed")+technicalDesk()+brokerChangePanel()+thesisHistoryChanges()+officialPanel()+card("Research review dates",table(["Market","Horizon","Status","Assessment date","Review by"],snapshot.biases.flatMap(b=>b.horizons.map(h=>[btn(b.label,"bias",b.id),esc(h.label),esc(h.status),esc(h.assessment?.asOf??"—"),esc(h.assessment?.reviewBy??"—")]))),"A dated assessment is not proof its thesis changed. Version comparison requires retained editions.");}
