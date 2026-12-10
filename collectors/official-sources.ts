@@ -5,6 +5,7 @@ const finite=(x:unknown)=>typeof x==="number"?x:typeof x==="string"&&x.trim()?Nu
 const hash=(x:unknown)=>createHash("sha256").update(JSON.stringify(x)).digest("hex");
 export const FRED_SERIES=[
  ["DFII10","US10Y_REAL","percent","lin",1,6],["T10YIE","US10Y_BREAKEVEN","percent","lin",1,6],
+ ["DFII5","US05Y_REAL","percent","lin",1,6],["DFII7","US07Y_REAL","percent","lin",1,6],["DFII20","US20Y_REAL","percent","lin",1,6],["DFII30","US30Y_REAL","percent","lin",1,6],["T5YIE","US05Y_BREAKEVEN","percent","lin",1,6],["T5YIFR","US5Y5Y_INFLATION","percent","lin",1,6],["DGS5","US05Y_NOMINAL","percent","lin",1,6],["GS2","US02Y_NOMINAL_MONTHLY","percent","lin",1,24],["EXPINF2YR","US02Y_EXPECTED_INFLATION","percent","lin",1,24],
  ["BAMLH0A0HYM2","US_HY_OAS","percent","lin",1,12],["BAMLH0A3HYC","US_CCC_OAS","percent","lin",1,12],
  ["WALCL","FED_ASSETS","usd_billions","lin",.001,24],["WTREGEN","US_TGA","usd_billions","lin",.001,24],
  ["WRESBAL","US_RESERVES","usd_billions","lin",.001,24],["RRPONTSYD","US_RRP","usd_billions","lin",1,6],
@@ -16,6 +17,7 @@ export const FRED_SERIES=[
  ["INDPRO","US_IPI_YOY","percent","pc1",1,168],["TCU","US_CAPACITY_UTIL","percent","lin",1,168],["RRSFS","US_REAL_RETAIL_YOY","percent","pc1",1,168],["NEWORDER","US_CORE_CAPGOODS_YOY","percent","pc1",1,168],["M2SL","US_M2_YOY","percent","pc1",1,168],["BUSLOANS","US_CI_LOANS_YOY","percent","pc1",1,168],["HOUST","US_HOUSING_STARTS_YOY","percent","pc1",1,168]
 ] as const;
 type FredSpec=typeof FRED_SERIES[number];
+export const PUBLIC_RATE_SERIES=new Set<string>(["DFII5","DFII7","DFII10","DFII20","DFII30","T5YIE","T10YIE","T5YIFR","DGS5","GS2","EXPINF2YR"]);
 export type Observation={id:string;value:number;date:string;publishedAt:string;source:string;url:string;unit:string;timeBasis:"OBSERVED_BY_NOT_RELEASE_TIME"};
 // Safe diagnostic codes only: never include URLs (which may contain credentials), response bodies or exception text.
 export class OfficialSourceError extends Error{
@@ -44,22 +46,23 @@ export async function fetchFred(spec:FredSpec,key:string,transport:typeof fetch,
 }
 // Public FRED chart CSV fallback for the two public Treasury-derived rate series only.
 export function parseFredRateCsv(spec:FredSpec,raw:string,now:Date){
- if(spec[0]!=="DFII10"&&spec[0]!=="T10YIE")throw Error("Unsupported public rate series");
+ if(!PUBLIC_RATE_SERIES.has(spec[0]))throw Error("Unsupported public rate series");
  const lines=raw.replace(/^\uFEFF/,"").trim().split(/\r?\n/),header=lines.shift()?.split(",").map(x=>x.trim().replace(/^"|"$/g,""));
- if(!header||header.length!==2||!["observation_date","DATE"].includes(header[0])||header[1]!==spec[0]||!lines.length||lines.length>500)throw Error("Invalid FRED CSV schema");
+ if(!header||header.length!==2||!["observation_date","DATE"].includes(header[0])||header[1]!==spec[0]||!lines.length||lines.length>30000)throw Error("Invalid FRED CSV schema");
  const observations=lines.map(line=>{const cells=line.split(",").map(x=>x.trim().replace(/^"|"$/g,""));if(cells.length!==2||!day(cells[0]))throw Error("Invalid FRED CSV row");const value=cells[1];if(value!==""&&value!=="."&&(!/^-?\d+(?:\.\d+)?$/.test(value)||Number(value)<-5||Number(value)>30))throw Error("Invalid FRED CSV rate");return {date:cells[0],value:value||"."};});
- return parseFred(spec,{units:"lin",observations},now);
+ const seen=new Set<string>();for(const row of observations){if(Date.parse(row.date)>+now||seen.has(row.date))throw Error("Invalid FRED CSV date");seen.add(row.date);}
+ return parseFred(spec,{units:"lin",observations:observations.filter(r=>r.value!==".").sort((a,b)=>a.date.localeCompare(b.date)).slice(-100)},now);
 }
 export async function fetchFredRateCsv(spec:FredSpec,transport:typeof fetch,now:Date){
- if(spec[0]!=="DFII10"&&spec[0]!=="T10YIE")throw Error("Unsupported public rate series");
- const u=new URL("https://fred.stlouisfed.org/graph/fredgraph.csv");u.searchParams.set("id",spec[0]);u.searchParams.set("cosd",new Date(+now-160*86400000).toISOString().slice(0,10));u.searchParams.set("coed",now.toISOString().slice(0,10));
- return parseFredRateCsv(spec,await boundedText(u,transport,{accept:"text/csv"},100000,undefined,10000),now);
+ if(!PUBLIC_RATE_SERIES.has(spec[0]))throw Error("Unsupported public rate series");
+ const u=new URL("https://fred.stlouisfed.org/graph/fredgraph.csv");u.searchParams.set("id",spec[0]);u.searchParams.set("cosd",new Date(+now-(spec[0]==="GS2"||spec[0]==="EXPINF2YR"?400:160)*86400000).toISOString().slice(0,10));u.searchParams.set("coed",now.toISOString().slice(0,10));
+ return parseFredRateCsv(spec,await boundedText(u,transport,{accept:"text/csv"},1000000,undefined,10000),now);
 }
 export const TREASURY_URL="https://home.treasury.gov/treasury-daily-interest-rate-xml-feed";
 export function parseTreasury(xml:string,now:Date){
  if(/<!DOCTYPE|<!ENTITY/i.test(xml))throw Error("Unsupported XML");
  const rows=[];const seen=new Set<string>();const val=(x:string,k:string)=>x.match(new RegExp("<d:"+k+"(?:\\s[^>]*)?>([^<]+)</d:"+k+">","i"))?.[1];
- for(const x of xml.matchAll(/<m:properties(?:\s[^>]*)?>([\s\S]*?)<\/m:properties>/g)){const d=val(x[1],"NEW_DATE")?.slice(0,10),year2=finite(val(x[1],"BC_2YEAR")),year10=finite(val(x[1],"BC_10YEAR")),year30=finite(val(x[1],"BC_30YEAR"));if(!day(d)||Date.parse(d)>+now||seen.has(d))throw Error("Invalid Treasury date");seen.add(d);if([year2,year10,year30].every(v=>Number.isFinite(v)&&v>=-5&&v<=30))rows.push({date:d,year2,year10,year30});}
+ for(const x of xml.matchAll(/<m:properties(?:\s[^>]*)?>([\s\S]*?)<\/m:properties>/g)){const d=val(x[1],"NEW_DATE")?.slice(0,10),year2=finite(val(x[1],"BC_2YEAR")),year10=finite(val(x[1],"BC_10YEAR")),year30=finite(val(x[1],"BC_30YEAR"));if(!day(d)||Date.parse(d)>+now||seen.has(d))throw Error("Invalid Treasury date");seen.add(d);if([year2,year10,year30].every(v=>Number.isFinite(v)&&v>=-5&&v<=30)){const year5=finite(val(x[1],"BC_5YEAR"));rows.push({date:d,year2,year10,year30,...(Number.isFinite(year5)&&year5>=-5&&year5<=30?{year5}:{})});}}
  if(!rows.length)throw Error("Treasury XML unavailable");return {provider:"US Treasury",retrievedAt:now.toISOString(),payload:rows.sort((a,b)=>a.date.localeCompare(b.date))};
 }
 export async function fetchTreasury(transport:typeof fetch,now:Date){

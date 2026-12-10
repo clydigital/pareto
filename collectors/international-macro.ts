@@ -9,12 +9,18 @@ function finish(rows:(Observation|null)[]){
  if(!valid.length||new Set(valid.map(r=>r.date)).size!==valid.length)throw Error("Invalid or empty observations");
  return valid.slice(-100);
 }
+export const REAL_TENORS=[5,7,10,20,30] as const;
 export function parseTreasuryReal(xml:string,now:Date){
  if(/<!DOCTYPE|<!ENTITY/i.test(xml))throw Error("Unsupported XML");
- const rows=[];for(const m of xml.matchAll(/<m:properties(?:\s[^>]*)?>([\s\S]*?)<\/m:properties>/g)){
- const date=m[1].match(/<d:NEW_DATE(?:\s[^>]*)?>([^<]+)<\/d:NEW_DATE>/)?.[1]?.slice(0,10),raw=m[1].match(/<d:TC_10YEAR(?:\s[^>]*)?>([^<]+)<\/d:TC_10YEAR>/)?.[1];
- if(date&&raw?.trim())rows.push(observation("US10Y_REAL",date,Number(raw),"US Treasury real yield curve",TREASURY_URL,now));
- }return finish(rows);
+ const rows:Observation[]=[],seen=new Set<string>();
+ for(const m of xml.matchAll(/<m:properties(?:\s[^>]*)?>([\s\S]*?)<\/m:properties>/g)){
+ const date=m[1].match(/<d:NEW_DATE(?:\s[^>]*)?>([^<]+)<\/d:NEW_DATE>/)?.[1]?.slice(0,10);
+ if(!date||!day(date)||Date.parse(date)>+now||seen.has(date))throw Error("Invalid Treasury real date");seen.add(date);
+ for(const tenor of REAL_TENORS){const raw=m[1].match(new RegExp("<d:TC_"+tenor+"YEAR(?:\\s[^>]*)?>([^<]+)</d:TC_"+tenor+"YEAR>"))?.[1];
+ if(!raw?.trim())continue;const r=observation("US"+String(tenor).padStart(2,"0")+"Y_REAL",date,Number(raw),"US Treasury real yield curve",TREASURY_URL,now);if(r)rows.push(r);}
+ }
+ if(!rows.length)throw Error("No Treasury real observations");
+ return REAL_TENORS.flatMap(tenor=>rows.filter(r=>r.id==="US"+String(tenor).padStart(2,"0")+"Y_REAL").sort((a,b)=>a.date.localeCompare(b.date)).slice(-40));
 }
 export async function fetchTreasuryReal(transport:typeof fetch,now:Date){
  const u=new URL("https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml");u.searchParams.set("data","daily_treasury_real_yield_curve");u.searchParams.set("field_tdr_date_value",String(now.getUTCFullYear()));

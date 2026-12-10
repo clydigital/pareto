@@ -18,7 +18,7 @@ import {open,writeFile,rename,unlink} from "node:fs/promises";
 import {randomUUID} from "node:crypto";
 import {vaultPath} from "../research/private-vault.ts";
 import {loadObject} from "./unified-refresh.ts";
-import {FRED_SERIES,fetchFred,fetchFredRateCsv,fetchTreasury,parseBlsCalendar,parseBlsScheduleHtml,parseBeaScheduleHtml,calendarMonths,BLS_URL,SEC_ISSUERS,parseSecFilings,CFTC_URL,parseCot,boundedText,officialFailure,cacheEntry,type CacheEntry} from "../collectors/official-sources.ts";
+import {FRED_SERIES,PUBLIC_RATE_SERIES,fetchFred,fetchFredRateCsv,fetchTreasury,parseBlsCalendar,parseBlsScheduleHtml,parseBeaScheduleHtml,calendarMonths,BLS_URL,SEC_ISSUERS,parseSecFilings,CFTC_URL,parseCot,boundedText,officialFailure,cacheEntry,type CacheEntry} from "../collectors/official-sources.ts";
 export function fitsOfficialCache(old:Record<string,unknown>,entries:Record<string,CacheEntry>,id:string,candidate:CacheEntry){
  const current=Buffer.byteLength(JSON.stringify({...old,entries})),next=Buffer.byteLength(JSON.stringify({...old,entries:{...entries,[id]:candidate}}));
  return next<=7000000||next<=current;
@@ -27,7 +27,7 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  const lock=join(dir,".official-lock"),handle=await open(lock,"wx",0o600),tmp=join(dir,".official-"+randomUUID());
  try{
  const old=compactOfficialObservations(await loadObject(dir,"official-cache.json",7_000_000)).payload,entries=(old.version===1&&old.entries&&typeof old.entries==="object"&&!Array.isArray(old.entries)?old.entries:{}) as Record<string,CacheEntry>,results: {id:string;status:string;reason?:string}[]=[];
- const retryIds=new Set(['jp-cpi','my-cycle-mei','my-cycle-ipi','INDPRO','TCU','RRSFS','NEWORDER','M2SL','BUSLOANS','HOUST','my-fx','my-cpi','my-labour','eia-weekly','eia-stocks-api','de2y','twse-revenue-2330',...Object.keys(BLS_DIRECT).map(s=>'bls-direct-'+s),...recoveryJobs]),retryKey='official-source-attempts',rawRetry=entries[retryKey]?.value;
+ const retryIds=new Set([...PUBLIC_RATE_SERIES,'treasury-real','jp-cpi','my-cycle-mei','my-cycle-ipi','INDPRO','TCU','RRSFS','NEWORDER','M2SL','BUSLOANS','HOUST','my-fx','my-cpi','my-labour','eia-weekly','eia-stocks-api','de2y','twse-revenue-2330',...Object.keys(BLS_DIRECT).map(s=>'bls-direct-'+s),...recoveryJobs]),retryKey='official-source-attempts',rawRetry=entries[retryKey]?.value;
  const retry:Record<string,string>=rawRetry&&typeof rawRetry==='object'&&!Array.isArray(rawRetry)?Object.fromEntries(Object.entries(rawRetry).filter(([id,v])=>retryIds.has(id)&&typeof v==='string'&&Number.isFinite(Date.parse(v)))) as Record<string,string>:{};
  const run=async(id:string,ttl:number,fn:()=>Promise<unknown>)=>{
  const now=clock(),prior=entries[id],age=+now-Date.parse(prior?.checkedAt??"");
@@ -35,7 +35,8 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  if(+now>=deadline){results.push({id,status:"DEFERRED_TIME_BUDGET",reason:"RESERVE_PUBLICATION_TIME"});return;}
  if(retryIds.has(id)){const elapsed=+now-Date.parse(retry[id]??"");if(elapsed>=0&&elapsed<ttl*3600000){results.push({id,status:prior?"RETAINED_UNAVAILABLE":"UNAVAILABLE",reason:"RETRY_COOLDOWN"});return;}retry[id]=now.toISOString();}
  try{
- const value=await fn();if(Array.isArray(value)&&!value.length)throw Error("No observations");
+ let value=await fn();if(Array.isArray(value)&&!value.length)throw Error("No observations");
+ if((PUBLIC_RATE_SERIES.has(id)||id==="treasury-real")&&prior&&Array.isArray(value)){const previous=unpackObservationValue(prior.value);if(Array.isArray(previous)){const fresh=value as any[],oldRows=previous as any[],latest=(a:any[],k:string)=>a.filter(r=>r.id===k).map(r=>r.date).sort().at(-1)??"";if(PUBLIC_RATE_SERIES.has(id)&&oldRows.some(r=>latest(oldRows,r.id)>latest(fresh,r.id))){results.push({id,status:"RETAINED_UNAVAILABLE",reason:"OLDER_REFERENCE_PERIOD"});return;}if(id==="treasury-real"){const ids=[...new Set([...oldRows,...fresh].map(r=>r.id))];value=ids.flatMap(k=>{const map=new Map(oldRows.filter(r=>r.id===k).map(r=>[r.date,r]));for(const r of fresh.filter(r=>r.id===k))map.set(r.date,r);return [...map.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-40);});}}}
  // A stale mirror of the rolling national release must not erase a newer CPI month.
  if(id==="jp-cpi"&&prior){const previous=unpackObservationValue(prior.value);
  if(Array.isArray(previous)&&Array.isArray(value)&&previous.some((x:any)=>x.id==="JP_CPI_YOY"&&typeof x.date==="string"&&value.every((v:any)=>v.date<x.date))){results.push({id,status:"RETAINED_UNAVAILABLE",reason:"OLDER_REFERENCE_PERIOD"});return;}}
@@ -46,21 +47,25 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  entries[id]=candidate;results.push({id,status:candidate.hash===prior?.hash?"UNCHANGED":"UPDATED"});
  }catch(e){results.push({id,status:prior?"RETAINED_UNAVAILABLE":"UNAVAILABLE",reason:officialFailure(e)});}
  };
+ // Rates first on both full and focused runs: direct official source before fallbacks.
+ await run("treasury",6,()=>fetchTreasury(transport,clock()));
+ await run("treasury-real",6,()=>fetchTreasuryReal(transport,clock()));
  if(focus){
-  await run("treasury",6,()=>fetchTreasury(transport,clock()));
-  await run("treasury-real",6,()=>fetchTreasuryReal(transport,clock()));
   await run("jgb2y",6,async()=>parseJgb(await boundedText(new URL(JGB_URL),transport),clock()));
   await run("de2y",6,()=>fetchInternational("DE",transport,clock()));
   await run("boj-policy",12,()=>fetchInternational("JP",transport,clock()));
  }
  for(const s of FRED_SERIES){
-  if(focus&&!/^(DFII10|T10YIE|BAMLH0A0HYM2|BAMLH0A3HYC|DFEDTARU|ECBDFR|CPIAUCSL|CPILFESL|PCEPI|PCEPILFE|PAYEMS|UNRATE|WALCL|WTREGEN|WRESBAL|RRPONTSYD)(?:_MOM)?$/.test(s[0]))continue;
- const publicRate=s[0]==="DFII10"||s[0]==="T10YIE";
+  if(focus&&!PUBLIC_RATE_SERIES.has(s[0])&&!/^(DFII10|T10YIE|BAMLH0A0HYM2|BAMLH0A3HYC|DFEDTARU|ECBDFR|CPIAUCSL|CPILFESL|PCEPI|PCEPILFE|PAYEMS|UNRATE|WALCL|WTREGEN|WRESBAL|RRPONTSYD)(?:_MOM)?$/.test(s[0]))continue;
+ const publicRate=PUBLIC_RATE_SERIES.has(s[0]);
+ // Avoid duplicate FRED real-curve calls when the direct Treasury observation is current.
+ if(/^DFII(?:5|7|20|30)$/.test(s[0])){const direct=unpackObservationValue(entries["treasury-real"]?.value);const nominal=entries["treasury"]?.value as any;const latest=Array.isArray(nominal?.payload)?nominal.payload.at(-1)?.date:null;if(latest&&Array.isArray(direct)&&direct.some((r:any)=>r.id===s[1]&&r.date===latest)&&+clock()-Date.parse(latest)<4*86400000){results.push({id:s[0],status:"COVERED_BY_TREASURY"});continue;}}
  if(!env.FRED_API_KEY?.trim()&&!publicRate){results.push({id:s[0],status:"NO_CREDENTIAL"});continue;}
  if(s[0].startsWith("BAML")&&env.PARETO_ICE_DATA_APPROVED!=="yes"){results.push({id:s[0],status:"RIGHTS_UNCONFIRMED"});continue;}
  await run(s[0],s[5],async()=>{if(env.FRED_API_KEY?.trim()){try{return await fetchFred(s,env.FRED_API_KEY,transport,clock());}catch(e){if(!publicRate)throw e;}}return fetchFredRateCsv(s,transport,clock());});
  }
  if(focus){
+  entries[retryKey]=cacheEntry(retry,clock(),entries[retryKey]);
   const record={...old,version:1,entries,receipt:{asOf:clock().toISOString(),results}};
   const body=JSON.stringify(record);if(Buffer.byteLength(body)>7000000)throw Error("Official cache exceeds bound");
   await writeFile(tmp,body,{mode:0o600,flag:"wx"});await rename(tmp,join(dir,"official-cache.json"));return record.receipt;
@@ -81,8 +86,6 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
   if(env.EIA_API_KEY?.trim())await run("eia-stocks-api",24,()=>fetchEiaWeeklySummary(transport,clock(),env.EIA_API_KEY!));
   else results.push({id:"eia-stocks-api",status:"NO_CREDENTIAL"});
  }
- await run("treasury",6,()=>fetchTreasury(transport,clock()));
- await run("treasury-real",6,()=>fetchTreasuryReal(transport,clock()));
  await run("jgb2y",6,async()=>parseJgb(await boundedText(new URL(JGB_URL),transport),clock()));
  await run("de2y",6,()=>fetchInternational("DE",transport,clock()));
  await run("boj-policy",12,()=>fetchInternational("JP",transport,clock()));

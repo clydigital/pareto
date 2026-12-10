@@ -25,7 +25,7 @@ export function macroRadarRows(input:unknown,now:Date):MarketMonitorRow[]{
   append("us2y","US02Y","US Treasury 2Y nominal","US Treasury",url,nominal.rows.map(r=>({date:r.date,value:r.year2})));
   append("us30y","US30Y","US Treasury 30Y nominal","US Treasury",url,nominal.rows.map(r=>({date:r.date,value:r.year30})));
  }
- const observations=Array.isArray(root.observations)&&root.observations.length<=5000?root.observations:[];
+ const observations=Array.isArray(root.observations)&&root.observations.length<=10000?root.observations:[];
  for(const spec of specs){
   const byDay=new Map<string,{value:number;at:number;conflict:boolean}>();
   for(const raw of observations){const r=obj(raw);
