@@ -27,15 +27,16 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  const lock=join(dir,".official-lock"),handle=await open(lock,"wx",0o600),tmp=join(dir,".official-"+randomUUID());
  try{
  const old=compactOfficialObservations(await loadObject(dir,"official-cache.json",7_000_000)).payload,entries=(old.version===1&&old.entries&&typeof old.entries==="object"&&!Array.isArray(old.entries)?old.entries:{}) as Record<string,CacheEntry>,results: {id:string;status:string;reason?:string}[]=[];
- const retryIds=new Set([...PUBLIC_RATE_SERIES,'treasury-real','jp-cpi','my-cycle-mei','my-cycle-ipi','INDPRO','TCU','RRSFS','NEWORDER','M2SL','BUSLOANS','HOUST','my-fx','my-cpi','my-labour','eia-weekly','eia-stocks-api','de2y','twse-revenue-2330',...Object.keys(BLS_DIRECT).map(s=>'bls-direct-'+s),...recoveryJobs]),retryKey='official-source-attempts',rawRetry=entries[retryKey]?.value;
+ const retryIds=new Set([...PUBLIC_RATE_SERIES,'treasury','treasury-real','jp-cpi','my-cycle-mei','my-cycle-ipi','INDPRO','TCU','RRSFS','NEWORDER','M2SL','BUSLOANS','HOUST','my-fx','my-cpi','my-labour','eia-weekly','eia-stocks-api','de2y','twse-revenue-2330',...Object.keys(BLS_DIRECT).map(s=>'bls-direct-'+s),...recoveryJobs]),retryKey='official-source-attempts',rawRetry=entries[retryKey]?.value;
  const retry:Record<string,string>=rawRetry&&typeof rawRetry==='object'&&!Array.isArray(rawRetry)?Object.fromEntries(Object.entries(rawRetry).filter(([id,v])=>retryIds.has(id)&&typeof v==='string'&&Number.isFinite(Date.parse(v)))) as Record<string,string>:{};
- const run=async(id:string,ttl:number,fn:()=>Promise<unknown>)=>{
+ const run=async(id:string,ttl:number,fn:()=>Promise<unknown>,upgrade=false)=>{
  const now=clock(),prior=entries[id],age=+now-Date.parse(prior?.checkedAt??"");
- if(prior&&age>=0&&age<ttl*3600000){results.push({id,status:"CACHED"});return;}
+ if(prior&&!upgrade&&age>=0&&age<ttl*3600000){results.push({id,status:"CACHED"});return;}
  if(+now>=deadline){results.push({id,status:"DEFERRED_TIME_BUDGET",reason:"RESERVE_PUBLICATION_TIME"});return;}
  if(retryIds.has(id)){const elapsed=+now-Date.parse(retry[id]??"");if(elapsed>=0&&elapsed<ttl*3600000){results.push({id,status:prior?"RETAINED_UNAVAILABLE":"UNAVAILABLE",reason:"RETRY_COOLDOWN"});return;}retry[id]=now.toISOString();}
  try{
  let value=await fn();if(Array.isArray(value)&&!value.length)throw Error("No observations");
+ if(id==="treasury"&&prior){const p=prior.value as any,v=value as any;if(Array.isArray(p?.payload)&&Array.isArray(v?.payload)){const oldLast=p.payload.at(-1)?.date,newLast=v.payload.at(-1)?.date;if(oldLast&&newLast&&newLast<oldLast){results.push({id,status:"RETAINED_UNAVAILABLE",reason:"OLDER_REFERENCE_PERIOD"});return;}const byDate=new Map<string,any>(p.payload.map((r:any)=>[r.date,r]));for(const r of v.payload)byDate.set(r.date,{...byDate.get(r.date),...r});value={...v,payload:[...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-1000)};}}
  if((PUBLIC_RATE_SERIES.has(id)||id==="treasury-real")&&prior&&Array.isArray(value)){const previous=unpackObservationValue(prior.value);if(Array.isArray(previous)){const fresh=value as any[],oldRows=previous as any[],latest=(a:any[],k:string)=>a.filter(r=>r.id===k).map(r=>r.date).sort().at(-1)??"";if(PUBLIC_RATE_SERIES.has(id)&&oldRows.some(r=>latest(oldRows,r.id)>latest(fresh,r.id))){results.push({id,status:"RETAINED_UNAVAILABLE",reason:"OLDER_REFERENCE_PERIOD"});return;}if(id==="treasury-real"){const ids=[...new Set([...oldRows,...fresh].map(r=>r.id))];value=ids.flatMap(k=>{const map=new Map(oldRows.filter(r=>r.id===k).map(r=>[r.date,r]));for(const r of fresh.filter(r=>r.id===k))map.set(r.date,r);return [...map.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-40);});}}}
  // A stale mirror of the rolling national release must not erase a newer CPI month.
  if(id==="jp-cpi"&&prior){const previous=unpackObservationValue(prior.value);
@@ -48,8 +49,11 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  }catch(e){results.push({id,status:prior?"RETAINED_UNAVAILABLE":"UNAVAILABLE",reason:officialFailure(e)});}
  };
  // Rates first on both full and focused runs: direct official source before fallbacks.
- await run("treasury",6,()=>fetchTreasury(transport,clock()));
- await run("treasury-real",6,()=>fetchTreasuryReal(transport,clock()));
+ const nominalCache=entries["treasury"]?.value as any,realCache=unpackObservationValue(entries["treasury-real"]?.value);
+ const nominalUpgrade=Array.isArray(nominalCache?.payload)&&!nominalCache.payload.some((r:any)=>Number.isFinite(r.year5));
+ const realUpgrade=Array.isArray(realCache)&&["US05Y_REAL","US07Y_REAL","US10Y_REAL","US20Y_REAL","US30Y_REAL"].some(id=>!realCache.some((r:any)=>r.id===id));
+ await run("treasury",6,()=>fetchTreasury(transport,clock()),nominalUpgrade);
+ await run("treasury-real",6,()=>fetchTreasuryReal(transport,clock()),realUpgrade);
  if(focus){
   await run("jgb2y",6,async()=>parseJgb(await boundedText(new URL(JGB_URL),transport),clock()));
   await run("de2y",6,()=>fetchInternational("DE",transport,clock()));

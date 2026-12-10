@@ -34,7 +34,7 @@ export function parseFred(spec:FredSpec,payload:unknown,now:Date):Observation[]{
  const [key,id,unit,units,scale]=spec,p=obj(payload),series=key.replace(/_MOM$/,"");
  if(p.units!==units||!Array.isArray(p.observations)||p.observations.length>500||p.error_code)throw Error("Invalid FRED envelope");
  const out:Observation[]=[],seen=new Set<string>();
- for(const raw of p.observations){const r=obj(raw);if(!day(r.date)||Date.parse(r.date)>+now||seen.has(r.date))throw Error("Invalid FRED date");seen.add(r.date);if(r.value===".")continue;const v=finite(r.value)*scale;if(!Number.isFinite(v)||Math.abs(v)>1e12)throw Error("Invalid FRED value");
+ for(const raw of p.observations){const r=obj(raw);if(!day(r.date)||Date.parse(r.date)>+now||seen.has(r.date))throw Error("Invalid FRED date");seen.add(r.date);if(r.value===".")continue;const v=finite(r.value)*scale;if(!Number.isFinite(v)||Math.abs(v)>1e12||PUBLIC_RATE_SERIES.has(key)&&(v< -5||v>30))throw Error("Invalid FRED value");
  // FRED current-vintage responses are not release timestamps or point-in-time backtest data.
  out.push({id,value:v,date:r.date,publishedAt:now.toISOString(),source:"FRED "+series+" (observed by)",url:"https://fred.stlouisfed.org/series/"+series,unit,timeBasis:"OBSERVED_BY_NOT_RELEASE_TIME"});}
  if(!out.length)throw Error("No FRED observations");return out.sort((a,b)=>a.date.localeCompare(b.date));
