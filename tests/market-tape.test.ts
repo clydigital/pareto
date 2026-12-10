@@ -80,3 +80,21 @@ test("daily Stoch RSI shows exact new-session K/D change and refuses stale detai
  assert.equal(rows.find((r:any)=>r.symbol==="AMZN").momentum.deltaD,3);assert.equal(rows.find((r:any)=>r.symbol==="AMZN").momentum.cross,"BULLISH");assert.equal(rows.find((r:any)=>r.symbol==="TLT").momentum.deltaD,undefined);
  const daily=runInNewContext(code+"dailyCloseDesk(fixture)",{fixture:input}).dailyMomentum;assert.equal(daily.native,1);assert.equal(daily.provisional,1);assert.equal(daily.oversold,1);assert.equal(daily.overbought,1);
 });
+
+test("scanner coverage separates usable D/W values from native qualification and excludes monthly",()=>{
+ const b={period:50,ema:95,lower:90,upper:100,band:"inside",warmup:"READY"};
+ const input={...fixture,universeDaily:{session,coverage:{total:4},rows:[
+ {symbol:"SPY",session,basis:"NATIVE_HISTORY",technicalClose:100,bands:[b],higherBands:[{...b,frame:"W",anchorDay:"2026-11-27",warmup:"SHORT_WARMUP"}]},
+ {symbol:"QQQ",session,basis:"PROVISIONAL_CLOSE_BRIDGE",technicalClose:100,bands:[b],higherBands:[],extendedHigherBands:[{...b,frame:"W",anchorDay:"2026-11-27",state:"COMPLETED_PERIOD_CONTEXT",source:"EXTENDED_PROVIDER_PERIOD_CLOSE"}]},
+ {symbol:"SMH",session,basis:"NATIVE_HISTORY",technicalClose:100,bands:[{...b,warmup:"SHORT_WARMUP"}],higherBands:[{...b,frame:"W",anchorDay:session}]},
+ {symbol:"GLD",session,basis:"NATIVE_HISTORY",technicalClose:100,bands:[{...b,period:20}],higherBands:[{...b,frame:"M",anchorDay:"2026-11-30"}]}
+ ]}};
+ const helper=app.slice(app.indexOf("function universeEmaModel("),app.indexOf("function universeDailyPanel("));
+ const c=runInNewContext(code+helper+"scannerDisplayCoverage(universeEmaModel(fixture,50),50)",{fixture:input});
+ assert.equal(c.D.available,3);assert.equal(c.D.native,1);assert.equal(c.D.provisional,1);assert.equal(c.D.limited,1);
+ assert.equal(c.W.available,2);assert.equal(c.W.native,0);assert.equal(c.W.limited,1);assert.equal(c.W.context,1);assert.equal(c.M,undefined);
+ const d=runInNewContext(code+helper+"scannerDisplayCoverage(universeEmaModel(fixture,20),20)",{fixture:input});
+ assert.equal(d.D.available,1);assert.equal(d.W.available,0);
+ const panel=app.slice(app.indexOf("function universeDailyPanel("),app.indexOf("function universeDailyAttention("));
+ assert.match(panel,/1W completed/);assert.doesNotMatch(panel,/Monthly anchor|Developing M|D\/W\/M/);
+});
