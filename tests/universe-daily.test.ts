@@ -74,7 +74,7 @@ import {scannerConvergence} from "../core/universe-daily.ts";
 import {calculateEmaBand} from "../core/ema-sd-levels.ts";
 test("3N scanner convergence is separate from strict 5N qualification and fails near boundaries",()=>{
  for(const [period,width] of [[20,1],[50,1],[100,.5],[200,.25]]){
-  const history=Array.from({length:5*period+5},(_,i)=>100+Math.sin(i*.2)*5);
+  const history=Array.from({length:5*period+5},(_,i)=>100+Math.sin(i*2*Math.PI/period)*5);
   const short=history.slice(-3*period),strict=calculateEmaBand(short,period,width)!;
   assert.equal(strict.status,"SHORT_WARMUP");
   const tested=scannerConvergence(short,period,width,140);
