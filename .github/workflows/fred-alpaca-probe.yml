@@ -29,8 +29,8 @@ jobs:
           def check(name,url,params,headers,validate):
               try:
                   req=urllib.request.Request(url+"?"+urllib.parse.urlencode(params),headers=headers)
-                  with urllib.request.build_opener(NoRedirect()).open(req,timeout=18) as r: raw=r.read(1000001)
-                  if len(raw)>1000000: raise ValueError()
+                  with urllib.request.build_opener(NoRedirect()).open(req,timeout=18) as r: raw=r.read(2000001)
+                  if len(raw)>2000000: raise ValueError()
                   n=validate(raw)
                   if not n: raise ValueError()
                   print(name+" VALID rows="+str(n))
@@ -80,5 +80,22 @@ jobs:
                   except (KeyError,TypeError,ValueError): continue
               print("ALPACA_ROSTER "+json.dumps({"requested":len(roster),"valid_trade_records":valid,"within_15m":recent,"observation_days_ET":dates,"capture":tnow.isoformat()}))
               return valid
+          def sip_history(raw):
+              payload=json.loads(raw)
+              bars=payload.get("bars",{})
+              if payload.get("next_page_token"): raise ValueError("unexpected page")
+              symbols=["SPY","QQQ","SMH","GLD","IWM","RSP"]
+              counts={s:len(bars.get(s,[])) for s in symbols}
+              if any(n<1000 for n in counts.values()): raise ValueError("insufficient daily warmup")
+              for symbol in symbols:
+                  dates=[]
+                  for x in bars[symbol]:
+                      if not all(finite(x.get(k)) and float(x[k])>0 for k in ["o","h","l","c"]): raise ValueError("bad OHLC")
+                      if float(x["l"])>min(float(x["o"]),float(x["c"])) or float(x["h"])<max(float(x["o"]),float(x["c"])): raise ValueError("bad range")
+                      dates.append(x["t"][:10])
+                  if dates!=sorted(set(dates)) or dates[-1]!=day(1): raise ValueError("session mismatch")
+              print("ALPACA_SIP_COUNTS "+json.dumps(counts))
+              return sum(counts.values())
+          if a and b: check("ALPACA_SIP_SPLIT_HISTORY","https://data.alpaca.markets/v2/stocks/bars",{"symbols":"SPY,QQQ,SMH,GLD,IWM,RSP","timeframe":"1Day","start":day(1550),"end":day(0),"feed":"sip","adjustment":"split","asof":"-","limit":10000},{"APCA-API-KEY-ID":a,"APCA-API-SECRET-KEY":b},sip_history)
           if a and b: check("ALPACA_SNAPSHOTS","https://data.alpaca.markets/v2/stocks/snapshots",{"symbols":",".join(roster),"feed":"iex"},{"APCA-API-KEY-ID":a,"APCA-API-SECRET-KEY":b},snapshot)
           PY
