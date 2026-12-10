@@ -36,7 +36,9 @@ export function parsePizzinoBtc(raw:unknown,now:Date):WatchBar[]{
 }
 export function pizzinoSignalWatch(history:Record<string,unknown>,cache:any,now:Date,expected:string|null){
  const utc=date(+now-DAY);const unavailable=()=>({reversal:"UNAVAILABLE",lossRecapture:"UNAVAILABLE",sweep:"UNAVAILABLE",highVolumeSweep:"UNAVAILABLE",midpointReclaim:"UNAVAILABLE",topWarning:"UNAVAILABLE"});
- let benchmark:WatchBar[]=[];try{const raw=history.SPY as Record<string,unknown>;if(raw&&verifiedSplitProvenance(raw,now)){const h=parseTwelveHistory("SPY" as HistorySymbol,raw,now);const b=h.bars.map(x=>({date:date(x.time*1000),open:x.open!,high:x.high!,low:x.low!,close:x.close,volume:x.volume}));if(h.status==="CURRENT"&&b.at(-1)?.date===expected&&b.every(valid)&&contiguous(b,false))benchmark=b;}}catch{}
+ // Calendar coverage begins in 2022. Older provider observations must not invalidate the verified suffix or be treated as verified.
+ const verifiedWindow=(b:WatchBar[],crypto:boolean)=>{const a=crypto?b:b.filter(x=>x.date>="2022-01-01");return a.every(valid)&&contiguous(a,crypto)?a:[];};
+ let benchmark:WatchBar[]=[];try{const raw=history.SPY as Record<string,unknown>;if(raw&&verifiedSplitProvenance(raw,now)){const h=parseTwelveHistory("SPY" as HistorySymbol,raw,now);const b=h.bars.map(x=>({date:date(x.time*1000),open:x.open!,high:x.high!,low:x.low!,close:x.close,volume:x.volume}));if(h.status==="CURRENT"&&b.at(-1)?.date===expected)benchmark=verifiedWindow(b,false);}}catch{}
  const rows=PIZZINO_WATCH_SYMBOLS.map(symbol=>{
  const crypto=symbol==="BTCUSDT",session=crypto?utc:expected;
  let bars:WatchBar[]=[],asOf:string|null=null,observedAt:string|null=null,source:string|null=null;const blockers:string[]=[];
@@ -47,8 +49,10 @@ export function pizzinoSignalWatch(history:Record<string,unknown>,cache:any,now:
  const current=!!asOf&&asOf===session&&!blockers.some(b=>["STALE","GAPPED","UNVERIFIED_CALENDAR","NOT_CURRENT_COMPLETED_SESSION","INVALID_OR_UNSUPPORTED_HISTORY"].includes(b));
  const signals=current?pizzinoAt(bars,bars.length-1,crypto):unavailable();
  const lastMatches:Record<string,string>={};if(current)for(let i=bars.length-1;i>=Math.max(0,bars.length-20);i--){for(const [k,v] of Object.entries(pizzinoAt(bars,i,crypto)))if(v==="MATCH"&&!lastMatches[k])lastMatches[k]=bars[i].date;}
- const downturn=current&&!blockers.includes("SPLIT_PROVENANCE_NOT_VERIFIED")&&bars.every(valid)&&contiguous(bars,crypto)?downturnPersistence(bars,benchmark):null;
- return {symbol,session,asOf,observedAt,source,downturn,status:current?"MEASURED_UNQUALIFIED":"UNAVAILABLE",signals,lastMatches,blockers};
+ const verified=current&&!blockers.includes("SPLIT_PROVENANCE_NOT_VERIFIED")?verifiedWindow(bars,crypto):[];
+ const downturn=downturnPersistence(verified,benchmark);
+ const downturnBlocker=downturn?null:!current?"CURRENT_SESSION_UNAVAILABLE":blockers.includes("SPLIT_PROVENANCE_NOT_VERIFIED")?"SPLIT_PROVENANCE_NOT_VERIFIED":verified.length<252?"INSUFFICIENT_VERIFIED_CONTIGUOUS_HISTORY": "INVALID_HISTORY";
+ return {symbol,session,asOf,observedAt,source,downturn,downturnBlocker,status:current?"MEASURED_UNQUALIFIED":"UNAVAILABLE",signals,lastMatches,blockers};
  });
  return {version:1,checkedAt:now.toISOString(),scope:"OWNER_PRIVATE_RESEARCH_WATCH",qualified:0,rows};
 }
