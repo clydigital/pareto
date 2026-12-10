@@ -26,7 +26,9 @@ export function estimateCapitalCost(company:any,rf:any,erp:any,beta:number|null,
  const eq=pick("MARKET_CAP",7),debt=pick("DEBT_MARKET_VALUE",180)??pick("DEBT",180),kd=pick("MARGINAL_DEBT_COST",45),tax=pick("MARGINAL_TAX_RATE",370);
  const e=eq&&eq.value>0?eq:null,dd=debt&&debt.value>=0?debt:null,k=kd&&kd.value>=0&&kd.value<=100?kd:null,tr=tax&&tax.value>=0&&tax.value<=100?tax:null;
  const ke=riskFree!==null&&premium!==null&&beta!==null?riskFree+beta*premium:null;
+ // Conditional scenarios use the sourced cost of equity but never pretend assumed capital weights or debt costs are observed.
+ const scenarios=ke!==null&&riskFree!==null?[0,10,25,40].map(weight=>({debtWeight:weight,low:(1-weight/100)*ke+weight/100*(riskFree+1)*.79,high:(1-weight/100)*ke+weight/100*(riskFree+4)*.79})):[];
  const missing=[riskFree===null?"Nominal 10Y":null,premium===null?"Current ERP":null,beta===null?"252 matched daily returns":null,!e?"Market cap":null,!dd?"Market or total book debt":null,!k?"Marginal debt cost":null,!tr?"Marginal tax rate":null].filter(Boolean);
  const estimate=missing.length===0&&ke!==null?(e.value*ke+dd.value*k.value*(1-tr.value/100))/(e.value+dd.value):null;
- return {id:company.id,session,riskFree,premium,erpDate:premium!==null?erp.date:null,beta,costEquity:ke,wacc:estimate,missing,inputs:{equity:e,debt:dd,debtCost:k,tax:tr},status:estimate!==null?"MODEL_ESTIMATE":"INPUT_GAPS",debtBasis:dd?.id==="DEBT_MARKET_VALUE"?"Market debt":dd?"Book total debt proxy":null};
+ return {id:company.id,session,scenarios,riskFree,premium,erpDate:premium!==null?erp.date:null,beta,costEquity:ke,wacc:estimate,missing,inputs:{equity:e,debt:dd,debtCost:k,tax:tr},status:estimate!==null?"MODEL_ESTIMATE":"INPUT_GAPS",debtBasis:dd?.id==="DEBT_MARKET_VALUE"?"Market debt":dd?"Book total debt proxy":null};
 }
