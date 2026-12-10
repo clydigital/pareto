@@ -1149,7 +1149,9 @@ function financialStressModel(s,now=Date.now()){
   return {id,value:p.value,date:p.date,delta:prior.length===1?p.value-prior[0].value:null,history};
  });
  const main=rows[0],available=main.value!==null,trend=main.delta===null?"Trend unavailable":Math.abs(main.delta)<0.0005?"Steady":main.delta>0?"Rising":"Easing";
- return {rows,main,available,trend,coverage:rows.filter(x=>x.value!==null).length,label:!available?"Unavailable":main.value<0?"Below average":main.value>0?"Above average":"At average",reason:s?.publicResearch&&!ownerAccess?"Sign in for private data":!ready?"Awaiting verified weekly data":"Current stress reading unavailable"};
+ const utcDay=new Date(now);utcDay.setUTCHours(0,0,0,0);const sinceThursday=(utcDay.getUTCDay()+3)%7;const expectedWeek=new Date(+utcDay-(sinceThursday+6)*day).toISOString().slice(0,10);
+ for(const row of rows)row.behindRelease=!!row.date&&row.date<expectedWeek;
+ return {rows,main,available,trend,expectedWeek,behindRelease:rows.some(x=>x.behindRelease),coverage:rows.filter(x=>x.value!==null).length,label:!available?"Unavailable":main.value<0?"Below average":main.value>0?"Above average":"At average",reason:s?.publicResearch&&!ownerAccess?"Sign in for private data":!ready?"Awaiting verified weekly data":"Current stress reading unavailable"};
 }
 function stressNumber(v){return Number.isFinite(v)?(v>0?"+":"")+v.toFixed(2):"—";}
 function stressRail(v){
@@ -1158,7 +1160,7 @@ function stressRail(v){
 }
 function financialStressShortcut(s){
  const m=financialStressModel(s);
- return '<button type="button" data-page="market-conditions" data-macroview="Financial stress" class="stress-shortcut" aria-label="Open Financial stress in Market Conditions"><span class="small">US financial stress</span><b>'+esc(m.available?m.label+" · "+stressNumber(m.main.value):m.label)+'</b>'+stressRail(m.main.value)+'<span class="small">'+esc(m.available?m.trend+" · "+m.main.date:m.reason)+'</span></button>';
+ return '<button type="button" data-page="market-conditions" data-macroview="Financial stress" class="stress-shortcut" aria-label="Open Financial stress in Market Conditions"><span class="small">US financial stress</span><b>'+esc(m.available?m.label+" · "+stressNumber(m.main.value):m.label)+'</b>'+stressRail(m.main.value)+'<span class="small">'+esc(m.available?m.trend+" · "+m.main.date+(m.main.behindRelease?" · prior release":""):m.reason)+'</span></button>';
 }
 function financialStressChart(r){
  const h=r.history;if(h.length<2)return '<span class="small">History unavailable</span>';
@@ -1170,9 +1172,9 @@ function financialStressChart(r){
 function financialStressPanel(s){
  const m=financialStressModel(s),labels={STLFSI4:"Market stress",NFCI:"Financial conditions",ANFCI:"Conditions adjusted for economy"},reading=r=>r.value===null?"Unavailable":r.id==="STLFSI4"?(r.value<0?"Below average stress":r.value>0?"Above average stress":"At average stress"):(r.value<0?"Looser than benchmark":r.value>0?"Tighter than benchmark":"At benchmark");
  const top='<div class="stress-detail-top"><div><div class="small">St. Louis Fed Financial Stress Index</div><strong>'+esc(m.available?stressNumber(m.main.value):"Unavailable")+'</strong><p>'+esc(m.available?m.label+" stress · "+m.trend:m.reason)+'</p></div><div>'+stressRail(m.main.value)+'<div class="stress-scale"><span>−2</span><span>0 · average</span><span>+2</span></div><p class="small">Visual scale only; values outside ±2 stay at the edge. Actual index value is shown above.</p></div></div>';
- const tiles='<div class="stress-detail-grid">'+m.rows.map(r=>'<article class="stress-detail-tile"><div class="small">'+esc(labels[r.id])+' · '+esc(r.id)+'</div><b>'+stressNumber(r.value)+'</b><div>'+esc(reading(r))+'</div>'+financialStressChart(r)+'<p class="small">Week ending '+esc(r.date??"—")+' · weekly change '+stressNumber(r.delta)+'</p><a href="https://fred.stlouisfed.org/series/'+r.id+'" target="_blank" rel="noopener noreferrer">Source series</a></article>').join("")+'</div>';
+ const tiles='<div class="stress-detail-grid">'+m.rows.map(r=>'<article class="stress-detail-tile"><div class="small">'+esc(labels[r.id])+' · '+esc(r.id)+'</div><b>'+stressNumber(r.value)+'</b><div>'+esc(reading(r))+'</div>'+financialStressChart(r)+'<p class="small">Week ending '+esc(r.date??"—")+(r.behindRelease?' · prior release window':"")+' · weekly change '+stressNumber(r.delta)+'</p><a href="https://fred.stlouisfed.org/series/'+r.id+'" target="_blank" rel="noopener noreferrer">Source series</a></article>').join("")+'</div>';
  const interpretation=m.available?(m.main.value>0?"Above-average stress is a caution flag; check credit spreads, yields and breadth before treating it as a risk-off regime.":m.main.value<0?"Below-average stress is supportive context, but does not establish broad risk-on. Check credit spreads and market leadership.":"Stress is at its historical reference; confirm direction with credit, breadth and leadership."):"No qualified stress conclusion. Missing data is not low stress.";
- return card("US financial stress · weekly",'<div class="inside">'+top+tiles+'<p><b>Recovery confirmation:</b> '+esc(interpretation)+'</p><p class="small">'+m.coverage+'/3 current series · current vintage, not a real-time reading. The NFCI and ANFCI are related conditions measures, not independent votes. No composite score or automatic rank adjustment.</p>'+btn("Credit, yields & macro conditions","macroview","Conditions")+' '+btn("Data health","page","data-health")+'</div>',"Source-defined zero reference. US financial stress, not the global OFR index.");
+ return card("US financial stress · weekly",'<div class="inside">'+top+tiles+'<p><b>Recovery confirmation:</b> '+esc(interpretation)+'</p><p class="small">'+m.coverage+'/3 dated series · '+(m.behindRelease?'Some observations precede the usual weekly release window (check holiday schedules). ':"")+'Current vintage, not a real-time reading. The NFCI and ANFCI are related conditions measures, not independent votes. No composite score or automatic rank adjustment.</p>'+btn("Credit, yields & macro conditions","macroview","Conditions")+' '+btn("Data health","page","data-health")+'</div>',"Source-defined zero reference. US financial stress, not the global OFR index.");
 }
 /* End financial stress meter v1 */
 function freshnessShortcut(s){
