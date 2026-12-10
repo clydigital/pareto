@@ -35,7 +35,9 @@ test("Market Conditions separates the five views and retains explicit missingnes
   esc:String,fmt:(v:number)=>v.toFixed(2),tone:()=>"",btn:(v:string,k:string)=>k+":"+v,card:(t:string,b:string)=>t+" "+b,table:(_h:unknown,r:unknown)=>JSON.stringify(r),empty:String,
   macroValue:(m:{value:number|null})=>String(m.value),macroVisualGroups:()=>"RATE_VISUALS",creditWatchPanel:()=>"CREDIT_WATCH",financialStressPanel:()=>"FINANCIAL_STRESS",macroReleaseGroups:()=>"RELEASE_GROUPS",macroReceiptPanel:()=>"RECEIPTS",regimePanel:()=>"RECOVERY",deskBrief:()=>"BRIEF",officialPanel:()=>"OFFICIAL",researchSignalPanel:()=>"PREDICTIONS",preEventResearchPanel:()=>"PRE_EVENT",thesisHistoryChanges:()=>"VERSION_CHANGES",historicalThesisPanel:()=>"UPSTREAM_HISTORY"
  });
- vm.runInContext(app.slice(begin,end),ctx);
+ const page=app.slice(app.indexOf("function macroPage(){",begin),end);
+ const helpers=app.slice(begin,app.indexOf("/* Credit watch",begin)>=0?app.indexOf("/* Credit watch",begin):app.indexOf("function creditWatchModel(",begin));
+ vm.runInContext(helpers+page,ctx);
  const conditions=vm.runInContext("macroPage()",ctx);
  assert.match(conditions,/1 latest for source cadence/);assert.match(conditions,/1 stale or lagged/);assert.match(conditions,/1 unavailable/);assert.match(conditions,/Full current comparison table/);assert.match(conditions,/RATE_VISUALS/);assert.match(conditions,/CREDIT_WATCH/);const stress=vm.runInContext('macroView="Financial stress";macroPage()',ctx);assert.match(stress,/FINANCIAL_STRESS/);assert.match(stress,/CREDIT_WATCH/);assert.doesNotMatch(conditions,/PREDICTIONS|99.00/);
  const impact=vm.runInContext('macroView="Asset impact";macroPage()',ctx);assert.match(impact,/Asset implications/);assert.doesNotMatch(impact,/RATE_VISUALS/);
