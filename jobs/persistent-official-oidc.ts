@@ -101,7 +101,9 @@ async function seedIfPending(){
   const next=JSON.parse(await readFile(join(dir,"official-cache.json"),"utf8"));
   await stage("OFFICIAL_FUNDAMENTALS",receipt.results.some(r=>r.status==="CONTACT_REQUIRED")?"CONTACT_REQUIRED":receipt.results.some(r=>["UPDATED","UNCHANGED","CACHED"].includes(r.status))?"COLLECTED":"PARTIAL",receipt.results.map(r=>r.id+" "+r.status+(r.reason?" ("+r.reason+")":"")).join(" · "));
   console.log(JSON.stringify({lane:"official_fundamentals",checkedAt:receipt.asOf,sources:receipt.results}));
-  await publish(l,{...next,connectorSeedId:l.seed.id},new Date());
+  const committed=await publish(l,{...next,connectorSeedId:l.seed.id},new Date());
+  const coverage=officialDashboard(next,new Date()).fundamentalsCollection;
+  await stage("FUNDAMENTALS_READBACK",coverage.status,"revision "+committed.revision+" · issuer coverage "+coverage.covered+"/"+coverage.expected+" · missing "+coverage.missing.length);
   if(receipt.results.some(r=>r.status==="CONTACT_REQUIRED"))console.log("::warning::SEC_USER_AGENT missing or invalid; no issuer collection succeeded.");
   return true;
  }
