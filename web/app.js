@@ -100,23 +100,24 @@ function signedVerticalBars(items,unit,scale){
 // Rate decomposition is context, not an independent directional probability.
 function ratesTransmissionModel(metrics,n=5){
  const get=id=>metrics.find(m=>m.id===id);
- const nominal=get("US10Y"),real=get("US10Y_REAL"),breakeven=get("US10Y_BREAKEVEN"),front=get("US02Y"),key="change"+n;
+ const nominal=get("US10Y"),real=get("US10Y_REAL"),breakeven=get("US10Y_BREAKEVEN"),proxy=get("US10Y_BREAKEVEN_PROXY"),front=get("US02Y"),key="change"+n;
  const current=m=>m?.status==="LATEST_AVAILABLE"&&Number.isFinite(m.value)&&Number.isFinite(m[key])&&m.changeUnit==="bps"&&typeof m.date==="string";
  const matched=(...ms)=>ms.every(current)&&ms.every(m=>m.date===ms[0].date);
- const ready=matched(nominal,real,breakeven)&&Math.abs((nominal.value-real.value-breakeven.value)*100)<=2.01&&Math.abs(nominal[key]-real[key]-breakeven[key])<=2.01;
- const rd=ready?real[key]:null,bd=ready?breakeven[key]:null,nd=ready?nominal[key]:null;
+ const agrees=b=>matched(nominal,real,b)&&Math.abs((nominal.value-real.value-b.value)*100)<=2.01&&Math.abs(nominal[key]-real[key]-b[key])<=2.01;
+ const officialReady=agrees(breakeven),proxyReady=!current(breakeven)&&agrees(proxy),ready=officialReady||proxyReady;
+ const rd=current(real)?real[key]:null,bd=ready?(officialReady?breakeven:proxy)[key]:null,nd=current(nominal)&&(!current(real)||nominal.date===real.date)?nominal[key]:null;
  const direction=v=>v>=5?1:v<=-5?-1:0;
  const rateSignal=rd===null?"Unconfirmed":direction(rd)>0?"Real-rate headwind":direction(rd)<0?"Real-rate tailwind":"Real-rate move muted";
- const driver=rd===null?"Matched current nominal, real and breakeven observations required; no inferred direction.":Math.abs(rd)>Math.abs(bd)?"Real yields dominate the nominal move.":Math.abs(bd)>Math.abs(rd)?"Inflation compensation dominates the nominal move.":"Real yields and inflation compensation contribute similarly.";
+ const driver=!ready?(rd===null?"No current real-yield change.": "Real-rate direction verified; full nominal decomposition unconfirmed.")+(current(breakeven)&&matched(nominal,real,breakeven)?" Published components do not reconcile within rounding tolerance.":""):Math.abs(rd)>Math.abs(bd)?"Real yields dominate the nominal move.":Math.abs(bd)>Math.abs(rd)?"Inflation compensation dominates the nominal move.":"Real yields and inflation compensation contribute similarly.";
  const curveReady=matched(front,nominal),spreadChange=curveReady?nominal[key]-front[key]:null;
- const curve=spreadChange===null?"Unconfirmed":Math.abs(spreadChange)<5?"Little change":front[key]<0&&nominal[key]<0?(spreadChange>0?"Bull steepening":"Bull flattening"):front[key]>0&&nominal[key]>0?(spreadChange>0?"Bear steepening":"Bear flattening"):(spreadChange>0?"Mixed steepening":"Mixed flattening");
- return {ready,date:ready?nominal.date:null,rd,bd,nd,rateSignal,driver,curve,spreadChange};
+ const curve=spreadChange===null?"Unconfirmed":Math.abs(spreadChange)<5?"Little change":front[key]<=0&&nominal[key]<=0?"Bull "+(spreadChange>0?"steepening":"flattening"):front[key]>=0&&nominal[key]>=0?"Bear "+(spreadChange>0?"steepening":"flattening"):(spreadChange>0?"Mixed steepening":"Mixed flattening");
+ return {ready,date:rd!==null?real.date:null,nominalDate:nd!==null?nominal.date:null,curveDate:curveReady?nominal.date:null,rd,bd,nd,rateSignal,driver,curve,spreadChange,compensationBasis:officialReady?"Published breakeven":proxyReady?"Nominal-minus-real proxy":"Unavailable"};
 }
 function ratesTransmissionPanel(metrics){
- const m=ratesTransmissionModel(metrics,windowN),basis=m.date??"No matched current observations";
- const rows=[["Nominal 10Y",m.nd],["Real 10Y",m.rd],["Inflation breakeven",m.bd],["10Y − 2Y spread",m.spreadChange]];
- const body='<div class="inside"><p><b>'+esc(m.rateSignal)+'</b> · '+esc(basis)+' · '+esc(windowN)+'D</p><p class="small">'+esc(m.driver)+'</p>'+signedVerticalBars(rows.map(([label,value])=>({label,value}))," bp")+'<p><b>Curve:</b> '+esc(m.curve)+'</p><p class="small">Falling real yields generally support gold and long-duration equities, all else equal; rising real yields do the reverse. Confirm with USD, credit spreads, earnings and price action. Curve slope is a separate signal. Five-bp display threshold is a heuristic, not a backtested trigger.</p><p class="small"><a href="https://fred.stlouisfed.org/series/DFII10" target="_blank" rel="noopener noreferrer">Real yield (DFII10)</a> · <a href="https://fred.stlouisfed.org/series/T10YIE" target="_blank" rel="noopener noreferrer">Breakeven (T10YIE)</a></p></div>';
- return card("Rates transmission · gold & growth equities",body,"Published matched-date data, not intraday event attribution. Breakevens include risk and liquidity premiums. No automatic buy/sell signal.");
+ const m=ratesTransmissionModel(metrics,windowN),basis=m.date??"No current real-yield observation";
+ const rows=[["Nominal 10Y",m.nd],["Real 10Y",m.rd],[m.compensationBasis==="Nominal-minus-real proxy"?"Inflation proxy":"Breakeven",m.bd],["10Y − 2Y",m.spreadChange]];
+ const body='<div class="inside"><div class="toolbar">'+[1,3,5].map(n=>btn(n+"D","window",n,n===windowN)).join("")+'</div><p><b>'+esc(m.rateSignal)+'</b> · '+esc(basis)+' · '+esc(windowN)+'D</p><p class="small">'+esc(m.driver)+' Inflation compensation: '+esc(m.compensationBasis)+'.</p>'+signedVerticalBars(rows.map(([label,value])=>({label,value}))," bp")+'<p><b>Curve:</b> '+esc(m.curve)+' · '+esc(m.curveDate??"No matched curve observation")+'</p><p class="small">Falling real yields generally support gold and long-duration equities, all else equal; rising real yields do the reverse. Confirm with USD, credit spreads, earnings and price action. Curve slope is a separate signal. Five-bp display threshold is a heuristic, not a backtested trigger.</p><p class="small"><a href="https://fred.stlouisfed.org/series/DFII10" target="_blank" rel="noopener noreferrer">Real yield (DFII10)</a> · <a href="https://fred.stlouisfed.org/series/T10YIE" target="_blank" rel="noopener noreferrer">Breakeven (T10YIE)</a></p></div>';
+ return card("Rates transmission · gold & growth equities",body,"Published dated data, not intraday event attribution. Breakevens include risk and liquidity premiums. No automatic buy/sell signal.");
 }
 function macroVisualGroups(metrics){
  const groups=[["Treasury yields",["US02Y","US10Y","US30Y","US10Y_REAL"]],["Curve & inflation compensation",["US_10_2","US_30_2","US10Y_BREAKEVEN","US10Y_BREAKEVEN_PROXY"]],["Credit & rate differentials",["US_HY_OAS","US_CCC_OAS","US_JP_2Y","US_DE_2Y"]]];
