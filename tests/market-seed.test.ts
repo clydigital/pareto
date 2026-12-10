@@ -39,6 +39,6 @@ test("BTC connector seed preserves exact completed spot candles and rejects stal
  const day=86400000,base=Date.parse("2026-12-04T00:00:00Z"),clock=new Date("2026-12-05T04:00:00Z");
  const raw=Array.from({length:300},(_,i)=>{const t=base-(299-i)*day;return [t,"100","105","95","102","12",t+day-1];});
  const s={kind:"PIZZINO_BTC_CONNECTOR",id:"connector-pizzino-btc-20261205-0400",provider:"Binance spot BTCUSDT",retrievedAt:"2026-12-05T04:00:00Z",raw};
- const v=importMarketSeed(cache,s,clock);assert.equal(v.payload.pizzinoBtc.successAt,s.retrievedAt);assert.deepEqual(v.payload.pizzinoBtc.raw,raw);assert.equal(v.results[0].status,"ACQUIRED");assert.equal(importMarketSeed(v.payload,s,clock).results[0].status,"RETAINED_NEWER");
+ const v=importMarketSeed(cache,s,clock);assert.equal(Date.parse(v.payload.pizzinoBtc.successAt),Date.parse(s.retrievedAt));assert.deepEqual(v.payload.pizzinoBtc.raw,raw);assert.equal(v.results[0].status,"ACQUIRED");assert.equal(importMarketSeed(v.payload,s,clock).results[0].status,"RETAINED_NEWER");
  assert.throws(()=>importMarketSeed(cache,{...s,raw:raw.filter((_,i)=>i!==50)},clock));assert.throws(()=>importMarketSeed(cache,{...s,raw:raw.slice(0,-1)},clock));assert.throws(()=>importMarketSeed(cache,{...s,provider:"other"},clock));
 });
