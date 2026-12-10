@@ -93,6 +93,10 @@ test("scanner coverage separates usable D/W values from native qualification and
  const c=runInNewContext(code+helper+"scannerDisplayCoverage(universeEmaModel(fixture,50),50)",{fixture:input});
  assert.equal(c.D.available,3);assert.equal(c.D.native,1);assert.equal(c.D.provisional,1);assert.equal(c.D.limited,1);
  assert.equal(c.W.available,2);assert.equal(c.W.native,0);assert.equal(c.W.limited,1);assert.equal(c.W.context,1);assert.equal(c.M,undefined);
+ const withScanner={...input,universeDaily:{...input.universeDaily,rows:input.universeDaily.rows.map((r:any)=>r.symbol==="SPY"?{...r,bands:r.bands.map((b:any)=>({...b,sampleCount:150,scanner:{state:"STABLE",nearBoundary:false}})),higherBands:r.higherBands.map((b:any)=>({...b,sampleCount:150,scanner:{state:"STABLE",nearBoundary:true}}))}:r.symbol==="QQQ"?{...r,extendedHigherBands:r.extendedHigherBands.map((b:any)=>({...b,sampleCount:600,scanner:{state:"STABLE",nearBoundary:false}}))}:r)}};
+ const sc=runInNewContext(code+helper+"scannerDisplayCoverage(universeEmaModel(fixture,50),50)",{fixture:withScanner});
+ assert.equal(sc.D.scannerReady,1);assert.equal(sc.W.scannerReady,1);assert.equal(sc.W.near,1);assert.equal(sc.W.native,0);
+
  const d=runInNewContext(code+helper+"scannerDisplayCoverage(universeEmaModel(fixture,20),20)",{fixture:input});
  assert.equal(d.D.available,1);assert.equal(d.W.available,0);
  const panel=app.slice(app.indexOf("function universeDailyPanel("),app.indexOf("function universeDailyAttention("));

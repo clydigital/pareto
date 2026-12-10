@@ -69,3 +69,24 @@ test("extended source-period history validates three completed closes, rejects o
  assert.equal(rolled.sampleCount,260);assert.equal(rolled.anchorDay,"2026-12-04");
  assert.equal(extendedPeriodBands({...raw,rows:[...rows,["2026-12-07",100]]},h,session,now).confirmed.length,0);
 });
+
+import {scannerConvergence} from "../core/universe-daily.ts";
+import {calculateEmaBand} from "../core/ema-sd-levels.ts";
+test("3N scanner convergence is separate from strict 5N qualification and fails near boundaries",()=>{
+ for(const [period,width] of [[20,1],[50,1],[100,.5],[200,.25]]){
+  const history=Array.from({length:5*period+5},(_,i)=>100+Math.sin(i*2*Math.PI/period)*5);
+  const short=history.slice(-3*period),strict=calculateEmaBand(short,period,width)!;
+  assert.equal(strict.status,"SHORT_WARMUP");
+  const tested=scannerConvergence(short,period,width,140);
+  assert.equal(tested.state,"STABLE");
+  assert.equal(tested.nearBoundary,false);
+  assert.equal(scannerConvergence(short,period,width,strict.upper).nearBoundary,true);
+  assert.equal(scannerConvergence(short.slice(1),period,width,140).state,"LIMITED_HISTORY");
+  assert.equal(calculateEmaBand(history,period,width)!.status,"READY");
+  const full=scannerConvergence(history,period,width,140);
+  assert.equal(full.state,"STABLE");
+  assert.ok(full.deltaPct!==null&&full.deltaPct<=.1);
+  const discontinuous=[...Array(period).fill(500),...Array(2*period).fill(100)];
+  assert.equal(scannerConvergence(discontinuous,period,width,140).state,"SEED_SENSITIVE");
+ }
+});
