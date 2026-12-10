@@ -28,8 +28,6 @@ createServer(async(req,res)=>{
    if(bp){try{if((await stat(bp)).size>2000000)throw Error();biases=JSON.parse(await readFile(bp,"utf8"));}catch{/* malformed research is unavailable */}}
    let compass:unknown={};const cp=process.env.PARETO_MARKET_VAULT?join(process.env.PARETO_MARKET_VAULT,"compass-quotes.json"):process.env.PARETO_COMPASS_INPUT;
    if(cp){try{if((await stat(cp)).size>1000000)throw Error();compass=JSON.parse(await readFile(cp,"utf8"));}catch{}}
-   let fourHour:unknown={};const fp=process.env.PARETO_MARKET_VAULT?join(process.env.PARETO_MARKET_VAULT,"four-hour.json"):process.env.PARETO_FOUR_H_INPUT;
-   if(fp){try{if((await stat(fp)).size>50000000)throw Error();fourHour=JSON.parse(await readFile(fp,"utf8"));}catch{}}
    const privateInput=async(name:string,env:string)=>{const p=process.env.PARETO_MARKET_VAULT?join(process.env.PARETO_MARKET_VAULT,name):process.env[env];if(!p)return {};try{if((await stat(p)).size>(name==="official-cache.json"?3000000:2000000))throw Error();return JSON.parse(await readFile(p,"utf8"));}catch{return {};}};
    const macro=await privateInput("macro.json","PARETO_MACRO_INPUT"),calendar=await privateInput("calendar.json","PARETO_CALENDAR_INPUT");
    const portfolio=await privateInput("portfolio.json","PARETO_PORTFOLIO_INPUT");
@@ -38,7 +36,7 @@ createServer(async(req,res)=>{
    const official=mergeOfficial(macro,calendar,intelligence,await privateInput("official-cache.json","PARETO_OFFICIAL_INPUT"),new Date());
    let brain=null;try{if(process.env.PARETO_RESEARCH_VAULT)brain=readBrain(await readBounded(join(process.env.PARETO_RESEARCH_VAULT,"brain-review.json")),new Date());}catch{}
    const receipt=await privateInput("refresh-receipt.json","PARETO_REFRESH_RECEIPT");
-   res.setHeader("Content-Type","application/json");const model=readModel(input,new Date(),quotes,biases,compass,fourHour,official.macro,official.calendar,portfolio,{version:1,companies:[...(Array.isArray((fundamentals as any)?.companies)?(fundamentals as any).companies:[]),...official.fundamentals.companies.filter(c=>!(Array.isArray((fundamentals as any)?.companies)?(fundamentals as any).companies:[]).some((x:any)=>x?.id===(c as any)?.id))]},official.intelligence);res.end(JSON.stringify({...model,calendar:attachCalendarValues(mergeCalendarBootstrap(model.calendar),model.macro,official.macro.observations,[],Date.now(),Date.now()),refreshReceipt:receipt,xWire,brain,official:{positioning:official.positioning,changes:official.changes,receipt:official.receipt}}));return;
+   res.setHeader("Content-Type","application/json");const model=readModel(input,new Date(),quotes,biases,compass,{},official.macro,official.calendar,portfolio,{version:1,companies:[...(Array.isArray((fundamentals as any)?.companies)?(fundamentals as any).companies:[]),...official.fundamentals.companies.filter(c=>!(Array.isArray((fundamentals as any)?.companies)?(fundamentals as any).companies:[]).some((x:any)=>x?.id===(c as any)?.id))]},official.intelligence);res.end(JSON.stringify({...model,calendar:attachCalendarValues(mergeCalendarBootstrap(model.calendar),model.macro,official.macro.observations,[],Date.now(),Date.now()),refreshReceipt:receipt,xWire,brain,official:{positioning:official.positioning,changes:official.changes,receipt:official.receipt}}));return;
   }
   const route=routes[req.url??""];if(!route){res.writeHead(404).end();return;}
   res.setHeader("Content-Type",route[1]);res.end(await readFile(new URL(route[0],import.meta.url)));
