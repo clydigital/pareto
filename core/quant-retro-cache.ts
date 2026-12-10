@@ -1,3 +1,4 @@
+import {pizzinoSignalWatch} from "./pizzino-signal-watch.ts";
 import {parseTwelveHistory} from "../collectors/twelve-data-history.ts";
 import type {HistorySymbol} from "../collectors/us-etf-history.ts";
 import {verifiedSplitProvenance,quantSession} from "./quant-readiness.ts";
@@ -38,5 +39,5 @@ export function retrospectiveQuant(history:Record<string,unknown>,cache:any,now:
   const blockers=[...common,...all.flatMap(x=>x.h.blockers),"ETF_RELATIVE_STRENGTH_NOT_CONSTITUENT_BREADTH","PRICE_RETURN_NOT_TOTAL_RETURN","NO_DEPENDENCE_ADJUSTED_MEAN_INTERVAL","GROUP_WINDOWS_NOT_INDEPENDENT",...(includeCredit?["PRICE_RATIO_NOT_OAS","DISTRIBUTIONS_AND_DURATION_NOT_ADJUSTED"]:[]),...(m.latestAlignedDay?.date!==expected?["LATEST_ALIGNED_SESSION_UNAVAILABLE"]:[]),...(!complete?["NO_COMPLETED_REBOUND_OUTCOMES"]:[])];
   return {measurement:m,inputs:all.map(x=>meta(x.symbol,x.h)),blockers,status:complete?"MEASURED_UNQUALIFIED":"BLOCKED"};
  });
- return {version:1,scope:"OWNER_PRIVATE_MEASUREMENT_ONLY",checkedAt:now.toISOString(),session:expected,qualified:0,ledgerMutated:false,rows};
+ return {version:1,scope:"OWNER_PRIVATE_MEASUREMENT_ONLY",checkedAt:now.toISOString(),session:expected,qualified:0,ledgerMutated:false,rows,signalWatch:pizzinoSignalWatch(history,cache,now,expected)};
 }
