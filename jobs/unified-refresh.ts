@@ -10,7 +10,6 @@ import {planRefresh,quotaAvailable,type Attempt,type Inputs,type Job} from "./re
 import {fetchCompassQuote,parseCompassQuote,type CompassId} from "../collectors/compass-quotes.ts";
 import {fetchTwelveQuote,parseTwelveQuote,type QuoteSymbol} from "../collectors/twelve-data-quote.ts";
 import {fetchTwelveHistory,parseTwelveHistory} from "../collectors/twelve-data-history.ts";
-import {fetchFourHour,readFourHour} from "../collectors/four-hour.ts";
 import {fetchTreasuryRates} from "../collectors/treasury-rates.ts";
 import {parseNominal} from "../core/macro-conditions.ts";
 import {readModel} from "../web/read-model.ts";
@@ -61,10 +60,6 @@ export async function refresh(dir:string,keys:Partial<Record<Job["provider"],str
  let old=null;try{old=parseTwelveHistory(s,input.history[s],n);}catch{}
  if(h.status!=="CURRENT"||old&&(old.asOf>h.asOf||old.bars.length>h.bars.length)){results.push({key:job.key,status:"RETAINED_OR_INCOMPLETE"});continue;}
  input.history[s]=next;await atomic(dir,names.history,input.history);
- }else if(job.lane==="fourhour"){
- const s=job.symbol,next=await fetchFourHour(s,key,budgeted,clock),n=clock(),q=readFourHour(s,next,n),old=readFourHour(s,input.fourhour[s],n);
- if(old.asOf&&q.asOf&&old.asOf>q.asOf){results.push({key:job.key,status:"RETAINED_NEWER"});continue;}
- input.fourhour[s]=next;await atomic(dir,names.fourhour,input.fourhour);
  }else{
  const next=await fetchTreasuryRates(key,budgeted,clock),n=clock(),q=parseNominal(next,n)!,old=parseNominal(input.macro.nominal,n);
  if(old?.rows.at(-1)&&old.rows.at(-1)!.date>q.rows.at(-1)!.date){results.push({key:job.key,status:"RETAINED_NEWER"});continue;}
@@ -83,7 +78,7 @@ export async function refresh(dir:string,keys:Partial<Record<Job["provider"],str
  }finally{await handle.close();await unlink(join(dir,".refresh-lock"));}
 }
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
- if(process.env.PARETO_REFRESH_MODE!=="collect")console.log(JSON.stringify({mode:"plan",network:false,writes:false,lanes:["compass","quote","history","fourhour","macro"],research:"measured evidence export only"}));
+ if(process.env.PARETO_REFRESH_MODE!=="collect")console.log(JSON.stringify({mode:"plan",network:false,writes:false,lanes:["compass","quote","history","macro"],research:"measured evidence export only"}));
  else{
  if(process.env.PARETO_REFRESH_APPROVED!=="yes"||process.env.PARETO_SHARED_QUOTA_CONFIRMED!=="yes")throw Error("Explicit provider and shared quota approval required");
  const dir=await vaultPath(process.env.PARETO_MARKET_VAULT??"");
