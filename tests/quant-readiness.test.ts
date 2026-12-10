@@ -135,7 +135,7 @@ test("established mood cohort repairs six lagging histories in rotating bounded 
   const plan=planHostedMarket({entries:{"market-pilot":{value:{history:histories,lastTried}}}},at);
   assert.equal(plan.length,6);assert.equal(new Set(plan.map(j=>j.key)).size,6);
   assert.ok(plan.filter(j=>j.lane!=="history").length<=2);
-  assert.ok(plan.slice(0,2).every(j=>j.lane==="history"&&lagging.has(j.symbol)&&!repaired.has(j.symbol)));
+  const required=Math.min(2,lagging.size-repaired.size);assert.ok(plan.slice(0,required).every(j=>j.lane==="history"&&lagging.has(j.symbol)&&!repaired.has(j.symbol)));
   if(round===0)assert.deepEqual(plan.slice(0,2).map(j=>j.symbol),["HYG","LQD"]);
   for(const j of plan){lastTried[j.key]=at.toISOString();if(lagging.has(j.symbol)){histories[j.symbol]=current(j.symbol);repaired.add(j.symbol);}}
   if(repaired.size===lagging.size)break;
