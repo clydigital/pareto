@@ -77,7 +77,7 @@ test("recovery preflight fails closed and avoids duplicate acquisitions",()=>{
 import {expectedCollectionSlot,identifyCollectionSlot,isCollectionSlot,COLLECTION_SCHEDULE_MYT,COLLECTION_RECOVERY_MYT} from "../web/collection-schedule.js";
 test("provider-aligned morning cutover preserves past slots and does not invent a missed retired slot",()=>{
  assert.deepEqual(COLLECTION_SCHEDULE_MYT,["09:35","12:30","18:30"]);
- assert.deepEqual(COLLECTION_RECOVERY_MYT,["11:18","14:13","20:13"]);
+ assert.deepEqual(COLLECTION_RECOVERY_MYT,["10:18","14:13","20:13"]);
  const stamp=(s:string)=>Date.parse(s);
  assert.equal(isCollectionSlot(stamp("2026-12-08T23:00:00Z")),true);
  assert.equal(isCollectionSlot(stamp("2026-12-09T23:00:00Z")),false);
@@ -108,4 +108,20 @@ test("technical recovery cannot be skipped by unrelated quote acquisition",()=>{
  assert.equal(decision({...r,lastRecoveryTarget:target}),"RECOVERY_ALREADY_COMMITTED");
  assert.equal(decision({...r,technicalRefresh:{...h,stored:113,native:113,coreReady:4}}),"ACQUISITION_ALREADY_RECORDED");
  assert.equal(decision({...r,technicalRefresh:{...h,asOf:"2026-12-10T00:00:00Z"}}),"UNVERIFIED");
+});
+
+import {delayedRecoveryTarget} from "../web/collection-schedule.js";
+test("earlier morning backup and delayed evening recovery repair the current slot without claiming a primary run",()=>{
+ const early="2026-12-11T02:19:00Z",late="2026-12-10T02:55:33Z",target="2026-12-10T01:35:00.000Z";
+ assert.equal(recoveryTargetSlot(early,1,Date.parse(early),"18 2 * * *"),"2026-12-11T01:35:00.000Z");
+ assert.equal(recoveryTargetSlot(late,1,Date.parse(late),"13 12 * * *"),null);
+ assert.equal(delayedRecoveryTarget(late,1,Date.parse(late),"13 12 * * *"),target);
+ assert.equal(delayedRecoveryTarget(late,2,Date.parse(late),"13 12 * * *"),null);
+ assert.equal(delayedRecoveryTarget(late,1,Date.parse(late),"35 1 * * *"),null);
+ const before="2026-12-10T02:17:00Z";
+ assert.equal(delayedRecoveryTarget(before,1,Date.parse(before),"13 12 * * *"),null);
+ const prior=recordScheduledCollection({}, "schedule",new Date(late),true,true,official,market,"NOT_DUE",{startedAt:late,attempt:1,cron:"30 10 * * *"});
+ const repaired=recordRecoveryCollection(prior,target,new Date(late),market,"ACQUIRED","123");
+ assert.equal(repaired.lastScheduledSlot,prior.lastScheduledSlot);
+ assert.equal(repaired.lastRecoveryTarget,target);
 });

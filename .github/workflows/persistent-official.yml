@@ -28,9 +28,9 @@ on:
     - cron: '30 10 * * *'
     # X-only lane: every two hours, independent of market/official cooldown.
     - cron: '7 */2 * * *'
-    # Conditional checks 103 minutes later: 11:18, 14:13, 20:13 MYT.
+    # Conditional checks: 10:18 MYT (43 minutes after morning), 14:13 and 20:13 MYT (103 minutes later).
     # The worker reads a private receipt and skips without provider calls when covered.
-    - cron: '18 3 * * *'
+    - cron: '18 2 * * *'
     - cron: '13 6 * * *'
     - cron: '13 12 * * *'
   push:
@@ -43,7 +43,7 @@ permissions:
 concurrency:
   # GitHub replaces an already-pending run in the same group. A push check must
   # not evict a scheduled collection. The database lease still fences all writes.
-  group: pareto-private-official-${{ (github.event_name == 'schedule' && github.event.schedule == '7 */2 * * *' || github.event_name == 'workflow_dispatch' && inputs.mode == 'xwire' || github.event_name == 'push' && contains(github.event.head_commit.message, '[x-wire-refresh]')) && 'xwire' || (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'collect')) && 'collect' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'probe') && 'probe' || 'check' }}
+  group: pareto-private-official-${{ (github.event_name == 'schedule' && github.event.schedule == '7 */2 * * *' || github.event_name == 'workflow_dispatch' && inputs.mode == 'xwire' || github.event_name == 'push' && contains(github.event.head_commit.message, '[x-wire-refresh]')) && 'xwire' || (github.event_name == 'schedule' && (github.event.schedule == '18 2 * * *' || github.event.schedule == '18 3 * * *' || github.event.schedule == '13 6 * * *' || github.event.schedule == '13 12 * * *')) && 'recovery' || (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'collect')) && 'collect' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'probe') && 'probe' || 'check' }}
   cancel-in-progress: false
 jobs:
   official:
@@ -87,14 +87,14 @@ jobs:
           STOCKTWITS_API_PASSWORD: ${{ secrets.STOCKTWITS_API_PASSWORD }}
       - name: Collect public creator upload metadata
         continue-on-error: true
-        if: always() && !cancelled() && ((github.event_name == 'schedule' && github.event.schedule != '18 3 * * *' && github.event.schedule != '13 6 * * *' && github.event.schedule != '13 12 * * *') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'collect' && inputs.approve))
+        if: always() && !cancelled() && ((github.event_name == 'schedule' && github.event.schedule != '18 2 * * *' && github.event.schedule != '18 3 * * *' && github.event.schedule != '13 6 * * *' && github.event.schedule != '13 12 * * *') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'collect' && inputs.approve))
         timeout-minutes: 2
         # Discovery only; never blocks the core private collector.
         run: python3 jobs/creator-discovery.py
         env:
           YOUTUBE_DATA_API_KEY: ${{ secrets.YOUTUBE_DATA_API_KEY }}
       - name: Retain bounded public discovery receipt
-        if: always() && !cancelled() && ((github.event_name == 'schedule' && github.event.schedule != '18 3 * * *' && github.event.schedule != '13 6 * * *' && github.event.schedule != '13 12 * * *') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'collect' && inputs.approve))
+        if: always() && !cancelled() && ((github.event_name == 'schedule' && github.event.schedule != '18 2 * * *' && github.event.schedule != '18 3 * * *' && github.event.schedule != '13 6 * * *' && github.event.schedule != '13 12 * * *') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'collect' && inputs.approve))
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:

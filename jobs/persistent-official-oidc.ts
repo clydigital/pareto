@@ -9,7 +9,7 @@ import {collectPublicOpportunities} from "../collectors/public-opportunities.ts"
 import {collectEcbReference} from "../collectors/ecb-reference-fx.ts";
 import {collectIndexBreadth} from "../collectors/index-breadth.ts";
 import {recordScheduledCollection,recordRecoveryCollection} from "../research/collection-watchdog.ts";
-import {COLLECTION_SCHEDULE_MYT,COLLECTION_RECOVERY_MYT,isRecoveryCron,recoveryTargetSlot,collectionRecoveryDecision} from "../web/collection-schedule.js";
+import {COLLECTION_SCHEDULE_MYT,COLLECTION_RECOVERY_MYT,isRecoveryCron,recoveryTargetSlot,delayedRecoveryTarget,collectionRecoveryDecision} from "../web/collection-schedule.js";
 import {repackPrivateMarketCache} from "./private-cache-repack.ts";
 import {collectHostedX,readHostedX} from "./hosted-x-wire.ts";
 import {marketActivation,bulkMarketActivation} from "../runtime/credentials.ts";
@@ -90,7 +90,8 @@ async function seedIfPending(){
 }
 let mode=process.env.PARETO_PERSIST_MODE??"check";
 const recovery=process.env.GITHUB_EVENT_NAME==="schedule"&&isRecoveryCron(process.env.PARETO_SCHEDULE_CRON);
-const recoveryTarget=recovery?recoveryTargetSlot(runStart,runAttempt,Date.now(),process.env.PARETO_SCHEDULE_CRON):null;
+const exactRecoveryTarget=recovery?recoveryTargetSlot(runStart,runAttempt,Date.now(),process.env.PARETO_SCHEDULE_CRON):null;
+const recoveryTarget=exactRecoveryTarget??(recovery?delayedRecoveryTarget(runStart,runAttempt,Date.now(),process.env.PARETO_SCHEDULE_CRON):null);
 const activation=marketActivation(),bulkActivation=bulkMarketActivation();
 console.log(JSON.stringify({lane:"market_activation",...activation,bulk:bulkActivation}));
 const dir=await mkdtemp(join(tmpdir(),"pareto-oidc-"));
@@ -102,7 +103,7 @@ try{
   if(recoveryTarget&&mode==="collect"&&process.env.PARETO_OFFICIAL_APPROVED==="yes"&&(activation.eligible||bulkActivation.eligible)){
    decision=collectionRecoveryDecision(await call("check"),recoveryTarget,Date.now(),expectedHomeEtfSession(new Date()));
   }
-  await stage("RECOVERY",decision,recoveryTarget??"unknown slot");
+  await stage("RECOVERY",decision,recoveryTarget?recoveryTarget+(exactRecoveryTarget?" · exact":" · delayed-trigger recovery"):"unknown slot");
   if(decision!=="RECOVER")mode="recovery_skip";
  }
  if(mode==="xwire"){

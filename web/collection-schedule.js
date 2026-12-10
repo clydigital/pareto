@@ -31,17 +31,29 @@ export function identifyCollectionSlot(startedAt,attempt,now,cron){
 }
 
 // Conditional recovery retains exact historical identity and never counts as primary.
-export const COLLECTION_RECOVERY_MYT=Object.freeze(["11:18","14:13","20:13"]);
-const RECOVERY={"43 0 * * *":[0,43],"18 3 * * *":[3,18],"13 6 * * *":[6,13],"13 12 * * *":[12,13]};
+export const COLLECTION_RECOVERY_MYT=Object.freeze(["10:18","14:13","20:13"]);
+const RECOVERY={"43 0 * * *":[0,43,103],"18 3 * * *":[3,18,103],"18 2 * * *":[2,18,43],"13 6 * * *":[6,13,103],"13 12 * * *":[12,13,103]};
 export function isRecoveryCron(cron){return typeof cron==="string"&&Object.hasOwn(RECOVERY,cron);}
 export function recoveryTargetSlot(startedAt,attempt,now,cron){
  const t=typeof startedAt==="string"?Date.parse(startedAt):NaN;
  if(!isRecoveryCron(cron)||attempt!==1||!Number.isFinite(t)||!Number.isFinite(now)||t>now)return null;
- const [h,m]=RECOVERY[cron],d=midnight(t);
+ const [h,m,offset]=RECOVERY[cron],d=midnight(t);
  const candidates=[-1,0].map(n=>slot(d+n*day,h,m)).filter(x=>x<=t&&t-x<=120*minute);
  if(!candidates.length)return null;
- const target=Math.max(...candidates)-103*minute;
+ const target=Math.max(...candidates)-offset*minute;
  return target>=CUTOVER&&isCollectionSlot(target)?new Date(target).toISOString():null;
+}
+// A queued recovery can start many hours late. Do not certify its old cron as
+// a primary run; instead conditionally repair the latest eligible current-day
+// slot, with the same private preflight, lease and provider limits.
+export function delayedRecoveryTarget(startedAt,attempt,now,cron){
+ const t=typeof startedAt==="string"?Date.parse(startedAt):NaN;
+ if(!isRecoveryCron(cron)||attempt!==1||!Number.isFinite(t)||!Number.isFinite(now)||t>now||t<PROVIDER_CUTOVER)return null;
+ const candidates=slots(midnight(t)).filter(x=>{
+  const morning=new Date(x).getUTCHours()===1;
+  return x+(morning?43:103)*minute<=t;
+ });
+ return candidates.length?new Date(Math.max(...candidates)).toISOString():null;
 }
 export function collectionRecoveryDecision(check,target,now,expectedSession){
  const t=typeof target==="string"?Date.parse(target):NaN,r=check?.recovery;
