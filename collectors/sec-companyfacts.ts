@@ -95,14 +95,17 @@ export function parseSecCompanyFacts(symbol:Symbol,payload:unknown,now:Date){
    }
   }
  }
- const cash=latest(series.CASH);if(cash)add("CASH",cash,"POINT_IN_TIME",cash.val,"Cash and cash equivalents at period end");
+ const cash=latest(series.CASH),lastRevenue=latest(series.REVENUE),reference=[cash?.end,lastRevenue?.end].filter(Boolean).sort().at(-1)??"";
+ // A successful scrape does not make an ancient balance-sheet fact current.
+ const currentBalance=(f:Fact)=>Date.parse(f.end)>=Date.parse(reference)-120*86400000;
+ if(cash&&currentBalance(cash))add("CASH",cash,"POINT_IN_TIME",cash.val,"Cash and cash equivalents at period end");
  // Match both long-term-debt components to one filing and balance-sheet date. Not total debt.
  const debt=latest(series.DEBT_NONCURRENT.filter(f=>series.DEBT_CURRENT.some(g=>same(f,g)&&g.val>=0)&&f.val>=0));
- if(debt){const current=series.DEBT_CURRENT.find(g=>same(debt,g))!;add("LONG_TERM_DEBT",debt,"POINT_IN_TIME",debt.val+current.val,"Current plus noncurrent long-term debt; not total borrowing or lease liabilities");}
+ if(debt&&currentBalance(debt)){const current=series.DEBT_CURRENT.find(g=>same(debt,g))!;add("LONG_TERM_DEBT",debt,"POINT_IN_TIME",debt.val+current.val,"Current plus noncurrent long-term debt; not total borrowing or lease liabilities");}
  // Require explicit short-term borrowing fact; absence does not mean zero.
  const totalDebt=latest(series.DEBT_NONCURRENT.filter(f=>f.val>=0&&series.DEBT_CURRENT.some(g=>same(f,g)&&g.val>=0)&&series.SHORT_DEBT.some(g=>same(f,g)&&g.val>=0)));
- if(totalDebt){const current=series.DEBT_CURRENT.find(g=>same(totalDebt,g))!,short=series.SHORT_DEBT.find(g=>same(totalDebt,g))!;add("DEBT",totalDebt,"POINT_IN_TIME",totalDebt.val+current.val+short.val,"Book long-term debt including current maturities plus explicitly reported short-term borrowings; excludes separately reported leases");}
- const shares=latest(series.SHARES.filter(f=>f.val>0));if(shares)add("COMMON_SHARES",shares,"POINT_IN_TIME",shares.val,"Reported common shares outstanding; share-class identity requires separate validation","shares");
+ if(totalDebt&&currentBalance(totalDebt)){const current=series.DEBT_CURRENT.find(g=>same(totalDebt,g))!,short=series.SHORT_DEBT.find(g=>same(totalDebt,g))!;add("DEBT",totalDebt,"POINT_IN_TIME",totalDebt.val+current.val+short.val,"Book long-term debt including current maturities plus explicitly reported short-term borrowings; excludes separately reported leases");}
+ const shares=latest(series.SHARES.filter(f=>f.val>0));if(shares&&currentBalance(shares))add("COMMON_SHARES",shares,"POINT_IN_TIME",shares.val,"Reported common shares outstanding; share-class identity requires separate validation","shares");
  if(!metrics.length)throw Error("No admitted SEC facts");
  return {id:"US:"+symbol,name,theme,currency:"USD",metrics};
 }

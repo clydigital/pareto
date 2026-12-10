@@ -95,9 +95,9 @@ async function seedIfPending(){
   return true;
  }
  if(l.seed?.kind==="OFFICIAL_FUNDAMENTALS_REFRESH"){
-  if(!/^fundamentals-refresh-[0-9]{8}-[0-9]{4}$/.test(l.seed.id??"")||Object.keys(l.seed).sort().join(",")!=="id,kind")throw Error("Invalid fundamentals refresh seed");
+  if(!/^fundamentals-refresh-[0-9]{8}-[0-9]{4}$/.test(l.seed.id??"")||!["id,kind","id,kind,limit"].includes(Object.keys(l.seed).sort().join(","))||l.seed.limit!==undefined&&(!Number.isInteger(l.seed.limit)||l.seed.limit<3||l.seed.limit>12))throw Error("Invalid fundamentals refresh seed");
   await writeFile(join(dir,"official-cache.json"),JSON.stringify(l.payload),{mode:0o600});
-  const receipt=await officialRefresh(dir,process.env,fetch,()=>new Date(),Date.now()+90000,"fundamentals");
+  const receipt=await officialRefresh(dir,process.env,fetch,()=>new Date(),Date.now()+120000,"fundamentals",false,l.seed.limit??3);
   const next=JSON.parse(await readFile(join(dir,"official-cache.json"),"utf8"));
   await stage("OFFICIAL_FUNDAMENTALS",receipt.results.some(r=>r.status==="CONTACT_REQUIRED")?"CONTACT_REQUIRED":receipt.results.some(r=>["UPDATED","UNCHANGED","CACHED"].includes(r.status))?"COLLECTED":"PARTIAL",receipt.results.map(r=>r.id+" "+r.status+(r.reason?" ("+r.reason+")":"")).join(" · "));
   console.log(JSON.stringify({lane:"official_fundamentals",checkedAt:receipt.asOf,sources:receipt.results}));

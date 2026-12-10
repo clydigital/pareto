@@ -24,7 +24,7 @@ export function fitsOfficialCache(old:Record<string,unknown>,entries:Record<stri
  const current=Buffer.byteLength(JSON.stringify({...old,entries})),next=Buffer.byteLength(JSON.stringify({...old,entries:{...entries,[id]:candidate}}));
  return next<=7000000||next<=current;
 }
-export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date(),deadline=Infinity,focus:boolean|"fundamentals"=false,skipFundamentals=false){
+export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date(),deadline=Infinity,focus:boolean|"fundamentals"=false,skipFundamentals=false,fundamentalsLimit=3){
  const lock=join(dir,".official-lock"),handle=await open(lock,"wx",0o600),tmp=join(dir,".official-"+randomUUID());
  try{
  const old=compactOfficialObservations(await loadObject(dir,"official-cache.json",7_000_000)).payload,entries=(old.version===1&&old.entries&&typeof old.entries==="object"&&!Array.isArray(old.entries)?old.entries:{}) as Record<string,CacheEntry>,results: {id:string;status:string;reason?:string}[]=[];
@@ -55,8 +55,8 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  if(env.SEC_USER_AGENT&&/@/.test(env.SEC_USER_AGENT)&&env.SEC_USER_AGENT.length<200){
   const key="sec-facts-attempts",raw=entries[key]?.value;
   const tried:Record<string,string>=raw&&typeof raw==="object"&&!Array.isArray(raw)?Object.fromEntries(Object.entries(raw).filter(([k,v])=>factKeys.includes(k as any)&&typeof v==="string"&&Number.isFinite(Date.parse(v)))) as Record<string,string>:{};
-  const due=factKeys.filter(s=>(!entries["sec-facts-"+s]||+clock()-Date.parse(entries["sec-facts-"+s].checkedAt)>=24*3600000)&&(!tried[s]||+clock()-Date.parse(tried[s])>=12*3600000)).sort((a,b)=>Number(!!entries["sec-facts-"+a])-Number(!!entries["sec-facts-"+b])||Date.parse(tried[a]??"1970-01-01")-Date.parse(tried[b]??"1970-01-01")).slice(0,3);
-  for(const s of due){if(+clock()>=deadline){results.push({id:"sec-facts-"+s,status:"DEFERRED_TIME_BUDGET"});continue;}tried[s]=clock().toISOString();await run("sec-facts-"+s,24,()=>fetchSecCompanyFacts(s,env.SEC_USER_AGENT!,transport,clock()));}
+  const due=factKeys.filter(s=>(!entries["sec-facts-"+s]||+clock()-Date.parse(entries["sec-facts-"+s].checkedAt)>=24*3600000)&&(!tried[s]||+clock()-Date.parse(tried[s])>=12*3600000)).sort((a,b)=>Number(!!entries["sec-facts-"+a])-Number(!!entries["sec-facts-"+b])||Date.parse(tried[a]??"1970-01-01")-Date.parse(tried[b]??"1970-01-01")).slice(0,focus==="fundamentals"?Math.max(3,Math.min(12,Number.isInteger(fundamentalsLimit)?fundamentalsLimit:3)):3);
+  for(const s of due){if(+clock()+12000>=deadline){results.push({id:"sec-facts-"+s,status:"DEFERRED_TIME_BUDGET"});continue;}tried[s]=clock().toISOString();await run("sec-facts-"+s,24,()=>fetchSecCompanyFacts(s,env.SEC_USER_AGENT!,transport,clock()));const result=results.at(-1);if(result?.reason==="HTTP_429"||result?.reason==="HTTP_403"){results.push({id:"sec-companyfacts",status:"DEFERRED_TIME_BUDGET",reason:"SOURCE_THROTTLE_OR_DENIAL"});break;}}
   if(due.length)entries[key]=cacheEntry(tried,clock(),entries[key]);else results.push({id:"sec-companyfacts",status:"NOT_DUE"});
  }else results.push({id:"sec-companyfacts",status:"CONTACT_REQUIRED"});
 

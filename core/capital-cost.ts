@@ -23,7 +23,7 @@ export function estimateCapitalCost(company:any,rf:any,erp:any,beta:number|null,
  const pick=(id:string,maxAge:number)=>m.filter((x:any)=>x.id===id&&x.basis==="POINT_IN_TIME"&&valid(x)&&/^\d{4}-\d{2}-\d{2}$/.test(x.period)&&Date.parse(x.period)<=+now&&+now-Date.parse(x.period)<=maxAge*86400000).sort((x:any,y:any)=>y.period.localeCompare(x.period))[0]??null;
  const riskFree=rf?.status==="LATEST_AVAILABLE"&&rf.date===session&&Number.isFinite(rf.value)&&rf.value>=0&&rf.value<25?rf.value:null;
  const premium=erp?.url===ERP_URL&&Number.isFinite(erp.value)&&erp.value>0&&erp.value<=20&&Date.parse(erp.date)<=+now&&+now-Date.parse(erp.date)<=45*86400000&&Date.parse(erp.observedAt)<=+now?erp.value:null;
- const eq=pick("MARKET_CAP",7),debt=pick("DEBT_MARKET_VALUE",180)??pick("DEBT",180),kd=pick("MARGINAL_DEBT_COST",45),tax=pick("MARGINAL_TAX_RATE",370);
+ const eq=pick("MARKET_CAP",7),latestLong=pick("LONG_TERM_DEBT",180),book=pick("DEBT",180),debt=pick("DEBT_MARKET_VALUE",180)??(book&&(!latestLong||book.period>=latestLong.period)?book:null),kd=pick("MARGINAL_DEBT_COST",45),tax=pick("MARGINAL_TAX_RATE",370);
  const e=eq&&eq.value>0?eq:null,dd=debt&&debt.value>=0?debt:null,k=kd&&kd.value>=0&&kd.value<=100?kd:null,tr=tax&&tax.value>=0&&tax.value<=100?tax:null;
  const ke=riskFree!==null&&premium!==null&&beta!==null?riskFree+beta*premium:null;
  // Conditional scenarios use the sourced cost of equity but never pretend assumed capital weights or debt costs are observed.

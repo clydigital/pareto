@@ -21,7 +21,8 @@ export function readFundamentals(input:unknown,now:Date){
  // Keep individual accounting periods/bases; never compare forecast and trailing multiples as identical.
  const latest=new Map<string,typeof rows[number]>(),conflicts=new Set<string>();
  for(const m of rows.sort((a,b)=>date(a.observedAt)-date(b.observedAt))){const key=[m.id,m.basis,m.period].join("|"),old=latest.get(key);if(old&&date(old.observedAt)===date(m.observedAt)&&JSON.stringify(old)!==JSON.stringify(m))conflicts.add(key);else if(!old||date(m.observedAt)>date(old.observedAt)){latest.set(key,m);conflicts.delete(key);}}
- const observations=[...latest.entries()].filter(([k])=>!conflicts.has(k)).map(([,m])=>m).sort((a,b)=>date(b.observedAt)-date(a.observedAt));
+ const reference=rows.filter(m=>m.id==="REVENUE"&&["FY","QUARTER","TTM"].includes(m.basis)).map(m=>m.period.slice(-10)).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)).sort().at(-1);
+ const observations=[...latest.entries()].filter(([k,m])=>!conflicts.has(k)&&!(reference&&m.basis==="POINT_IN_TIME"&&["CASH","DEBT","LONG_TERM_DEBT","COMMON_SHARES"].includes(m.id)&&Date.parse(m.period)<Date.parse(reference)-120*86400000)).map(([,m])=>m).sort((a,b)=>date(b.observedAt)-date(a.observedAt));
  return [{id:c.id,name:c.name,theme:String(c.theme),currency:String(c.currency),metrics:observations}];
  });
  const ids=new Map<string,number>();for(const c of companies)ids.set(c.id,(ids.get(c.id)??0)+1);
