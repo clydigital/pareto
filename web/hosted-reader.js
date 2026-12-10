@@ -35,7 +35,7 @@ export function readCollectionSummary(raw,now=Date.now()){
  if(!asOf||revision===null||!session||[prices,priceTotal,histories,historyTotal,matchedRelationships,relationshipTotal].some(x=>x===null)||prices>priceTotal||histories>historyTotal||matchedRelationships>relationshipTotal)return null;
  return {version:1,asOf,revision,session,prices,priceTotal,histories,historyTotal,matchedRelationships,relationshipTotal,dailyEma:count(raw.dailyEma,historyTotal),dailyMomentum:count(raw.dailyMomentum,historyTotal),weeklyMomentum:count(raw.weeklyMomentum,historyTotal),fourHour:count(raw.fourHour,priceTotal),marketAsOf:stamp(raw.marketAsOf),marketState:status(raw.marketState,["ACQUIRED","CONNECTOR_SEED","NO_NEW_DATA","SIZE_LIMIT_RETAINED","NOT_DUE","FAILED","NOT_APPROVED","NOT_RUN","NO_CREDENTIAL"]),officialAsOf:stamp(raw.officialAsOf),preparedAt:stamp(raw.preparedAt),preparationState:status(raw.preparationState,["PREPARED_LOCAL_ONLY","SIZE_LIMIT","UNAVAILABLE"])};
 }
-export function assembleResearch(base,context,reportRows,creators,dossiers,now=new Date(),delivery={},reviewSources=[],creatorCards=[],equitySources=[]){
+export function assembleResearch(base,context,reportRows,creators,dossiers,now=new Date(),delivery={},reviewSources=[],creatorCards=[],equitySources=[],sentimentSources=[]){
  const items=new Map((Array.isArray(context)?context:[]).map(r=>[r.key,r.payload]));
  const c=items.get("context")??{};
  const s={...base,publicResearch:true,collectionSummary:readCollectionSummary(c.collectionSummary,+now)};
@@ -67,6 +67,11 @@ export function assembleResearch(base,context,reportRows,creators,dossiers,now=n
   const r=readReportIndex([{...row.payload,body:row.body,report_logged_at:row.report_logged_at}],+now,true)[0];
   if(r.lane==="INVESTIGATION"&&r.body&&r.review_validation==="VALID"&&!reports.some(x=>x.marker===r.marker)&&!reviewArchive.some(x=>x.marker===r.marker))reviewArchive.push(r);
  }catch{rejected++;}
+ const sentimentReports=[];
+ for(const row of Array.isArray(sentimentSources)?sentimentSources.slice(0,8):[])try{
+  const r=readReportIndex([{...row.payload,body:row.body,report_logged_at:row.report_logged_at}],+now,true)[0];
+  if(r.lane==="INVESTIGATION"&&r.body?.split("\n").some(l=>l.startsWith("PARETO_SENTISENSE_V1 "))&&!sentimentReports.some(x=>x.marker===r.marker))sentimentReports.push(r);
+ }catch{/* independent bounded source; invalid records never admitted */}
  const equityArchive=[];
  for(const row of Array.isArray(equitySources)?equitySources.slice(0,120):[])try{
   const r=readReportIndex([row.payload],+now,true)[0];
@@ -87,7 +92,7 @@ export function assembleResearch(base,context,reportRows,creators,dossiers,now=n
  const industry=industryThesisHistory([...reports,...attentionArchive,...reviewArchive],+now);
  const journey=storyJourneys(thesis?.versions,[...reports,...attentionArchive,...reviewArchive],+now);
  const thesisChanges={ledger:compareThesisLedger(thesis?.versions,now),reviews:compareReviewReports([...reports,...reviewArchive].filter(r=>r.body&&r.review_validation==="VALID"),now)};
- return {...enriched,...(edition??{}),calendar:attachCalendarValues(mergeCalendarBootstrap(enriched.calendar,+now),enriched.macro,[],[],+now,Number.isFinite(Date.parse(enriched.generatedAt))?Date.parse(enriched.generatedAt):+now),thesisMemory:thesis,ideasToday,hotpicksV2,powerStackReview,powerStackCoverage,attentionDesk:attention,gapHistory:gaps,industryTheses:industry,storyJourneys:journey,calendarPreparation:calendarPreparation(journey,mergeCalendarBootstrap(enriched.calendar,+now)?.events??[],+now),thesisChanges,delivery,researchVault:{status:status==="UNAVAILABLE"&&(reviewArchive.length||equityArchive.length)?"PARTIAL":status,reports,reviewArchive,equityArchive,rejected,failedLanes,reviews,reviewConflicts:reviewState.conflicts,invalidReviewReports:reviewState.invalidReports},hostedNotice:"Research desk · no sign-in required. Source dates and evidence status retained. Restricted provider feeds and account data are not included."};
+ return {...enriched,...(edition??{}),calendar:attachCalendarValues(mergeCalendarBootstrap(enriched.calendar,+now),enriched.macro,[],[],+now,Number.isFinite(Date.parse(enriched.generatedAt))?Date.parse(enriched.generatedAt):+now),thesisMemory:thesis,ideasToday,hotpicksV2,powerStackReview,powerStackCoverage,attentionDesk:attention,gapHistory:gaps,industryTheses:industry,storyJourneys:journey,calendarPreparation:calendarPreparation(journey,mergeCalendarBootstrap(enriched.calendar,+now)?.events??[],+now),thesisChanges,delivery,researchVault:{status:status==="UNAVAILABLE"&&(reviewArchive.length||equityArchive.length)?"PARTIAL":status,reports,reviewArchive,equityArchive,sentimentReports,rejected,failedLanes,reviews,reviewConflicts:reviewState.conflicts,invalidReviewReports:reviewState.invalidReports},hostedNotice:"Research desk · no sign-in required. Source dates and evidence status retained. Restricted provider feeds and account data are not included."};
 }
 window.paretoReadSnapshot=async()=>{
  const array=Array.isArray, lanes=["MACRO","INVESTIGATION","EVENTS","AI16","CREATOR"];
@@ -95,6 +100,7 @@ window.paretoReadSnapshot=async()=>{
  ["base",async()=>{const r=await fetch("./api/snapshot.json",{cache:"no-store",signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error("Base schema unavailable");return r.json();},v=>v&&Array.isArray(v.rows)&&Array.isArray(v.biases)&&v.macro&&v.calendar],
  ["context",()=>read("/rest/v1/pareto_desk_context?select=key,payload"),array],
  ...lanes.map(lane=>["report:"+lane,()=>display("select=key,payload,body,report_logged_at&key=like.report:*&payload->>lane=eq."+lane+"&order=payload->>report_day.desc,report_logged_at.desc.nullslast,key.asc&limit=5"),array]),
+ ["sentiment-reports",()=>display("select=key,payload,body,report_logged_at&key=like.report:*&payload->>lane=eq.INVESTIGATION&body=like.*PARETO_SENTISENSE_V1%20*&order=payload->>report_day.desc,report_logged_at.desc.nullslast,key.asc&limit=8"),array],
  ["compass-reviews",()=>read("/rest/v1/pareto_compass_review_sources?select=key,payload,body&limit=36"),array],
  ["equity-reviews",()=>read("/rest/v1/pareto_equity_review_sources?select=key,payload&order=updated_at.desc,key.asc&limit=120"),array],
  ["creators",()=>read("/rest/v1/pareto_public_creator_feed?select=refreshed_at,records&singleton=eq.true"),array],
@@ -106,7 +112,7 @@ window.paretoReadSnapshot=async()=>{
  const base=results.base.data;if(!base)throw Error("Base schema unavailable");
  const delivery=Object.fromEntries(Object.entries(results).map(([key,{state,checkedAt,lastSuccess}])=>[key,{state,checkedAt,lastSuccess}]));
  const broker=await biquoteTechnicalPromise;
- return readOptionalOwnerMarket({...assembleResearch(base,results.context.data,lanes.map(lane=>({lane,rows:results["report:"+lane].data,state:results["report:"+lane].state})),results.creators.data,results.dossiers.data,new Date(),delivery,results["compass-reviews"].data,results["creator-cards"].data,results["equity-reviews"].data),providerCalendar:await providerPromise,biquoteCalendar:await biquotePromise,biquoteQuotes:await biquoteQuotesPromise,biquoteTechnical:broker,brokerResearch:brokerResearch(broker,Date.now())});
+ return readOptionalOwnerMarket({...assembleResearch(base,results.context.data,lanes.map(lane=>({lane,rows:results["report:"+lane].data,state:results["report:"+lane].state})),results.creators.data,results.dossiers.data,new Date(),delivery,results["compass-reviews"].data,results["creator-cards"].data,results["equity-reviews"].data,results["sentiment-reports"].data),providerCalendar:await providerPromise,biquoteCalendar:await biquotePromise,biquoteQuotes:await biquoteQuotesPromise,biquoteTechnical:broker,brokerResearch:brokerResearch(broker,Date.now())});
 };
 
 // Exact archived report lookup for a per-video card whose source has rotated out
