@@ -23,7 +23,7 @@ export function fitsOfficialCache(old:Record<string,unknown>,entries:Record<stri
  const current=Buffer.byteLength(JSON.stringify({...old,entries})),next=Buffer.byteLength(JSON.stringify({...old,entries:{...entries,[id]:candidate}}));
  return next<=7000000||next<=current;
 }
-export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date(),deadline=Infinity){
+export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date(),deadline=Infinity,focus=false){
  const lock=join(dir,".official-lock"),handle=await open(lock,"wx",0o600),tmp=join(dir,".official-"+randomUUID());
  try{
  const old=compactOfficialObservations(await loadObject(dir,"official-cache.json",7_000_000)).payload,entries=(old.version===1&&old.entries&&typeof old.entries==="object"&&!Array.isArray(old.entries)?old.entries:{}) as Record<string,CacheEntry>,results: {id:string;status:string;reason?:string}[]=[];
@@ -46,10 +46,23 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  entries[id]=candidate;results.push({id,status:candidate.hash===prior?.hash?"UNCHANGED":"UPDATED"});
  }catch(e){results.push({id,status:prior?"RETAINED_UNAVAILABLE":"UNAVAILABLE",reason:officialFailure(e)});}
  };
+ if(focus){
+  await run("treasury",6,()=>fetchTreasury(transport,clock()));
+  await run("treasury-real",6,()=>fetchTreasuryReal(transport,clock()));
+  await run("jgb2y",6,async()=>parseJgb(await boundedText(new URL(JGB_URL),transport),clock()));
+  await run("de2y",6,()=>fetchInternational("DE",transport,clock()));
+  await run("boj-policy",12,()=>fetchInternational("JP",transport,clock()));
+ }
  for(const s of FRED_SERIES){
+  if(focus&&!/^(DFII10|T10YIE|BAMLH0A0HYM2|BAMLH0A3HYC|DFEDTARU|ECBDFR|CPIAUCSL|CPILFESL|PCEPI|PCEPILFE|PAYEMS|UNRATE|WALCL|WTREGEN|WRESBAL|RRPONTSYD)(?:_MOM)?$/.test(s[0]))continue;
  if(!env.FRED_API_KEY?.trim()){results.push({id:s[0],status:"NO_CREDENTIAL"});continue;}
  if(s[0].startsWith("BAML")&&env.PARETO_ICE_DATA_APPROVED!=="yes"){results.push({id:s[0],status:"RIGHTS_UNCONFIRMED"});continue;}
  await run(s[0],s[5],()=>fetchFred(s,env.FRED_API_KEY!,transport,clock()));
+ }
+ if(focus){
+  const record={...old,version:1,entries,receipt:{asOf:clock().toISOString(),results}};
+  const body=JSON.stringify(record);if(Buffer.byteLength(body)>7000000)throw Error("Official cache exceeds bound");
+  await writeFile(tmp,body,{mode:0o600,flag:"wx"});await rename(tmp,join(dir,"official-cache.json"));return record.receipt;
  }
  for(const s of Object.keys(BLS_DIRECT) as (keyof typeof BLS_DIRECT)[])await run("bls-direct-"+s,24,()=>fetchBlsDirect(s,transport,clock(),env.BLS_API_KEY));
  await run("twse-revenue-2330",24,()=>fetchTwseRevenue(transport,clock()));
