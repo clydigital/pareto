@@ -9,7 +9,9 @@ test("EODHD quota uses UTC accounting and never counts bonus credits",()=>{
  assert.equal(remainingDaily({...quota,apiRequestsDate:"2026-12-11"},now),20);
  assert.equal(remainingDaily({...quota,dailyRateLimit:100000},now),16);
  assert.equal(remainingDaily({...quota,apiRequestsDate:"2026-12-13"},now),null);
- assert.equal(remainingDaily({...quota,apiRequestsDate:null},now),null);
+ assert.equal(remainingDaily({...quota,apiRequestsDate:null},now),16);
+ assert.equal(remainingDaily({...quota,apiRequestsDate:"",apiRequests:18},now),2);
+ assert.equal(remainingDaily({...quota,apiRequests:undefined,apiRequestsDate:null},now),null);
 });
 test("EODHD history validation excludes duplicate dates, invalid OHLC and missing adjustments",()=>{
  assert.equal(inspectBursaHistory(rows,"2025-12-12","2026-12-11"),"HISTORY_DEPTH_D20_D50_CANDIDATE");
