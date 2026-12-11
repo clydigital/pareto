@@ -10,3 +10,23 @@ test("AI catalog scope and unit conversions",()=>{const p=parseOpenRouter(or,now
 test("official FX averages are same-day crosses",()=>{const r=parseBoc(boc,now);assert.equal(r.asOf,"2026-12-07");assert.ok(Math.abs(r.rows[0].usdJpy-140)<1e-9);assert.throws(()=>parseBoc({...boc,observations:[{...boc.observations[0],d:"2026-12-09"}]},now));});
 test("four sources run once, retain observations on failures and mark dates",async()=>{let calls=0;const transport=async(url:any)=>{calls++;const s=String(url);return new Response(s.includes("finra")?finra:JSON.stringify(s.includes("openrouter")?or:s.includes("huggingface")?hf:boc));};const x=await collectPublicOpportunities({},transport,now);assert.equal(calls,4);assert.equal(readPublicOpportunities(x.cache,now).finra.status,"CURRENT");await collectPublicOpportunities(x.cache,transport,now);assert.equal(calls,4);const later=new Date("2026-12-10T06:00:00Z"),y=await collectPublicOpportunities(x.cache,async()=>new Response("",{status:503}),later);assert.equal(readPublicOpportunities(y.cache,later).finra.status,"DATED");assert.deepEqual(y.cache.publicOpportunities.finra.value,x.cache.publicOpportunities.finra.value);});
 test("FINRA short-exempt is included in short volume, not added twice",()=>{const raw="Date|Symbol|ShortVolume|ShortExemptVolume|TotalVolume|Market\n20261207|SPY|80.5|70|100|Q\n1";assert.equal(parseFinraVolume(raw,"2026-12-07").rows[0].shortPct,80.5);assert.throws(()=>parseFinraVolume(raw.replace("|70|","|90|"),"2026-12-07"));});
+
+test("Hugging Face weekly cadence preserves daily catalog pricing and actual observation age",async()=>{
+ const calls:string[]=[];
+ const transport=async(url:any)=>{const s=String(url);calls.push(s);return new Response(s.includes("finra")?finra:JSON.stringify(s.includes("openrouter")?or:s.includes("huggingface")?hf:boc));};
+ const initial=await collectPublicOpportunities({},transport,now);
+ const day=new Date(+now+24*3600000);calls.length=0;
+ const next=await collectPublicOpportunities(initial.cache,transport,day);
+ assert.equal(next.statuses.huggingface,"COOLDOWN");
+ assert.ok(!calls.some(s=>s.includes("huggingface")));
+ assert.ok(calls.some(s=>s.includes("openrouter")));
+ const before=new Date(+now+7*86400000-1);
+ assert.equal(readPublicOpportunities(initial.cache,before).huggingface.status,"RECENT_SNAPSHOT");
+ assert.equal(readPublicOpportunities(initial.cache,before).openrouter.status,"DATED");
+ assert.equal(readPublicOpportunities(initial.cache,before).huggingface.value.asOf,now.toISOString());
+ const after=new Date(+now+7*86400000+1);
+ assert.equal(readPublicOpportunities(initial.cache,after).huggingface.status,"DATED");
+ calls.length=0;
+ await collectPublicOpportunities(initial.cache,transport,after);
+ assert.ok(calls.some(s=>s.includes("huggingface")));
+});

@@ -66,7 +66,7 @@ export function parseBoc(raw:any,now:Date){
 }
 const ids=["finra","openrouter","huggingface","boc"] as const;
 type Id=typeof ids[number];
-const config={finra:{hours:6,url:FINRA_HOME},openrouter:{hours:23,url:OPENROUTER_URL},huggingface:{hours:23,url:HF_URL},boc:{hours:6,url:BOC_URL}};
+const config={finra:{hours:6,url:FINRA_HOME},openrouter:{hours:23,url:OPENROUTER_URL},huggingface:{hours:168,url:HF_URL},boc:{hours:6,url:BOC_URL}};
 export async function collectPublicOpportunities(cache:any,transport:typeof fetch,now:Date){
  const store={...(cache?.publicOpportunities??{})},session=expectedHomeEtfSession(now),statuses:Record<string,string>={};
  const due=ids.filter(id=>{
@@ -97,7 +97,7 @@ export function readPublicOpportunities(cache:any,now:Date){
  return Object.fromEntries(ids.map(id=>{
   const r=store[id],v=r?.value,at=r?.acquiredAt,age=+now-Date.parse(at??"");
   const valid=v&&Number.isFinite(age)&&age>=0;
-  const status=!valid?"UNAVAILABLE":id==="finra"?(v.session===session?"CURRENT":"DATED"):id==="boc"?(+now-Date.parse(v.asOf)<=5*D?"RECENT_REFERENCE":"DATED"):age<=48*3600000?"RECENT_SNAPSHOT":"DATED";
+  const status=!valid?"UNAVAILABLE":id==="finra"?(v.session===session?"CURRENT":"DATED"):id==="boc"?(+now-Date.parse(v.asOf)<=5*D?"RECENT_REFERENCE":"DATED"):age<=(id==="huggingface"?7*D:48*3600000)?"RECENT_SNAPSHOT":"DATED";
   return [id,{status,sourceUrl:config[id].url,attemptAt:r?.attemptAt??null,attemptStatus:r?.status??"NOT_RUN",failure:r?.failure??null,value:valid?v:null,...(id==="openrouter"&&valid?{history:r.history??[]}:{} )}];
  }));
 }
