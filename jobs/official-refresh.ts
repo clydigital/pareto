@@ -158,9 +158,14 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
   await run("de2y",6,()=>fetchInternational("DE",transport,clock()));
   await run("boj-policy",12,()=>fetchInternational("JP",transport,clock()));
  }
- for(const s of FRED_SERIES){
+ // Preserve the release-priority lane and direct Treasury precedence. Within
+ // the existing refresh budget, attempt core economic evidence before optional
+ // series so repeated deadline exhaustion cannot systematically starve JOLTS/PCE.
+ const coreFredOrder=["DFII10","T10YIE","BAMLH0A0HYM2","BAMLH0A3HYC","DFEDTARU","WALCL","WTREGEN","WRESBAL","RRPONTSYD","CPIAUCSL_MOM","CPILFESL_MOM","PCEPI_MOM","PCEPILFE_MOM","PAYEMS","UNRATE","JTSJOL","JTSHIL","JTSTSL","CPIAUCSL","CPILFESL","PCEPI","PCEPILFE"];
+ const rank=(key:string)=>{const n=coreFredOrder.indexOf(key);return n<0?coreFredOrder.length:n;};
+ for(const s of [...FRED_SERIES].sort((a,b)=>rank(a[0])-rank(b[0]))){
   if(priorityIds.has(s[0]))continue;
-  if(focus&&!PUBLIC_RATE_SERIES.has(s[0])&&!/^(DFII10|T10YIE|BAMLH0A0HYM2|BAMLH0A3HYC|DFEDTARU|ECBDFR|CPIAUCSL|CPILFESL|PCEPI|PCEPILFE|PAYEMS|UNRATE|WALCL|WTREGEN|WRESBAL|RRPONTSYD)(?:_MOM)?$/.test(s[0]))continue;
+  if(focus&&!PUBLIC_RATE_SERIES.has(s[0])&&!/^(DFII10|T10YIE|BAMLH0A0HYM2|BAMLH0A3HYC|DFEDTARU|ECBDFR|CPIAUCSL|CPILFESL|PCEPI|PCEPILFE|PAYEMS|UNRATE|JTSJOL|JTSHIL|JTSTSL|WALCL|WTREGEN|WRESBAL|RRPONTSYD)(?:_MOM)?$/.test(s[0]))continue;
  const publicRate=PUBLIC_RATE_SERIES.has(s[0]);
  // Avoid duplicate FRED real-curve calls when the direct Treasury observation is current.
  if(/^DFII(?:5|7|20|30)$/.test(s[0])){const direct=unpackObservationValue(entries["treasury-real"]?.value);const nominal=entries["treasury"]?.value as any;const latest=Array.isArray(nominal?.payload)?nominal.payload.at(-1)?.date:null;if(latest&&Array.isArray(direct)&&direct.some((r:any)=>r.id===s[1]&&r.date===latest)&&+clock()-Date.parse(latest)<4*86400000){results.push({id:s[0],status:"COVERED_BY_TREASURY"});continue;}}
