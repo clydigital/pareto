@@ -10,7 +10,7 @@ function transport(calls:string[],opts:{owner?:boolean;budget?:string;remaining?
  if(u.pathname.includes("/pareto_quote_reserve"))return reply({status:opts.budget??"RESERVED",remaining:2});
  if(u.hostname==="api.twelvedata.com")return reply({symbol:"SPY",currency:"USD",mic_code:"ARCX",close:"700",last_quote_at:+now/1000-60,is_market_open:true});
  if(u.pathname==="/v1/account/usage")return reply({status:"success",data:{credits_remaining:opts.remaining??100}});
- if(u.pathname==="/v1/stocks/quote")return reply({status:"success",data:{symbol:"5183",last_price:1.75,last_updated_timestamp:"2026-12-04T17:00:00+08:00"}});
+ if(u.pathname==="/v1/stocks/quote")return reply({status:"success",data:{symbol:"5183",currency:"MYR",last_price:1.75,last_updated_timestamp:"2026-12-04T17:00:00+08:00"}});
  throw Error("Unexpected transport");
 }) as typeof fetch;}
 test("deny wrong origin, absent token and unauthorized owner before quota or provider calls",async()=>{
@@ -29,4 +29,9 @@ test("one US provider call only after owner and reservation; timestamp and curre
 test("iSaham free balance guard and batch timestamp",async()=>{
  let calls:string[]=[];let r=await handleQuote(request({market:"MY",symbol:"5183"}),env,transport(calls,{remaining:50}),()=>now);assert.equal((await r.json()).status,"PROVIDER_QUOTA_OR_UNAVAILABLE");assert.equal(calls.length,4);
  calls=[];r=await handleQuote(request({market:"MY",symbol:"5183"}),env,transport(calls),()=>now);const v=await r.json();assert.equal(v.status,"OBSERVATION");assert.equal(v.currency,"MYR");assert.match(v.timeBasis,/batch/);assert.equal(calls.length,5);
+});
+
+test("iSaham retirement blocks quota reservation and upstream calls at MYT cutoff",async()=>{
+ const calls:string[]=[],r=await handleQuote(request({market:"MY",symbol:"5347"}),env,transport(calls),()=>new Date("2027-01-06T00:00:00+08:00"));
+ assert.equal((await r.json()).status,"ENDPOINT_RETIRED");assert.equal(calls.length,2);
 });
