@@ -33,13 +33,13 @@ test("Market Conditions separates the five views and retains explicit missingnes
  const ctx=vm.createContext({
   snapshot:{macro:{metrics:[{id:"A",label:"A",value:4,status:"LATEST_AVAILABLE",changeUnit:"bps",change1:1,date:"2026-12-04"},{id:"B",label:"B",value:5,status:"STALE_OR_LAGGED",changeUnit:"bps",change1:99},{id:"C",label:"C",value:null,status:"UNAVAILABLE"}],note:"Source dates"},biases:[]},
   esc:String,fmt:(v:number)=>v.toFixed(2),tone:()=>"",btn:(v:string,k:string)=>k+":"+v,card:(t:string,b:string)=>t+" "+b,table:(_h:unknown,r:unknown)=>JSON.stringify(r),empty:String,
-  macroValue:(m:{value:number|null})=>String(m.value),macroVisualGroups:()=>"RATE_VISUALS",ratesTransmissionPanel:()=>"RATES_TRANSMISSION",realYieldCurveEducation:()=>"REAL_CURVE_EDUCATION",realRateRegimePanel:()=>"REAL_RATE_REGIME",creditWatchPanel:()=>"CREDIT_WATCH",financialStressPanel:()=>"FINANCIAL_STRESS",systemLiquidityPanel:()=>"SYSTEM_LIQUIDITY",macroReleaseGroups:()=>"RELEASE_GROUPS",macroReceiptPanel:()=>"RECEIPTS",regimePanel:()=>"RECOVERY",deskBrief:()=>"BRIEF",officialPanel:()=>"OFFICIAL",researchSignalPanel:()=>"PREDICTIONS",preEventResearchPanel:()=>"PRE_EVENT",thesisHistoryChanges:()=>"VERSION_CHANGES",historicalThesisPanel:()=>"UPSTREAM_HISTORY"
+  macroValue:(m:{value:number|null})=>String(m.value),macroVisualGroups:()=>"RATE_VISUALS",ratesTransmissionPanel:()=>"RATES_TRANSMISSION",realYieldCurveEducation:()=>"REAL_CURVE_EDUCATION",realRateRegimePanel:()=>"REAL_RATE_REGIME",creditWatchPanel:()=>"CREDIT_WATCH",financialStressPanel:()=>"FINANCIAL_STRESS",systemLiquidityPanel:()=>"SYSTEM_LIQUIDITY",macroReleaseGroups:()=>"RELEASE_GROUPS",macroReceiptPanel:()=>"RECEIPTS",regimePanel:()=>"RECOVERY",deskBrief:()=>"BRIEF",officialPanel:()=>"OFFICIAL",researchSignalPanel:()=>"PREDICTIONS",preEventResearchPanel:()=>"PRE_EVENT",thesisHistoryChanges:()=>"VERSION_CHANGES",historicalThesisPanel:()=>"UPSTREAM_HISTORY",overviewEvidenceGroup:(t:string,b:string)=>t+" "+b,paretoMarketMood:()=>({coverage:0,label:"Unavailable"}),currentBulkMoodTransition:()=>null,paretoMarketMoodPanel:()=>"MARKET_MOOD",marketBreadthPanel:()=>"BREADTH",sectorComparison:()=>"SECTORS",pageLink:(t:string)=>t,earningsQualityPanel:()=>"EARNINGS",capitalHurdlePanel:()=>"CAPITAL",sentiSensePanel:()=>"SENTIMENT"
  });
- const page=app.slice(app.indexOf("function macroPage(){",begin),end);
+ const page=app.slice(app.indexOf("function regimeDimensions(s,",begin),end);
  const helpers=app.slice(begin,app.indexOf("/* Credit watch",begin)>=0?app.indexOf("/* Credit watch",begin):app.indexOf("function creditWatchModel(",begin));
  vm.runInContext(helpers+page,ctx);
  const conditions=vm.runInContext("macroPage()",ctx);
- assert.match(conditions,/1 latest for source cadence/);assert.match(conditions,/1 stale or lagged/);assert.match(conditions,/1 unavailable/);assert.match(conditions,/Full current comparison table/);assert.match(conditions,/RATE_VISUALS/);assert.match(conditions,/CREDIT_WATCH/);const stress=vm.runInContext('macroView="Financial stress";macroPage()',ctx);assert.match(stress,/FINANCIAL_STRESS/);assert.match(stress,/CREDIT_WATCH/);assert.doesNotMatch(conditions,/PREDICTIONS|99.00/);
+ assert.match(conditions,/1 latest for source cadence/);assert.match(conditions,/1 stale or lagged/);assert.match(conditions,/1 unavailable/);assert.match(conditions,/Full current comparison table/);assert.match(conditions,/RATE_VISUALS/);assert.match(conditions,/CREDIT_WATCH/);assert.match(conditions,/Six regime dimensions/);assert.match(conditions,/Official release evidence/);assert.match(conditions,/Valuation and earnings evidence/);const stress=vm.runInContext('macroView="Financial stress";macroPage()',ctx);assert.match(stress,/FINANCIAL_STRESS/);assert.match(stress,/CREDIT_WATCH/);assert.doesNotMatch(conditions,/PREDICTIONS|99.00/);
  const impact=vm.runInContext('macroView="Asset impact";macroPage()',ctx);assert.match(impact,/Asset implications/);assert.doesNotMatch(impact,/RATE_VISUALS/);
  const expectations=vm.runInContext('macroView="Expectations";macroPage()',ctx);assert.match(expectations,/PREDICTIONS/);assert.match(expectations,/PRE_EVENT/);assert.doesNotMatch(expectations,/RATE_VISUALS/);
  const timeline=vm.runInContext('macroView="Regime timeline";macroPage()',ctx);assert.match(timeline,/UPSTREAM_HISTORY/);assert.match(timeline,/VERSION_CHANGES/);assert.doesNotMatch(timeline,/PREDICTIONS/);
@@ -62,3 +62,24 @@ test("rates transmission keeps real yield independent, validates decomposition a
 });
 
 test("real-rate regime refuses to turn broad easing into durable bottom without confirmation",()=>{const r=vm.runInContext(`(()=>{const date="2026-12-04",mk=(id,change5)=>({id,date,status:"LATEST_AVAILABLE",changeUnit:"bps",change5}),metrics=["US05Y_REAL","US07Y_REAL","US10Y_REAL","US20Y_REAL","US30Y_REAL"].map(id=>mk(id,-10)),rows=[["RSP",1],["SPY",0],["SMH",-2],["QQQ",0],["XLY",-1],["XLP",0],["HYG",0],["LQD",1]].map(([symbol,v])=>({symbol,returns:{5:v}}));const s={expectedSession:date,macro:{metrics},bulkMarket:{session:date,rows}};return {full:realRateRegimeContext(s),stale:realRateRegimeContext({...s,macro:{metrics:metrics.slice(1)}}),oldTape:realRateRegimeContext({...s,bulkMarket:{session:"2026-12-03",rows}})};})()`,context);assert.equal(r.full.direction,"BROAD_REAL_RATE_EASING");assert.equal(r.full.leadership,"INCOMPLETE");assert.equal(r.full.directCredit,"UNCONFIRMED");assert.match(r.full.interpretation,/prevent a durable bottom call/);assert.equal(r.stale.direction,"UNCONFIRMED");assert.equal(r.oldTape.leadership,"UNCONFIRMED");});
+
+test("six dimensions distinguish matched trends, level-only PMI, unavailable valuation and no forced market call",()=>{
+ const start=app.indexOf("function regimeDimensions(s,"),end=app.indexOf("function regimeDimensionsPanel(",start);
+ const now=Date.parse("2026-12-11T12:00:00Z"),session="2026-12-10";
+ const mk=(id:string,value:number,unit:string,date:string,status:string,change5:number|null=null)=>({id,value,unit,date,status,change5,changeUnit:"bps"});
+ const m=[mk("US_ISM_MFG",52,"index","2026-11-01","LATEST_RELEASE"),mk("US_ISM_SERVICES",54,"index","2026-11-01","LATEST_RELEASE"),mk("US_HY_OAS",3,"percent",session,"LATEST_AVAILABLE",10),mk("US_CCC_OAS",8,"percent",session,"LATEST_AVAILABLE",20),mk("US10Y_REAL",2,"percent",session,"LATEST_AVAILABLE",-10)];
+ const release=(ref:string,releaseDate:string,h:number,c:number)=>({basis:"DATED_BLS_RELEASE_ARCHIVE",ref,releaseDate,observedAt:releaseDate+"T15:00:00Z",headlineMoM:h,coreMoM:c});
+ const macro={metrics:m,liquidity:{basis:"WEDNESDAY_MIXED_BASIS_USD_BN",latest:{date:"2026-12-09"},changes:{w4:{from:"2026-11-11",net:100}}},cpiReleases:[release("2026-10-01","2026-11-12",.4,.3),release("2026-11-01","2026-12-10",.1,.2)]};
+ const run=(fixture:unknown,mood={coverage:4,session,label:"Risk-off leaning"},transition:unknown={date:session,state:"ON",transition:"OFF_TO_ON"})=>runInNewContext(app.slice(start,end)+"regimeDimensions(fixture,now)",{fixture,now,paretoMarketMood:()=>mood,currentBulkMoodTransition:()=>transition});
+ const states=(rows:any[])=>Object.fromEntries(rows.map(r=>[r.id,r.state]));
+ const fixture={expectedSession:session,macro,fundamentals:{coverage:{withMetrics:12}}};
+ assert.deepEqual(states(run(fixture)),{liquidity:"IMPROVING",growth:"EXPANSION · LEVEL ONLY",inflation:"IMPROVING",financial:"MIXED / FLAT",structure:"CURRENT CONDITIONS ONLY",valuation:"INSUFFICIENT EVIDENCE"});
+ const partial=run({...fixture,macro:{...macro,metrics:m.filter(x=>x.id!=="US_CCC_OAS"),cpiReleases:macro.cpiReleases.slice(1)}});
+ assert.equal(states(partial).financial,"INSUFFICIENT EVIDENCE");assert.equal(states(partial).inflation,"INSUFFICIENT EVIDENCE");
+ const stale=run({...fixture,macro:{...macro,liquidity:{...macro.liquidity,latest:{date:"2026-11-25"}}}});
+ assert.equal(states(stale).liquidity,"INSUFFICIENT EVIDENCE");
+ const verified=run(fixture,{coverage:4,session,label:"Risk-on leaning"},{date:session,state:"ON",transition:"OFF_TO_ON"});
+ assert.equal(states(verified).structure,"IMPROVING");
+ const anon=run({...fixture,publicResearch:true},{coverage:0,session,label:"Unavailable"},null);
+ assert.equal(states(anon).liquidity,"INSUFFICIENT EVIDENCE");assert.equal(states(anon).structure,"INSUFFICIENT EVIDENCE");
+});
