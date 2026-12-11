@@ -34,6 +34,10 @@ export function marketInput(cache:unknown){
  const select=(v:unknown,keys:readonly string[])=>Object.fromEntries(keys.filter(k=>Object.hasOwn(obj(v),k)).map(k=>[k,obj(v)[k]]));
  return {history:select(p.history,HISTORY),compass:select(p.compass,[...COMPASS,"SPX","NDX"]),quotes:select(p.quotes,[...QUOTES,"SMH"]),fourHour:select(p.fourHour,FOUR_H_CORE),lastTried:select(p.lastTried,KEYS)};
 }
+// A bounded native core repair policy; 116 independent histories cannot all
+// refresh daily under 24 requests/day. Other symbols retain explicit provisional status.
+export const NATIVE_CORE=["SPY","QQQ","SMH","GLD","RSP","IWM","HYG","LQD","UUP","TLT"] as const;
+const nativeCoreSet=new Set<string>(NATIVE_CORE);
 type Lane="history"|"compass"|"quote"|"weekly";
 type Job={lane:Lane;symbol:string;key:string};
 export function planHostedMarket(cache:unknown,now:Date){
@@ -42,6 +46,7 @@ export function planHostedMarket(cache:unknown,now:Date){
  const bulkReady=bulkCovered.size>=25;
  const add=(lane:Lane,symbol:string,due:boolean)=>{const key=lane+"|"+symbol,attempt=Date.parse(String(p.lastTried[key]??""));if(due&&(!Number.isFinite(attempt)||+now-attempt>=30*60000))jobs.push({lane,symbol,key});};
  const studySet=new Set<string>(QUANT_UNIVERSE),studyRepairs=new Set<string>();
+ const nativeRepairs=new Set<string>();
  // A populated nine-ETF cohort is only as fresh as its oldest member.
  // Reserve up to two of the existing three repair slots for eligible laggards.
  // Do not change bootstrap behavior or the frozen protocol's universe.
@@ -59,6 +64,9 @@ export function planHostedMarket(cache:unknown,now:Date){
    current=h.status==="CURRENT"&&h.asOf===expectedHomeEtfSession(now)&&(h.bars.length>=historyDepth(s)-5||Number(raw.depthRequested)>=historyDepth(s)||Number.isFinite(recentAttempt)&&+now-recentAttempt<7*86400000);
    repair=studySet.has(s)&&(!verifiedSplitProvenance(raw,now)||h.bars.length<1002);
    studyStale=studySet.has(s)&&h.asOf!==expectedHomeEtfSession(now);
+   // Only existing validated baselines enter this priority repair queue.
+   // Keep failed attempts on the normal 12h priority cooldown.
+   if(nativeCoreSet.has(s)&&(h.status!=="CURRENT"||raw.reconciliationRequired===true))nativeRepairs.add(s);
   }catch{}
   const attempted=Date.parse(String(p.lastTried["history|"+s]??""));
   const priorityRepair=(repair||studyStale)&&(!Number.isFinite(attempted)||+now-attempted>=12*3600000);
@@ -66,7 +74,7 @@ export function planHostedMarket(cache:unknown,now:Date){
   if(moodEstablished&&moodSet.has(s)&&expected&&(!Number.isFinite(attempted)||+now-attempted>=12*3600000)){
    try{const h=parseTwelveHistory(s,p.history[s],now);if(h.asOf!==expected||h.status!=="CURRENT"||!verifiedSplitProvenance(obj(p.history[s]),now))moodRepairs.add(s);}catch{}
   }
-  add("history",s,!current||priorityRepair||moodRepairs.has(s));
+  add("history",s,!current||priorityRepair||moodRepairs.has(s)||nativeRepairs.has(s));
  }
  // During the known weekend gap, retain dated FX/metal observations. Do
  // not assert that a venue is open at Sunday 22:00 UTC: provider state still
@@ -119,9 +127,18 @@ export function planHostedMarket(cache:unknown,now:Date){
  const selectedProtected=repairJobs.length?[...repairJobs,...protectedJobs.filter(j=>!repairJobs.includes(j))].slice(0,reserve-1):protectedJobs;
  const queue=repairJobs.length?[...new Set([...rest,...protectedJobs])].filter(j=>!selectedProtected.includes(j)):rest;
  const chosen=[...selectedProtected,...queue.splice(0,reserve-selectedProtected.length),...other];
+ // Replace at most two existing history slots with due native-core repairs.
+ // Oldest attempted first, explicit full-reconciliation flag breaks ties.
+ // Never consume quote/weekly slots, add calls or retry inside the same run.
+ const nativeDue=h.filter(j=>nativeRepairs.has(j.symbol)&&!studySet.has(j.symbol)&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000)).sort((a,b)=>last(a)===last(b)?Number(obj(p.history[b.symbol]).reconciliationRequired===true)-Number(obj(p.history[a.symbol]).reconciliationRequired===true)||order(a,b):order(a,b));
+ const selectedNative=new Set<Job>(chosen.filter(j=>nativeDue.includes(j)));
+ for(const j of nativeDue.filter(j=>!chosen.includes(j)).slice(0,Math.max(0,2-selectedNative.size))){
+  const i=chosen.findLastIndex(x=>x.lane==="history"&&!nativeRepairs.has(x.symbol)&&!studyRepairs.has(x.symbol)&&!moodRepairs.has(x.symbol));
+  if(i>=0){chosen[i]=j;selectedNative.add(j);}
+ }
  // Reserve an eligible missing baseline without displacing frozen-study work.
  if(coreEstablished&&extra&&!p.history[extra.symbol]&&!chosen.includes(extra)){
-  const i=chosen.findLastIndex(j=>j.lane==="history"&&!selectedProtected.includes(j)&&!studyRepairs.has(j.symbol)&&!compassHistory.has(j.symbol));
+  const i=chosen.findLastIndex(j=>j.lane==="history"&&!selectedProtected.includes(j)&&!selectedNative.has(j)&&!studyRepairs.has(j.symbol)&&!compassHistory.has(j.symbol));
   if(i>=0)chosen[i]=extra;
  }
  for(const j of other){const i=q.indexOf(j);if(i>=0)q.splice(i,1);}
@@ -154,7 +171,7 @@ export function planHostedMarket(cache:unknown,now:Date){
    else if(plan.filter(j=>j.lane==="history").length>=4&&plan.filter(j=>j.lane==="compass"||j.lane==="quote").length>=2){
     const i=plan.findLastIndex(j=>j.lane==="compass"||j.lane==="quote");plan[i]=weekly;
    }
-   else if(plan.filter(j=>j.lane!=="history").length<2){const i=plan.findLastIndex(j=>j.lane==="history"&&!!p.history[j.symbol]&&!core.has(j.symbol)&&!studySet.has(j.symbol)&&!moodSet.has(j.symbol)&&!selectedProtected.includes(j));if(i>=0)plan[i]=weekly;}
+   else if(plan.filter(j=>j.lane!=="history").length<2){const i=plan.findLastIndex(j=>j.lane==="history"&&!!p.history[j.symbol]&&!core.has(j.symbol)&&!studySet.has(j.symbol)&&!moodSet.has(j.symbol)&&!selectedProtected.includes(j)&&!selectedNative.has(j));if(i>=0)plan[i]=weekly;}
   }
  }
  return plan;
@@ -195,8 +212,14 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  }else if(lane==="history"){
  const sym=s as HistorySymbol;
  let prior;try{prior=parseTwelveHistory(sym,p.history[s],clock());}catch{}
- const priorRaw=p.history[s],studyRepair=((QUANT_UNIVERSE as readonly string[]).includes(sym)||(MOOD_SYMBOLS as readonly string[]).includes(sym)&&!!prior)&&(!prior||prior.bars.length<1002||!verifiedSplitProvenance(obj(priorRaw),now)),size=studyRepair?studyRepairDepth(sym,prior?.bars.length??0):historyRequestDepth(sym,priorRaw,historyDepth(sym),now);
- const next=await fetchTwelveHistory(sym,key,bounded,size,clock,size===INCREMENTAL_DEPTH?obj(obj(priorRaw).payload).meta?.mic_code:undefined);
+ const priorRaw=p.history[s],studyRepair=((QUANT_UNIVERSE as readonly string[]).includes(sym)||(MOOD_SYMBOLS as readonly string[]).includes(sym)&&!!prior)&&(!prior||prior.bars.length<1002||!verifiedSplitProvenance(obj(priorRaw),now));
+ const requested=studyRepair?studyRepairDepth(sym,prior?.bars.length??0):historyRequestDepth(sym,priorRaw,historyDepth(sym),now);
+ // Full reconciliation must retain existing validated depth, not continually
+ // reject a shallower default request. The cap matches canonical storage.
+ const size=requested===INCREMENTAL_DEPTH?requested:Math.max(requested,studyRepairDepth(sym,prior?.bars.length??0));
+ const priorMic=prior?obj(obj(obj(priorRaw).payload).meta).mic_code:undefined;
+ const next=await fetchTwelveHistory(sym,key,bounded,size,clock,priorMic);
+ if(priorMic!==undefined&&obj(obj(next.payload).meta).mic_code!==priorMic)throw Error("History listing mismatch");
  if(size===INCREMENTAL_DEPTH){
  const merged=reconcileIncrementalHistory(sym,priorRaw,next,clock());
  if(merged.status!=="ACQUIRED"){p.history[s]=merged.record;results.push({id:s,status:merged.status});continue;}
