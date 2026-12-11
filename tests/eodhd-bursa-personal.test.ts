@@ -36,3 +36,29 @@ test("personal collection is approval gated, daily lease first, then three reque
  calls.length=0;assert.equal((await runBursaPersonal({...env,PARETO_EODHD_PERSONAL_APPROVED:"no"},transport,call,now)).status,"NOT_APPROVED");assert.equal(calls.length,0);
  assert.equal((await runBursaPersonal(env,transport,async()=>({status:"ALREADY_ATTEMPTED"}),now)).status,"ALREADY_ATTEMPTED");assert.equal(calls.length,0);
 });
+
+import {readBursaPersonal} from "../web/owner-market.js";
+import {readFileSync} from "node:fs";
+import vm from "node:vm";
+test("owner Bursa reader strips raw history and fails closed for duplicate or unqualified data",()=>{
+ const p=bursaPersonalHistory("5347.KLSE",bars,now)!;
+ const v=readBursaPersonal([{payload:p}],+now);
+ assert.equal(v.status,"CONNECTED");assert.equal(v.rows.length,1);assert.equal(v.rows[0].rawClose,p.rawClose);
+ assert.equal("bars" in v.rows[0],false);
+ assert.equal(readBursaPersonal([{payload:p},{payload:p}],+now).status,"UNAVAILABLE");
+ assert.equal(readBursaPersonal([{payload:{...p,scope:"PUBLIC"}}],+now).status,"UNAVAILABLE");
+ assert.equal(readBursaPersonal([{payload:{...p,rawClose:0}}],+now).status,"UNAVAILABLE");
+ const bad=structuredClone(p);bad.frames[0].bands[1].warmup="INSUFFICIENT";
+ assert.equal(readBursaPersonal([{payload:bad}],+now).status,"UNAVAILABLE");
+});
+test("Bursa personal render requires owner access independent of publicResearch mode",()=>{
+ const p=bursaPersonalHistory("5347.KLSE",bars,now)!;
+ const v=readBursaPersonal([{payload:p}],+now);
+ const s=readFileSync(new URL("../web/app.js",import.meta.url),"utf8");
+ const start=s.indexOf("function bursaPersonalCell("),end=s.indexOf("function bursaDecisionPanel(",start);
+ assert.ok(start>=0&&end>start);
+ const cell=vm.runInNewContext(s.slice(start,end)+";bursaPersonalCell",{esc:String,fmt:(x:unknown)=>x===null?"—":String(x)});
+ assert.match(cell({publicResearch:true,bursaPersonal:v},"MY:5347"),/Sign in/);
+ const rendered=cell({publicResearch:true,bursaPersonalAccess:"OWNER",bursaPersonal:v},"MY:5347");
+ assert.match(rendered,/Raw EOD close/);assert.match(rendered,/Adjusted close/);assert.match(rendered,/20 EMA/);assert.match(rendered,/Stoch RSI D/);assert.match(rendered,/calendar unverified/);
+});
