@@ -17,7 +17,7 @@ export const FRED_SERIES=[
  ["INDPRO","US_IPI_YOY","percent","pc1",1,168],["TCU","US_CAPACITY_UTIL","percent","lin",1,168],["RRSFS","US_REAL_RETAIL_YOY","percent","pc1",1,168],["NEWORDER","US_CORE_CAPGOODS_YOY","percent","pc1",1,168],["M2SL","US_M2_YOY","percent","pc1",1,168],["BUSLOANS","US_CI_LOANS_YOY","percent","pc1",1,168],["HOUST","US_HOUSING_STARTS_YOY","percent","pc1",1,168]
 ] as const;
 type FredSpec=typeof FRED_SERIES[number];
-export const PUBLIC_RATE_SERIES=new Set<string>(["DFII5","DFII7","DFII10","DFII20","DFII30","T5YIE","T10YIE","T5YIFR","DGS5","GS2","EXPINF2YR"]);
+export const PUBLIC_RATE_SERIES=new Set<string>(["DFII5","DFII7","DFII10","DFII20","DFII30","T5YIE","T10YIE","T5YIFR","DGS5","GS2","EXPINF2YR","DFEDTARU"]);
 export type Observation={id:string;value:number;date:string;publishedAt:string;source:string;url:string;unit:string;timeBasis:"OBSERVED_BY_NOT_RELEASE_TIME"};
 // Safe diagnostic codes only: never include URLs (which may contain credentials), response bodies or exception text.
 export class OfficialSourceError extends Error{

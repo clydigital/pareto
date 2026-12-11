@@ -185,6 +185,20 @@ try{
  let bulkStatus=l.marketDue?bulkActivation.status:"NOT_DUE",bulkDetail="";
  if(l.marketDue&&bulkActivation.eligible){try{const b=await collectBulkMarket(market.cache,process.env,fetch);market.cache=b.cache;bulkStatus=b.status;bulkDetail=[b.session,b.reason].filter(Boolean).join(" · ");}catch{bulkStatus="FAILED";bulkDetail="COLLECTOR_EXCEPTION";}}
  await stage("GROUPED_CLOSES",bulkStatus,bulkDetail);
+ // Preserve the admitted market cache and run the existing release-sensitive sources
+ // before optional feeds, SEC enrichment or slower history requests. Same lease,
+ // same source cooldowns; no new schedule or paid market request.
+ let earlyReleaseReceipt:{asOf:string;results:{id:string;status:string;reason?:string}[]} | null=null;
+ if(l.officialDue){
+  const retained=market.cache;
+  try{
+   await writeFile(join(dir,"official-cache.json"),JSON.stringify(retained),{mode:0o600});
+   earlyReleaseReceipt=await officialRefresh(dir,process.env,fetch,()=>new Date(),Math.min(workerStarted+105000,Date.now()+85000),"releases",true);
+   const refreshed=JSON.parse(await readFile(join(dir,"official-cache.json"),"utf8"));if(refreshed.version!==1)throw Error("Invalid release cache");
+   market.cache=refreshed;
+   await stage("RELEASE_PRIORITY",earlyReleaseReceipt.results.length?"CHECKED":"NOT_DUE",earlyReleaseReceipt.results.map(r=>r.id+" "+r.status+(r.reason?" ("+r.reason+")":"")).join(" · "));
+  }catch{market.cache=retained;earlyReleaseReceipt=null;await stage("RELEASE_PRIORITY","FAILED");}
+ }
  // One bounded SEC batch before optional feeds and individual history; no duplicate batch in full refresh.
  let fundamentalsAttempted=false;
  if(l.officialDue&&!recovery){
@@ -216,6 +230,12 @@ try{
   receipt=await officialRefresh(dir,process.env,fetch,()=>new Date(),Math.min(workerStarted+390000,Date.now()+210000),false,fundamentalsAttempted||recovery);
   const refreshed=JSON.parse(await readFile(join(dir,"official-cache.json"),"utf8"));if(refreshed.version!==1)throw Error("Invalid refreshed cache");market.cache=refreshed;}
   catch{market.cache=retained;receipt={asOf:new Date().toISOString(),results:[{id:"official_lane",status:"FAILED"}]};}
+ }
+ // Do not lose the actual early attempt outcomes behind later cached/cooldown entries.
+ if(earlyReleaseReceipt?.results.length){
+  const merged=new Map(earlyReleaseReceipt.results.map(r=>[r.id,r]));
+  for(const r of receipt.results){const earlier=merged.get(r.id);if(!earlier||!["CACHED","RETAINED_UNAVAILABLE","UNAVAILABLE","DEFERRED_TIME_BUDGET"].includes(r.status)||earlier.status==="DEFERRED_TIME_BUDGET")merged.set(r.id,r);}
+  receipt={asOf:receipt.asOf,results:[...merged.values()]};
  }
  if(l.officialDue){try{const e=await collectEcbReference(market.cache,fetch,new Date());market.cache=e.cache;await stage("ECB_REFERENCE_FX",e.status);}catch{await stage("ECB_REFERENCE_FX","FAILED");}}
  if(l.officialDue&&Date.now()-workerStarted<390000){try{const p=await collectPublicOpportunities(market.cache,fetch,new Date());market.cache=p.cache;await stage("PUBLIC_OPPORTUNITIES","CHECKED",Object.entries(p.statuses).map(([k,v])=>k+" "+v).join(" · "));}catch{await stage("PUBLIC_OPPORTUNITIES","FAILED");}}
