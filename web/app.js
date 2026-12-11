@@ -1325,10 +1325,35 @@ function bursaEodComparison(s,id,now=Date.now()){
  if(!gaps.every(Number.isFinite))return {state:"INVALID_VALUATION"};
  return {state:"COMPARABLE",levels,gaps,price:p.rawClose,priceAsOf:p.asOf,valuation:v};
 }
+// Dated, public filing inputs and explicitly hypothetical scenario assumptions.
+ // Not a user-approved valuation, target price, consensus estimate or position.
+function bursaDraftScenario(s,id,now=Date.now()){
+ const asOf="2026-12-11T17:25:00Z",reviewBy="2026-12-25T17:25:00Z";
+ if(now<Date.parse(asOf)||now>=Date.parse(reviewBy))return null;
+ const models={
+  "MY:5347":{basis:"Dividend yield sensitivity",fy:"FY2025",period:"9M FY2026",fyEps:.8186,priorEps:.5312,currentEps:.489,release:"2026-11-26",sources:["https://www.tnb.com.my/suppliers-investors-media-relations/financial-info/group-financial-statistics","https://www.tnb.com.my/announcements/tnbs-9-month-fy2026-prioritises-customers-amid-global-fuel-challenges","https://www.klsescreener.com/v2/announcements/view/11711395","https://financialmarkets.bnm.gov.my/benchmark-yields"],cases:[{eps:.75,payout:.50,yield:.055},{eps:.85,payout:.55,yield:.0475},{eps:.95,payout:.60,yield:.0425}],driver:"Regulated earnings, dividend coverage and capex recovery. Higher payout and lower required yield in the upside case require sustainable cash distributions.",limit:"FY2025 dividend 53 sen; MGS 10Y 3.82% on 10 Dec 2026. Scenario EPS, payout and required yield are analyst stress assumptions, not guidance or WACC. Dividend policy applies to adjusted earnings."},
+  "MY:6742":{basis:"Normalized EPS × P/E sensitivity",fy:"FY2026 preliminary",period:"Q1 FY2027",fyEps:.1958,priorEps:.0586,currentEps:.0531,release:"2026-11-19",sources:["https://www.klsescreener.com/v2/stock/financial-report/6742/2026-06-30","https://www.klsescreener.com/v2/stock/financial-report/6742/2026-09-30","https://www.ytlpowerinternational.com/press-releases/ytl-powers-1st-quarter-revenue-grows-41-to-rm7-5-billion-with-profit-after-tax-of-rm452-million/"],cases:[{eps:.16,pe:12},{eps:.20,pe:16},{eps:.24,pe:20}],driver:"Higher multiple and earnings require actual data-centre occupancy, segment cash conversion and manageable financing; lower case reflects weaker established utility earnings and capex pressure.",limit:"FY preliminary EPS 19.58 sen used consistently with quarterly disclosures; audited figure reported as 19.61 sen but full PDF not retrieved. Multiple assumptions are hypothetical, not peer-comps or SOTP. Segment EV/debt/NCI bridge remains missing."},
+  "MY:5141":{basis:"Cyclically normalized EPS × P/E sensitivity",fy:"FY2025 preliminary",period:"9M FY2026",fyEps:.1781,priorEps:.1462,currentEps:.0799,release:"2026-11-19",sources:["https://dayang.listedcompany.com/news.html/id/2597276","https://dayang.listedcompany.com/news.html/id/2635644","https://financialfilings.com/filings/dayang-enterprise-holdings-berhad/interim-quarterly-report/2026/76384978/"],cases:[{eps:.08,pe:8},{eps:.12,pe:10},{eps:.17,pe:12}],driver:"Base assumes modest recovery from trailing earnings; upside approaches FY2025 EPS and requires stronger work-order conversion, vessel utilization and cash receipts.",limit:"Latest reported book value RM1.57/share is a cross-check, not a liquidation floor. Multiples and forward EPS are stress assumptions, not consensus. Contract conversion, normalized margins and working capital must be verified."}
+ };
+ const m=models[id];if(!m)return null;
+ const levels=m.cases.map(c=>c.pe!==undefined?c.eps*c.pe:c.eps*c.payout/c.yield);
+ const ttm=m.fyEps-m.priorEps+m.currentEps;
+ // Reuse exact raw-close and age validation for a personal comparison only,
+ // without writing draft assumptions into the approved valuation collection.
+ const tmp={...s,bursaValuations:[{instrumentId:id,currency:"MYR",status:"CURRENT",low:levels[0],base:levels[1],high:levels[2],asOf,reviewBy}]};
+ const c=bursaEodComparison(tmp,id,now);
+ return {...m,asOf,reviewBy,ttm,levels,gaps:c.state==="COMPARABLE"?c.gaps:null,priceAsOf:c.state==="COMPARABLE"?c.priceAsOf:null};
+}
+function bursaDraftCell(s,id){
+ if(s.bursaPersonalAccess!=="OWNER")return "";
+ const d=bursaDraftScenario(s,id);if(!d)return '<div class="small">Draft sensitivity due / unavailable</div>';
+ const details=d.cases.map((c,i)=>["Low","Base","High"][i]+": EPS RM"+c.eps.toFixed(2)+(c.pe!==undefined?" × "+c.pe+"x P/E":" × "+(c.payout*100).toFixed(0)+"% payout ÷ "+(c.yield*100).toFixed(2)+"% yield")).join("; ");
+ return '<details><summary>Draft sensitivity · not approved</summary><div class="small">'+esc(d.basis)+' · trailing EPS RM '+d.ttm.toFixed(4)+'<br>'+esc(d.period)+' · released '+esc(d.release)+'</div>'+d.levels.map((x,i)=>'<div class="small">'+["Low","Base","High"][i]+' RM '+fmt(x)+(d.gaps?' · '+pct(d.gaps[i]):'')+'</div>').join("")+(d.priceAsOf?'<div class="small">Illustrative gap vs raw EOD '+esc(d.priceAsOf)+' · not live</div>':"")+'<p class="small">'+esc(details)+'</p><p class="small">'+esc(d.driver)+'</p><p class="small">'+esc(d.limit)+' Approximate trailing EPS sums periods; share-count changes and one-offs not reconciled.</p><p class="small">Review by '+esc(d.reviewBy.slice(0,10))+' · '+d.sources.map((url,i)=>'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">Source '+(i+1)+'</a>').join(" · ")+'</p></details>';
+}
 function bursaValuationCell(s,id){
  if(s.bursaPersonalAccess!=="OWNER")return '<span class="small">Sign in for private valuation</span>';
  const c=bursaEodComparison(s,id),v=c.valuation;
- if(c.state!=="COMPARABLE")return '<span class="small">'+esc(({NOT_CONNECTED:"Not connected",NO_VALUATION:"No sourced valuation",REVIEW_DUE:"Valuation review due",INVALID_VALUATION:"Valuation not qualified",QUOTE_REQUIRED:"Dated EOD close required",QUOTE_AGED:"Close older than 4 calendar days"})[c.state]??"Unavailable")+'</span>';
+ if(c.state!=="COMPARABLE")return '<span class="small">'+esc(({NOT_CONNECTED:"Not connected",NO_VALUATION:"No approved valuation",REVIEW_DUE:"Valuation review due",INVALID_VALUATION:"Valuation not qualified",QUOTE_REQUIRED:"Dated EOD close required",QUOTE_AGED:"Close older than 4 calendar days"})[c.state]??"Unavailable")+'</span>'+bursaDraftCell(s,id);
  return ["Low","Base","High"].map((label,i)=>'<div class="small">'+label+' RM '+fmt(c.levels[i])+' · <span class="'+tone(c.gaps[i])+'">'+pct(c.gaps[i])+'</span></div>').join("")+'<div class="small">Versus raw EOD close · '+esc(c.priceAsOf)+' · not live<br>Valuation '+esc(v.asOf.slice(0,10))+' · review by '+esc(v.reviewBy.slice(0,10))+'</div><details><summary>Method &amp; assumptions</summary><p>'+esc(v.method)+'</p><p>'+esc(v.assumptions)+'</p><a href="'+esc(v.sourceUrl)+'" target="_blank" rel="noopener noreferrer">Source</a></details>';
 }
 function bursaDecisionReadiness(s,now=Date.now()){
