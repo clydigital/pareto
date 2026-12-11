@@ -1330,10 +1330,26 @@ function bursaDecisionReadiness(s,now=Date.now()){
   return {id,name,url,current:current.length,state:current.length?"CURRENT FUNDAMENTAL REVIEW":latest.size?"REVIEW DUE":"NO ADMITTED REVIEW",valuation:!i?"Not connected":!valuation?i.valuation?"Review due":"No sourced valuation":!price?"Exact MYR price missing":"Sourced range available"};
  });
 }
+// Public research and the owner overlay coexist; publicResearch is true even
+// while signed in. The personal access marker comes only from owner-market.js.
+function bursaPersonalCell(s,id){
+ if(s.bursaPersonalAccess!=="OWNER")return '<span class="small">Sign in for personal EOD history</span>';
+ const row=s.bursaPersonal?.rows?.find(r=>r.instrumentId===id);
+ if(!row)return '<span class="small">'+esc(s.bursaPersonal?.status==="NO_DATA"?"No stored history":"Private history unavailable")+'</span>';
+ const daily=row.frames.find(f=>f.frame==="D"),age=Math.max(row.ageDays,(Date.parse(new Date(Date.now()+8*3600000).toISOString().slice(0,10))-Date.parse(row.asOf))/86400000);
+ const bandCell=(f,n)=>{
+  const b=f.bands.find(x=>x.period===n);
+  if(!b||b.warmup==="INSUFFICIENT")return '<div class="small">'+n+' EMA · insufficient</div>';
+  const side=f.adjustedClose>b.ema?"Above":f.adjustedClose<b.ema?"Below":"At";
+  return '<div class="small"><b>'+n+' EMA · '+fmt(b.ema)+'</b> · '+side+'<br>SD band '+fmt(b.lower)+'–'+fmt(b.upper)+'<br>'+esc(b.warmup==="READY"?"Warmup ready":"Short warmup")+' · '+f.sampleCount+'/'+b.requiredReadySamples+'</div>';
+ };
+ return '<b>RM '+fmt(row.rawClose)+'</b><div class="small">Raw EOD close · '+esc(row.asOf)+(age>6?' · aged':'')+'</div><div class="small">EODHD · personal only · calendar unverified</div>'+
+ '<details><summary>D/W EMA &amp; Stoch RSI</summary>'+row.frames.map(f=>'<div class="small"><b>'+esc(f.frame)+' · '+esc(f.asOf??"Unavailable")+'</b><br>Adjusted close '+fmt(f.adjustedClose)+'</div>'+bandCell(f,20)+bandCell(f,50)+'<div class="small">Stoch RSI D · '+fmt(f.stochRsiD)+'</div>').join("")+'</details>';
+}
 function bursaDecisionPanel(s){
  const rows=bursaDecisionReadiness(s).filter(r=>!search||(r.name+" "+r.id).toLowerCase().includes(search.toLowerCase()));
  if(!rows.length)return "";
- return card("Bursa · valuation readiness",table(["Issuer / code","Research status","Exact MYR quote","Valuation range / observed gap","Native technical data"],rows.map(r=>['<a href="'+esc(r.url)+'" target="_blank" rel="noopener noreferrer">'+esc(r.name)+'</a><div class="small">'+esc(r.id.slice(3))+'</div>',esc(r.state)+(r.current?' · '+r.current+" horizon(s)":""),bursaQuoteCell(s,r.id.slice(3)),bursaValuationCell(s,r.id),"Not connected"])), "Fixed research scope, not holdings. Missing evidence is not a buy or sell decision. Use exact MYR listing prices and issuer-specific cash economics before any valuation-gap decision. iSaham raw prices retire 6 Jan 2027 (MYT); no automatic migration or new paid plan.");
+ return card("Bursa · valuation readiness",table(["Issuer / code","Research status","Exact MYR quote","Valuation range / observed gap","Personal EOD & technical context"],rows.map(r=>['<a href="'+esc(r.url)+'" target="_blank" rel="noopener noreferrer">'+esc(r.name)+'</a><div class="small">'+esc(r.id.slice(3))+'</div>',esc(r.state)+(r.current?' · '+r.current+" horizon(s)":""),bursaQuoteCell(s,r.id.slice(3)),bursaValuationCell(s,r.id),bursaPersonalCell(s,r.id)])), "Fixed research scope, not holdings. Missing evidence is not a buy or sell decision. Use exact MYR listing prices and issuer-specific cash economics before any valuation-gap decision. Personal EODHD observations are available only to the signed-in owner; adjusted indicators and unverified exchange-calendar continuity do not establish trading signals. iSaham raw prices retire 6 Jan 2027 (MYT).");
 }
 function powerEvidenceDrawer(label,body){return '<details class="card"><summary><b>'+esc(label)+'</b></summary>'+body+'</details>';}
 function psPage(){
