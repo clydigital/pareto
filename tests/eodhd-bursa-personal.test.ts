@@ -20,3 +20,19 @@ test("Bursa model rejects wrong listing, incomplete current day, duplicates and 
  const short=bursaPersonalHistory("6742.KLSE",bars.slice(-150),now)!;
  assert.equal(short.frames[0].bands[1].warmup,"SHORT_WARMUP");assert.equal(short.frames[0].bands[3].warmup,"INSUFFICIENT");
 });
+
+import {runBursaPersonal} from "../jobs/bursa-personal.ts";
+test("personal collection is approval gated, daily lease first, then three requests and readback",async()=>{
+ const calls:string[]=[],env={PARETO_EODHD_PERSONAL_APPROVED:"yes",EODHD_API_KEY:"fixture-secret",GITHUB_EVENT_NAME:"schedule"};
+ const transport=(async(input:URL|string)=>{const u=new URL(String(input));calls.push(u.pathname);return Response.json(u.pathname.endsWith("/user")?{apiRequests:3,dailyRateLimit:20,apiRequestsDate:"2026-12-12"}:bars);}) as typeof fetch;
+ const call=async(op:string,args?:Record<string,unknown>)=>{calls.push(op);
+  if(op==="bursa_reserve")return {status:"RESERVED",lease:"11111111-1111-4111-8111-111111111111"};
+  if(op==="bursa_commit"){assert.equal((args?.rows as any[]).length,3);assert.ok((args?.rows as any[]).every(x=>x.scope==="PERSONAL_ONLY"));return {status:"STORED",rows:3};}
+  return {status:"STORED",rows:3,stored:3};
+ };
+ const x=await runBursaPersonal(env,transport,call,now);
+ assert.equal(x.status,"STORED");assert.deepEqual(calls,["bursa_reserve","/api/user","/api/eod/5347.KLSE","/api/eod/6742.KLSE","/api/eod/5141.KLSE","bursa_commit","bursa_check"]);
+ assert.ok(!JSON.stringify(x).includes("adjusted_close"));
+ calls.length=0;assert.equal((await runBursaPersonal({...env,PARETO_EODHD_PERSONAL_APPROVED:"no"},transport,call,now)).status,"NOT_APPROVED");assert.equal(calls.length,0);
+ assert.equal((await runBursaPersonal(env,transport,async()=>({status:"ALREADY_ATTEMPTED"}),now)).status,"ALREADY_ATTEMPTED");assert.equal(calls.length,0);
+});
