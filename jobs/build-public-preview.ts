@@ -1,4 +1,4 @@
-import {mkdir,copyFile,writeFile,access} from "node:fs/promises";
+import {mkdir,copyFile,writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {createHash} from "node:crypto";
 import {stripTypeScriptTypes} from "node:module";
@@ -6,7 +6,7 @@ import {readModel} from "../web/read-model.ts";
 // No data paths, provider calls or process.env credentials. Build only a blank
 // read model to demonstrate page structure on a public static host.
 const dir="dist-preview";await mkdir(join(dir,"api"),{recursive:true});
-for(const name of ["style.css","hotpicks-widget.html","app.js","traders-reality.jpg","hosted-config.js","hosted-reader.js","owner-market.js","collection-schedule.js","hosted-pkce.js","calendar-bootstrap.js","calendar-values.js","provider-calendar.js","biquote-public.js","shared-creator-feed.js","research-report-index.js","attention-findings.js","portfolio-archive.js","power-stack-review.js","shared-market.js"])await copyFile(join("web",name),join(dir,name));
+for(const name of ["style.css","hotpicks-widget.html","app.js","traders-reality.jpg","hosted-config.js","hosted-reader.js","owner-market.js","collection-schedule.js","hosted-pkce.js","calendar-bootstrap.js","calendar-values.js","cpi-release.js","provider-calendar.js","biquote-public.js","shared-creator-feed.js","research-report-index.js","attention-findings.js","portfolio-archive.js","power-stack-review.js","shared-market.js"])await copyFile(join("web",name),join(dir,name));
 const {readFile}=await import("node:fs/promises");
 // Reuse the actual validation contracts in the browser; build contains code only.
 for(const [source,dest] of [["contracts/market-bias.ts","market-bias.js"],["research/edition-contract.ts","edition-contract.js"],["web/hosted-edition.ts","hosted-edition.js"],["research/thesis-change.ts","thesis-change.js"]]){
@@ -29,12 +29,7 @@ async function versionModule(name:string):Promise<string>{
  visiting.add(name);
  let source=await readFile(join(dir,name),"utf8");
  const imports=[...source.matchAll(/(?:\bfrom\s*|\bimport\s*)["']\.\/([A-Za-z0-9_-]+\.js)["']/g)];
- // Resolve browser-only sibling modules recursively, rather than requiring
- // every new dependency to be manually added to the static asset allowlist.
- // The import grammar above limits names to flat local JavaScript basenames.
- for(const [,dependency] of imports){
-  try{await access(join(dir,dependency));}catch{await copyFile(join("web",dependency),join(dir,dependency));}
- }
+
  for(const match of imports){
   const dependency=match[1],v=await versionModule(dependency);
   source=source.replaceAll('"./'+dependency+'"','"./'+dependency+'?v='+v+'"').replaceAll("'./"+dependency+"'","'./"+dependency+"?v="+v+"'");
