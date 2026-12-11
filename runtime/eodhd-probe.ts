@@ -29,7 +29,7 @@ export function inspectBursaHistory(raw:unknown,from:string,to:string){
  // 3x sample threshold only; this is not actual EMA convergence or freshness.
  return raw.length>=150?"HISTORY_DEPTH_D20_D50_CANDIDATE":raw.length>=60?"HISTORY_DEPTH_D20_CANDIDATE":"SHORT_HISTORY";
 }
-export async function probeEodhd(env:NodeJS.ProcessEnv,transport:typeof fetch,now=new Date()){
+export async function probeEodhd(env:NodeJS.ProcessEnv,transport:typeof fetch,now=new Date(),accept?:(symbol:string,raw:unknown)=>void){
  const key=env.EODHD_API_KEY?.trim(),checks:{name:string;status:string}[]=[];
  if(!key)return [{name:"EODHD",status:"NO_CREDENTIAL"}];
  if(env.PARETO_PILOT_APPROVED!=="yes")return [{name:"EODHD",status:"NOT_APPROVED"}];
@@ -57,6 +57,7 @@ export async function probeEodhd(env:NodeJS.ProcessEnv,transport:typeof fetch,no
   const status=r.status==="READABLE"?inspectBursaHistory(r.data,from,to):r.status;
   checks.push({name:symbol,status});
   if(!["HISTORY_DEPTH_D20_D50_CANDIDATE","HISTORY_DEPTH_D20_CANDIDATE","SHORT_HISTORY"].includes(status))break;
+  if(accept)accept(symbol,r.data);
   // Optional diagnostic calculation: report qualification categories, not prices,
   // bands, oscillator values, underlying history or account details.
   if(env.PARETO_EODHD_TECHNICAL_PROBE==="yes"){
