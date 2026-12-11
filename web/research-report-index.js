@@ -34,12 +34,15 @@ export function compareReportLog(a,b){
 }
 const marketProxies={SPX:"SPY",NDX:"QQQ",SEMIS:"SMH",XAUUSD:"GLD",USDJPY:null,EURUSD:null};
 const marketNames={SPX:"S&P 500",NDX:"Nasdaq 100",SEMIS:"Semiconductors",XAUUSD:"Gold",USDJPY:"USD/JPY",EURUSD:"EUR/USD"};
+// Explicit Bursa issuer scope: numeric exchange codes, never US aliases.
+export const MY_EQUITY_CODES=Object.freeze({"MY:5347":"TENAGA","MY:6742":"YTLPOWR","MY:5141":"DAYANG"});
+export const equityReviewIdentity=x=>typeof x==="string"&&(/^US:[A-Z][A-Z0-9.-]{0,15}$/.test(x)&&!["US:TNB","US:TENAGA","US:YTLPOWR","US:YTLPOWER","US:DAYANG","US:XAUUSD"].includes(x)||Object.hasOwn(MY_EQUITY_CODES,x));
 const horizons=new Set(["1–5 sessions","2–6 weeks","3–6 months"]);
 const stances=new Set(["CAUTION","MIXED","RECOVERY_TEST","STRENGTH_TEST","FINANCING_REVIEW","FUNDAMENTAL_REVIEW"]);
 const stamp=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(x)?Date.parse(x):NaN;
 function parseReview(x,now){
  if(!x||!["MARKET","EQUITY"].includes(x.kind)||typeof x.instrument!=="string"||
-   (x.kind==="MARKET"?!Object.hasOwn(marketProxies,x.instrument):!/^US:[A-Z][A-Z0-9.-]{0,15}$/.test(x.instrument))||
+   (x.kind==="MARKET"?!Object.hasOwn(marketProxies,x.instrument):!equityReviewIdentity(x.instrument))||
    !horizons.has(x.horizon)||!stances.has(x.stance)||!["LOW","MEDIUM"].includes(x.confidence)||
    !bounded(x.observation,120)||!bounded(x.thesis,500)||!bounded(x.countercase,500)||!bounded(x.trigger,500)||!bounded(x.limitations,500))return null;
  const as=stamp(x.asOf),by=stamp(x.reviewBy);
@@ -47,6 +50,7 @@ function parseReview(x,now){
  return {kind:x.kind,instrument:x.instrument,horizon:x.horizon,stance:x.stance,confidence:x.confidence,observation:x.observation,thesis:x.thesis,countercase:x.countercase,trigger:x.trigger,limitations:x.limitations,asOf:x.asOf,reviewBy:x.reviewBy};
 }
 function technicalRead(c,s,now){
+ if(c.kind==="EQUITY"&&Object.hasOwn(MY_EQUITY_CODES,c.instrument))return {state:"UNAVAILABLE",label:MY_EQUITY_CODES[c.instrument]+" · Bursa native history not connected; fundamental review only"};
  const proxy=c.kind==="MARKET"?marketProxies[c.instrument]:c.instrument.slice(3);
  if(!proxy)return {state:"UNAVAILABLE",label:"Exact technical series not connected"};
  const age=now-Date.parse(s.generatedAt);
@@ -70,7 +74,7 @@ export function reviewQueueState(reports,snapshot,now=Date.now()){
   items.sort((a,b)=>Date.parse(b.asOf)-Date.parse(a.asOf)||b.report_day.localeCompare(a.report_day)||a.marker.localeCompare(b.marker));
   const c=items[0],conflict=items.some(x=>x!==c&&Date.parse(x.asOf)===Date.parse(c.asOf)&&signature(x)!==signature(c));
   if(conflict){conflicts.push({kind:c.kind,instrument:c.instrument,horizon:c.horizon,asOf:c.asOf,markers:[...new Set(items.filter(x=>Date.parse(x.asOf)===Date.parse(c.asOf)).map(x=>x.marker))].sort()});return [];}
-  return [{...c,label:c.kind==="MARKET"?marketNames[c.instrument]:c.instrument.slice(3),status:Date.parse(c.reviewBy)<=now?"REVIEW_DUE":"DRAFT",technical:technicalRead(c,snapshot,now)}];
+  return [{...c,label:c.kind==="MARKET"?marketNames[c.instrument]:MY_EQUITY_CODES[c.instrument]??c.instrument.slice(3),status:Date.parse(c.reviewBy)<=now?"REVIEW_DUE":"DRAFT",technical:technicalRead(c,snapshot,now)}];
  }).sort((a,b)=>Date.parse(b.asOf)-Date.parse(a.asOf));
  return {reviews,conflicts,invalidReports:reports.filter(r=>r.review_validation==="INVALID").map(r=>r.marker)};
 }
