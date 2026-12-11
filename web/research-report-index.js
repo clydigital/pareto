@@ -123,7 +123,7 @@ export function createReadCache(clock=()=>new Date().toISOString()){
 }
 
 // Expected research deliveries, distinct from scheduler execution. MYT has no DST.
-// Mirrors the five saved schedules verified on 12 Dec 2026. Any cadence change
+// Historical slots retained for the pre-cutover audit. Any cadence change
 // must update this contract and its fixture; no missing-report inference before cutover.
 export const RESEARCH_DELIVERY_CADENCE=Object.freeze([
  {lane:"EVENTS",label:"Material Events",prefix:"ME",times:["07:35","19:35"]},
@@ -142,6 +142,11 @@ export function expectedResearchDeliveries(now=Date.now()){
   for(const {lane,label,prefix,times} of RESEARCH_DELIVERY_CADENCE)for(const time of times){
    // Events has Mon-Fri both, Sat AM and Sun PM (saved weekly BYSETPOS).
    if(lane==="EVENTS"&&(weekday===6&&time==="19:35"||weekday===0&&time==="07:35"))continue;
+   // Balanced Work cadence effective 12 Dec MYT; do not erase earlier misses.
+   if(day>="2026-12-12"){
+    if(lane==="MACRO"&&(time==="14:55"||weekday===0||weekday===6&&time!=="11:35"))continue;
+    if(lane==="INVESTIGATION"&&(time==="15:25"||weekday===6||weekday===0&&time!=="21:25"))continue;
+   }
    const at=Date.parse(day+"T"+time+":00+08:00");
    if(at<researchCutover||at+researchGrace>now||at+researchGrace<=now-researchDay)continue;
    slots.push({lane,label,day,time,at,marker:prefix+"-"+day.replaceAll("-","")+"-"+time.replace(":","")});
