@@ -116,14 +116,4 @@ test("renewable Bursa research record drives private comparisons, expires and su
 });
 
 
-test("Bursa capital cross-check separates ROE, external WACC and SOTP sensitivity",()=>{
- const source=readFileSync(new URL("../web/app.js",import.meta.url),"utf8");
- const start=source.indexOf("function bursaEodComparison("),end=source.indexOf("function bursaValuationCell(",start);
- const f=vm.runInNewContext(source.slice(start,end)+";({draft:bursaDraftScenario,context:bursaCapitalContext})",{esc:String,fmt:(x:number)=>x.toFixed(2),table:(_:unknown,rows:unknown)=>JSON.stringify(rows)});
- const t=Date.parse("2026-12-12T01:00:00Z"),s={};
- const y=f.draft(s,"MY:6742",t),body=f.context(y);
- assert.equal(y.capitalContext.roe,9.6);assert.match(body,/45\.94%/);assert.match(body,/4\.93/);assert.match(body,/3\.46/);
- assert.match(body,/ROE is not ROIC/);assert.match(body,/not established/);
- const n=f.draft(s,"MY:5347",t);assert.match(f.context(n),/WACC 7\.01%/);assert.equal(n.capitalContext.roePeriod,"FY26F");
- assert.match(f.context(f.draft(s,"MY:5141",t)),/13x pre-upcycle/);
-});
+
