@@ -1282,7 +1282,33 @@ async function requestBursaQuote(symbol){
 function bursaQuoteCell(s,symbol){
  if(s.publicResearch||!window.paretoIsSignedIn?.()||typeof window.paretoRequestQuote!=="function")return '<span class="small">Owner-only quote · sign in</span>';
  const q=bursaQuoteState.get(symbol),o=q?.observation;
- return (o?'<b>RM '+fmt(o.price)+'</b><div class="small">'+esc(o.observedAt)+' · iSaham batch time</div>':"")+(q&&q.status!=="OBSERVATION"?'<div class="small">'+esc(q.status)+(o?' · retained previous observation':'')+'</div>':"")+(q?.pending?'<span class="small">Requesting…</span>':btn("Check quote","bursaquote",symbol));
+ return (o?'<b>RM '+fmt(o.price)+'</b><div class="small">'+esc(o.observedAt)+' · iSaham batch time'+(Date.now()-Date.parse(o.observedAt)>24*3600000?' · aged observation':'')+'</div>':"")+(q&&q.status!=="OBSERVATION"?'<div class="small">'+esc(q.status)+(o?' · retained previous observation':'')+'</div>':"")+(q?.pending?'<span class="small">Requesting…</span>':btn("Check quote","bursaquote",symbol));
+}
+// A batch timestamp is not a verified exchange close or executable quote.
+// Compare only a recent, successful owner-requested observation with an
+// admitted, unexpired same-currency valuation; never mutate portfolio data.
+function bursaValuationComparison(s,id,quote,now=Date.now()){
+ if(s?.publicResearch||s?.portfolio?.status!=="READY"||!/^MY:(5347|6742|5141)$/.test(id))return {state:"NOT_CONNECTED"};
+ const item=s.portfolio.items?.find(i=>i.id===id&&i.market==="MY"&&i.currency==="MYR");
+ if(!item)return {state:"NOT_CONNECTED"};
+ const v=item.valuation;
+ if(!v)return {state:"NO_VALUATION"};
+ const assessed=Date.parse(v.asOf),deadline=Date.parse(v.reviewBy);
+ if(v.status!=="CURRENT"||!Number.isFinite(deadline)||deadline<=now)return {state:"REVIEW_DUE"};
+ if(v.instrumentId!==id||v.currency!=="MYR"||!Number.isFinite(assessed)||assessed>now||deadline<=assessed||![v.low,v.base,v.high].every(x=>Number.isFinite(x)&&x>0)||v.low>v.base||v.base>v.high)return {state:"INVALID_VALUATION"};
+ if(quote?.status!=="OBSERVATION"||quote.pending||!quote.observation)return {state:"QUOTE_REQUIRED"};
+ const o=quote.observation,at=Date.parse(o.observedAt),retrieved=Date.parse(o.retrievedAt);
+ if(o.symbol!==id.slice(3)||o.source!=="iSaham"||!Number.isFinite(o.price)||o.price<=0||!Number.isFinite(at)||!Number.isFinite(retrieved)||at>retrieved+60000||retrieved>now+60000||at>now+60000)return {state:"QUOTE_REQUIRED"};
+ if(now-at>24*3600000)return {state:"QUOTE_AGED"};
+ const gaps=[v.low,v.base,v.high].map(x=>(x/o.price-1)*100);
+ if(!gaps.every(Number.isFinite))return {state:"INVALID_VALUATION"};
+ return {state:"COMPARABLE",gaps,levels:[v.low,v.base,v.high],observedAt:o.observedAt,assessedAt:v.asOf,reviewBy:v.reviewBy};
+}
+function bursaValuationCell(s,id){
+ if(s.publicResearch||!window.paretoIsSignedIn?.())return '<span class="small">Private valuation</span>';
+ const c=bursaValuationComparison(s,id,bursaQuoteState.get(id.slice(3)));
+ if(c.state!=="COMPARABLE")return '<span class="small">'+esc(({NOT_CONNECTED:"Not connected",NO_VALUATION:"No sourced valuation",REVIEW_DUE:"Valuation review due",INVALID_VALUATION:"Valuation not qualified",QUOTE_REQUIRED:"Successful exact MYR quote required",QUOTE_AGED:"Batch observation older than 24 hours"})[c.state]??"Unavailable")+'</span>';
+ return ["Low","Base","High"].map((label,i)=>'<div class="small">'+label+' RM '+fmt(c.levels[i])+' · <span class="'+tone(c.gaps[i])+'">'+pct(c.gaps[i])+'</span></div>').join("")+'<div class="small">Versus observed batch price · not live<br>Valuation '+esc(c.assessedAt.slice(0,10))+' · review by '+esc(c.reviewBy.slice(0,10))+'</div>';
 }
 function bursaDecisionReadiness(s,now=Date.now()){
  const roster=[["MY:5347","TENAGA","https://www.tnb.com.my/suppliers-investors-media-relations/financial-info/"],["MY:6742","YTLPOWR","https://www.ytlpowerinternational.com/press-releases-archive/"],["MY:5141","DAYANG","https://dayang.listedcompany.com/financial_calendar.html"]];
@@ -1303,7 +1329,7 @@ function bursaDecisionReadiness(s,now=Date.now()){
 function bursaDecisionPanel(s){
  const rows=bursaDecisionReadiness(s).filter(r=>!search||(r.name+" "+r.id).toLowerCase().includes(search.toLowerCase()));
  if(!rows.length)return "";
- return card("Bursa · valuation readiness",table(["Issuer / code","Research status","Exact MYR quote","Valuation readiness","Native technical data"],rows.map(r=>['<a href="'+esc(r.url)+'" target="_blank" rel="noopener noreferrer">'+esc(r.name)+'</a><div class="small">'+esc(r.id.slice(3))+'</div>',esc(r.state)+(r.current?' · '+r.current+" horizon(s)":""),bursaQuoteCell(s,r.id.slice(3)),esc(r.valuation),"Not connected"])), "Fixed research scope, not holdings. Missing evidence is not a buy or sell decision. Use exact MYR listing prices and issuer-specific cash economics before any valuation-gap decision.");
+ return card("Bursa · valuation readiness",table(["Issuer / code","Research status","Exact MYR quote","Valuation range / observed gap","Native technical data"],rows.map(r=>['<a href="'+esc(r.url)+'" target="_blank" rel="noopener noreferrer">'+esc(r.name)+'</a><div class="small">'+esc(r.id.slice(3))+'</div>',esc(r.state)+(r.current?' · '+r.current+" horizon(s)":""),bursaQuoteCell(s,r.id.slice(3)),bursaValuationCell(s,r.id),"Not connected"])), "Fixed research scope, not holdings. Missing evidence is not a buy or sell decision. Use exact MYR listing prices and issuer-specific cash economics before any valuation-gap decision.");
 }
 function powerEvidenceDrawer(label,body){return '<details class="card"><summary><b>'+esc(label)+'</b></summary>'+body+'</details>';}
 function psPage(){
