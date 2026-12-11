@@ -147,7 +147,7 @@ export function planHostedMarket(cache:unknown,now:Date){
  // slots for validated, stale core histories (including frozen-universe names).
  // Prioritize oldest attempts; an explicit failed overlap gets a tie break.
  // Preserve at least one non-core history slot and all existing quote slots.
- const coreDue=h.filter(j=>nativeRepairs.has(j.symbol)&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000)).sort((a,b)=>order(a,b)||Number(obj(p.history[b.symbol]).reconciliationRequired===true)-Number(obj(p.history[a.symbol]).reconciliationRequired===true));
+ const coreDue=h.filter(j=>nativeRepairs.has(j.symbol)&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000)).sort((a,b)=>last(a)===last(b)?Number(obj(p.history[b.symbol]).reconciliationRequired===true)-Number(obj(p.history[a.symbol]).reconciliationRequired===true)||order(a,b):order(a,b));
  const coreBudget=Math.min(3,Math.max(0,plan.filter(j=>j.lane==="history").length-1));
  const preferred=coreDue.slice(0,coreBudget);
  for(const j of preferred){
