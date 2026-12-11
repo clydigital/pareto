@@ -29,3 +29,27 @@ test("critical macro gaps and pending creators are targeted without a blanket re
  assert.ok(r.some((x:any)=>x.area==="Macro metric breadth"&&x.priority==="P2"));
  assert.ok(r.some((x:any)=>x.area==="Creator transcript backlog"&&x.priority==="P2"));
 });
+
+test("health groups keep normal access, quant qualification and no-setup outcomes out of critical incidents",()=>{
+ const groups=vm.runInNewContext(app.slice(app.indexOf("function decisionHealthGroups("),app.indexOf("function decisionGapPanel("))+"\ndecisionHealthGroups",{}) as Function;
+ const rows=[{area:"Exchange technicals",priority:"P1",cause:"ACCESS"},{area:"Quant Lab",priority:"P0",cause:"CALCULATION"},{area:"Hotpicks",priority:"P2",cause:"QUALIFICATION"},{area:"Market collection",priority:"P0",cause:"FRESHNESS"},{area:"Collector scheduling",priority:"P1",cause:"ACQUISITION"}];
+ const g=groups(rows);
+ for(const k of ["core","review","qualification","access","background"])assert.equal(g[k].length,1,k);
+});
+test("native recovery and delayed scheduler are independently detected only in authorized evidence",()=>{
+ const expectedSession="2026-12-07",u={session:expectedSession,rows:[{symbol:"SPY",session:expectedSession,historySession:expectedSession,basis:"NATIVE_HISTORY"},{symbol:"QQQ",session:expectedSession,historySession:expectedSession,basis:"PROVISIONAL_CLOSE_BRIDGE"}]};
+ const s={expectedSession,universeDaily:u,collectionWatchdog:{status:"MISSED_OR_DELAYED",expectedSlot:"2026-12-07T01:35:00Z"}};
+ const r=gaps(s),core=r.find((x:any)=>x.area==="Core EMA histories");
+ assert.ok(core.evidence.includes("9/10"));assert.ok(core.evidence.includes("QQQ"));assert.ok(r.some((x:any)=>x.area==="Collector scheduling"));
+ const anon=gaps({...s,publicResearch:true});
+ assert.ok(!anon.some((x:any)=>["Core EMA histories","Collector scheduling"].includes(x.area)));
+});
+test("expired conflicting Hotpicks remains a conflict, not merely a due review",()=>{
+ const r=gaps({expectedSession:"2026-12-07",hotpicksV2:{watches:{state:"CONFLICT",validUntil:"2026-12-01",rows:[]}}});
+ assert.ok(r.some((x:any)=>x.area==="Hotpicks"&&x.priority==="P0"&&x.state==="CONFLICT"));
+});
+test("health leads with decision triage and preserves expandable diagnostics",()=>{
+ const code=app.slice(app.indexOf("function health(){"),app.indexOf("const descriptions="));
+ assert.ok(code.includes("return decisionGapPanel(snapshot,true)+counts"));
+ for(const title of ["Scheduled execution and source receipts","Research delivery and qualification","Instrument and provider diagnostics","Supporting source diagnostics"])assert.ok(code.includes('overviewEvidenceGroup("'+title+'"'));
+});

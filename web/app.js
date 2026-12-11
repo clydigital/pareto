@@ -1283,11 +1283,22 @@ function decisionGapRows(s,now=Date.now()){
  const out=[],day=86400000,list=x=>Array.isArray(x)?x:[],clock=x=>typeof x==="string"&&Number.isFinite(Date.parse(x))&&Date.parse(x)<=now?Date.parse(x):null;
  const add=(area,priority,cause,state,evidence,action,page)=>out.push({area,priority,cause,state,evidence,action,page});
  const c=s.collectionSummary,expected=s.expectedSession;
+ // Owner-only technical diagnostics are independent of the public close count.
+ // Require exact session/native provenance; a close bridge is not a repair.
+ const authorized=!s.publicResearch||!!s.privateMarket,u=authorized?s.universeDaily:null;
+ if(u&&expected&&u.session===expected&&Array.isArray(u.rows)){
+  const core=["SPY","QQQ","SMH","GLD","RSP","IWM","HYG","LQD","UUP","TLT"];
+  const missing=core.filter(symbol=>!u.rows.some(r=>r.symbol===symbol&&r.session===expected&&r.historySession===expected&&r.basis==="NATIVE_HISTORY"));
+  if(missing.length)add("Core EMA histories","P1","CALCULATION","NATIVE RECOVERY DUE",missing.length+"/"+core.length+" core histories not native for "+expected+" · "+missing.join(", "),"Existing collector: reconcile priority histories within quotas; keep provisional signals separate","ema-scanner");
+ }
+ const w=authorized?s.collectionWatchdog:null;
+ if(w?.status==="MISSED_OR_DELAYED")add("Collector scheduling","P1","ACQUISITION","CHECK REQUIRED","Expected slot "+(w.expectedSlot??"unknown")+"; last attributed slot "+(w.lastScheduledSlot??"unknown"),"Inspect existing scheduled and recovery receipts; a manual commit does not satisfy unattended acceptance","data-health");
+
  if(!expected)add("Market session","P0","ACQUISITION","UNKNOWN","Expected completed session not established","Check market calendar and collector","data-health");
  else if(!c&&s.publicResearch&&!s.privateMarket)add("Market collection","P1","ACCESS","UNKNOWN","Private collection metadata unavailable","Check Data Health; no assumption of stale exchange data","data-health");
  else if(c&&c.session!==expected)add("Market collection","P0","FRESHNESS","REVIEW DUE","Stored "+c.session+"; expected "+expected,"Refresh existing completed-session collector","data-health");
  else if(c&&Number.isSafeInteger(c.prices)&&Number.isSafeInteger(c.priceTotal)&&c.prices<c.priceTotal)add("Market collection","P1","ACQUISITION","PARTIAL",c.prices+"/"+c.priceTotal+" completed closes","Investigate uncovered instruments only","data-health");
- if(s.publicResearch&&!s.privateMarket)add("Exchange technicals","P1","ACCESS",s.marketAccess==="READ_FAILED"?"READ FAILED":"OWNER ACCESS REQUIRED","Public coverage is not evidence of missing private history","Connect authorized data or retry existing reader","ema-scanner");
+ if(s.publicResearch&&!s.privateMarket)add("Exchange technicals","P1","ACCESS",["READ_FAILED","SESSION_MISMATCH","AUTH_FAILED"].includes(s.marketAccess)?s.marketAccess.replaceAll("_"," "):"OWNER ACCESS REQUIRED","Public coverage is not evidence of missing private history","Connect authorized data or retry existing reader","ema-scanner");
  const horizonRows=list(s.biases).flatMap(b=>list(b.horizons).map(h=>({b,h})));
  const gaps=horizonRows.filter(({h})=>h.status!=="CURRENT"||!h.assessment||(h.assessment.reviewBy&&(!(Number.isFinite(Date.parse(h.assessment.reviewBy)))||Date.parse(h.assessment.reviewBy)<=now)));
  if(gaps.length||!horizonRows.length)add("Market Compass","P1","QUALIFICATION","REVIEW DUE",gaps.length+"/"+horizonRows.length+" horizons lack current approved judgment"+(gaps.length?" · "+gaps.map(({b,h})=>b.label+" "+h.label).join(", "):""),"Review only unapproved or expired horizons; retain qualitative countercases","overview");
@@ -1310,8 +1321,8 @@ function decisionGapRows(s,now=Date.now()){
  if(pending.length)add("Creator transcript backlog","P2","ACQUISITION","PENDING",pending.length+" discovered videos without usable transcript","Creator lane: prioritize eligible new material videos under existing caps","creator-intelligence");
  const hp=s.hotpicksV2?.watches;
  if(hp){const rows=list(hp.rows),due=rows.filter(r=>r.displayState==="REVIEW_DUE"||Date.parse(r.reviewBy)<=now);
-  if(hp.state==="REVIEW_DUE"||Date.parse(hp.validUntil)<=now||due.length)add("Hotpicks","P1","FRESHNESS","REVIEW DUE",due.length+" watches due; edition "+(hp.asOf??"unknown"),"Recheck dated watches and invalidations","hotpicks");
-  else if(hp.state==="CONFLICT")add("Hotpicks","P0","QUALIFICATION","CONFLICT","Conflicting research editions","Resolve source conflict before using rankings","hotpicks");
+  if(hp.state==="CONFLICT")add("Hotpicks","P0","QUALIFICATION","CONFLICT","Conflicting research editions","Resolve source conflict before using rankings","hotpicks");
+  else if(hp.state==="REVIEW_DUE"||Date.parse(hp.validUntil)<=now||due.length)add("Hotpicks","P1","FRESHNESS","REVIEW DUE",due.length+" watches due; edition "+(hp.asOf??"unknown"),"Recheck dated watches and invalidations","hotpicks");
   else if(rows.length&&!rows.some(r=>r.displayState==="CONDITIONAL_SETUP"))add("Hotpicks","P2","QUALIFICATION","NO QUALIFIED SETUP",rows.length+" watches; no qualified conditional setup (valid outcome)","Check specific promising candidates only; never force a setup","hotpicks");
  }else if(s.publicResearch)add("Hotpicks","P1","PUBLICATION","UNKNOWN","No validated watch edition loaded","Check existing investigation output and reader","hotpicks");
  const q=s.quantReadiness;
@@ -1324,13 +1335,24 @@ function decisionGapRows(s,now=Date.now()){
  return out.sort((a,b)=>a.priority.localeCompare(b.priority));
 }
 /* End freshness triage v1 */
+// Mutually exclusive triage buckets, not a synthetic system-health score.
+// Normal signed-out access, bounded optional evidence and valid no-setup outcomes
+// cannot inflate the actionable incident count. Quant remains a scoped gate.
+function decisionHealthGroups(rows){
+ const groups={core:[],review:[],qualification:[],access:[],background:[]};
+ for(const r of rows){
+  const key=r.cause==="ACCESS"?"access":r.area.startsWith("Quant")?"qualification":r.priority==="P2"?"background":r.priority==="P0"?"core":r.cause==="QUALIFICATION"?"qualification":"review";
+  groups[key].push(r);
+ }
+ return groups;
+}
 function decisionGapPanel(s,expanded=false){
  if(!expanded)return freshnessShortcut(s);
- const rows=decisionGapRows(s),p0=rows.filter(x=>x.priority==="P0").length,p1=rows.filter(x=>x.priority==="P1").length;
- const body='<p class="small">Decision-specific blockers are not system failures. A recent report does not refresh its underlying observations. Review thresholds are advisory, not missed-slot judgments; no acquisition or qualification is triggered.</p>'+table(["Priority / cause","Area / state","Observed gap","Next action"],rows.map(x=>[esc(x.priority+" · "+x.cause),esc(x.area+" · "+x.state),esc(x.evidence),esc(x.action)+" "+btn("Open","page",x.page)]));
- return card("Freshness & decision gaps",'<div class="inside"><p><b>'+p0+' decision blockers · '+p1+' material review items</b> · '+rows.length+' total detected</p>'+(expanded?body:'<details><summary>What needs updating?</summary>'+body+'</details>')+'</div>',"Detection only · existing data, no new provider calls");
+ const rows=decisionGapRows(s),g=decisionHealthGroups(rows);
+ const body=items=>items.length?table(["Area / state","Observed gap","Next action"],items.map(x=>[esc(x.area+" · "+x.state),esc(x.evidence),esc(x.action)+" "+btn("Open","page",x.page)])):empty("No such issues detected in loaded evidence.");
+ const sub=(title,items,open=false)=>'<details class="story-row"'+(open?' open':'')+'><summary><b>'+esc(title)+'</b> · '+items.length+'</summary>'+body(items)+'</details>';
+ return card("Freshness & decision gaps",'<div class="inside"><div class="regime-counts"><span>'+g.core.length+' critical blockers</span><span>'+g.review.length+' acquisition / freshness reviews</span><span>'+g.qualification.length+' scoped qualification gates</span><span>'+g.access.length+' access states</span></div><p class="small">No composite health score. Counts are detected issues, not incident tickets. Missing data, unqualified research, access and a valid no-trade outcome are distinct.</p>'+sub("Critical decision blockers",g.core,!!g.core.length)+sub("Acquisition, calculation & delivery",g.review,!!g.review.length)+sub("Research & Quant qualification",g.qualification)+sub("Access & permissions",g.access)+sub("Background reviews / valid no-setup outcomes",g.background)+'</div>',"Read-only triage · existing collector and research lanes retain their own schedules, quotas and closure tests.");
 }
-
 
 function gapResolutionPanel(s){
  const g=s.gapHistory;
@@ -1340,7 +1362,16 @@ function gapResolutionPanel(s){
 }
 
 function keylessFeedHealth(){if(snapshot.publicResearch)return "";const a=snapshot.keylessSocial,b=snapshot.keylessMacro;if(!a&&!b)return "";const entries=[...Object.entries(a??{}),...Object.entries(b??{})];return card("Keyless research feed health",table(["Source","Status","Attempt UTC","Success UTC"],entries.map(([id,r])=>[esc(id),esc(r?.status??"UNAVAILABLE"),esc(r?.attemptedAt??"Not attempted"),esc(r?.successAt??"No verified retrieval")])),"Source observation time is distinct from acquisition. A successful code deployment is not proof of source coverage.");}
-function health(){return keylessFeedHealth()+decisionGapPanel(snapshot,true)+sentiSenseHealth()+gapResolutionPanel(snapshot)+officialExtensionsPanel()+publicOpportunityPanel()+researchDelivery()+reviewConflictPanel()+card("Research coverage",'<div class="inside"><p>'+snapshot.researchCoverage.current+' / 18 current outlooks · '+snapshot.macro.coverage.available+' / '+snapshot.macro.coverage.total+' macro metrics · '+(snapshot.researchVault?.reports??[]).filter(x=>x.review_validation==="INVALID").length+' rejected review reports · '+(snapshot.thesisChanges?.ledger?.coverage?.conflicts??0)+' ledger conflicts.</p></div>')+creatorQuality(creatorFreshness().active,creatorFreshness().pending.length)+collectionStatusPanel()+technicalRefreshHealth()+automationPanel()+brokerEvidencePanel("market")+card(snapshot.publicResearch?"Public cash-equity / ETF display coverage":"Price versus technical coverage",'<div class="inside"><p>Completed-session prices: <b>'+(snapshot.priceCoverage?.available??snapshot.rows.filter(r=>r.price!==null&&r.session===snapshot.expectedSession).length)+' / '+snapshot.rows.length+'</b> · validated history: <b>'+snapshot.coverage.available+' / '+snapshot.coverage.total+'</b> · all four daily EMA bands ready: <b>'+snapshot.rows.filter(r=>r.session===snapshot.expectedSession&&[20,50,100,200].every(n=>r.scan?.observations?.some(o=>o.frame==="D"&&o.period===n&&o.warmup==="READY"))).length+' / '+snapshot.coverage.total+'</b></p><p>Widgets do not change research coverage. A closing price alone does not establish an EMA or momentum signal.</p></div>')+refreshHealth()+card("Compass quote coverage",table(["Market","Provider","Price","Status","Observed"],snapshot.compassQuotes.map(q=>[esc(q.id),esc(q.provider),fmt(q.price),esc(q.status),esc(q.observedAt??"—")])))+card("Acquisition and calculation",table(["Instrument","Quote status","Quote time","History state","History session","Reason"],snapshot.rows.map(r=>[ticker(r),esc(quoteStatus(r)),esc(quoteTime(r)),stateTag(r),esc(r.session??"—"),esc(r.reason)])))+card("Independent integrations",empty(snapshot.publicResearch?"Public research desk: operational coverage counts are separate from entitled observations. Broker data is indicative. Private market data is not copied into public rows.":snapshot.hostedScope?"Hosted research snapshot. Official collection is scheduled, subject to cooldown and source availability. Market collection uses the existing bounded automatic lane. Shared creator reviews and Work reports are reused. Daily/weekly data and research delivery are the priority; bounded 4H acquisition rotates within the existing budget.":"Local reader: private portfolio, 4H and research edition inputs supported."))}
+function health(){
+ const s=snapshot,rows=s.rows??[],coverage=s.macro?.coverage??{},research=s.researchCoverage??{},cf=creatorFreshness();
+ const counts=card("Coverage · not a health score",'<div class="inside"><p><b>'+esc(research.current??"—")+' / 18 approved current outlooks</b> · '+esc(coverage.available??"—")+' / '+esc(coverage.total??"—")+' macro metrics latest for source cadence.</p><p>'+esc(coverage.lagged??"—")+' lagged · '+esc(coverage.missing??"—")+' missing macro metrics. Missing optional inputs do not establish a critical decision failure.</p></div>');
+ const market=card(s.publicResearch&&!s.privateMarket?"Public cash-equity / ETF display coverage":"Price versus technical coverage",'<div class="inside"><p>Completed-session prices: <b>'+esc(s.priceCoverage?.available??rows.filter(r=>r.price!==null&&r.session===s.expectedSession).length)+' / '+esc(s.priceCoverage?.total??rows.length)+'</b> · validated histories: <b>'+esc(s.coverage?.available??"—")+' / '+esc(s.coverage?.total??"—")+'</b></p><p>A closing price alone does not establish EMA or momentum readiness. Public display rights are separate from private ingestion.</p></div>');
+ return decisionGapPanel(snapshot,true)+counts+collectionStatusPanel()+technicalRefreshHealth()+market+
+ overviewEvidenceGroup("Scheduled execution and source receipts",automationPanel()+refreshHealth()+macroReceiptPanel())+
+ overviewEvidenceGroup("Research delivery and qualification",researchDelivery()+reviewConflictPanel()+gapResolutionPanel(snapshot)+creatorQuality(cf.active,cf.pending.length))+
+ overviewEvidenceGroup("Instrument and provider diagnostics",brokerEvidencePanel("market")+card("Compass quote coverage",table(["Market","Provider","Price","Status","Observed"],(s.compassQuotes??[]).map(q=>[esc(q.id),esc(q.provider),fmt(q.price),esc(q.status),esc(q.observedAt??"—")])))+card("Acquisition and calculation",table(["Instrument","Quote status","Quote time","History state","History session","Reason"],rows.map(r=>[ticker(r),esc(quoteStatus(r)),esc(quoteTime(r)),stateTag(r),esc(r.session??"—"),esc(r.reason)]))))+
+ overviewEvidenceGroup("Supporting source diagnostics",keylessFeedHealth()+sentiSenseHealth()+officialExtensionsPanel()+publicOpportunityPanel());
+}
 const descriptions={hotpicks:"Stocks, FX, indices, commodities and crypto to trade or watch. Curated first; discovery and story angles below.",screener:"Discover ideas from cached market conditions; no request-time data collection.",overview:"A concise read of the market, with evidence one click away.",markets:"Full completed-session US market universe. Technical and indicative data remain separate.","ema-scanner":"Inspect exact completed-bar EMA levels and readiness.",divergences:"Relative performance first; matched observations only.","data-health":"Acquisition, calculation, retrieval and persistence are different things."};
 function marketAccessLine(s,p){
  if(!["markets","ema-scanner","screener","market-conditions"].includes(p))return "";
@@ -1397,8 +1428,8 @@ function financialStressPanel(s){
 }
 /* End financial stress meter v1 */
 function freshnessShortcut(s){
- const rows=decisionGapRows(s),p0=rows.filter(x=>x.priority==="P0").length,p1=rows.filter(x=>x.priority==="P1").length;
- return '<button type="button" data-page="data-health" aria-label="Open Data Health for freshness and decision gaps" class="freshness-shortcut"><span class="small">Freshness &amp; decision gaps</span><br><b>'+p0+' blockers · '+p1+' review items</b><br><span class="small">Data Health →</span></button>';
+ const g=decisionHealthGroups(decisionGapRows(s));
+ return '<button type="button" data-page="data-health" aria-label="Open Data Health for freshness and decision gaps" class="freshness-shortcut"><span class="small">Freshness &amp; decision gaps</span><br><b>'+g.core.length+' critical · '+g.review.length+' review</b><br><span class="small">'+g.qualification.length+' qualification · '+g.access.length+' access</span></button>';
 }
 function render(){const p=pages.find(p=>p.id===page);$("crumb").textContent=p.group+" / "+p.label;$("nav").innerHTML=groups.map(([g,items])=>'<div class="group">'+g+'</div>'+items.map(l=>'<button class="nav '+(page===key(l)?"active":"")+'" data-page="'+key(l)+'">'+l+'</button>').join("")).join("");const head='<div class="head"><div class="eyebrow">Pareto / '+p.group+'</div><div class="page-heading-row"><h1>'+esc(page==="overview"?"Market overview":p.label)+'</h1>'+(snapshot&&page==="overview"?'<div class="overview-shortcuts">'+financialStressShortcut(snapshot)+decisionGapPanel(snapshot)+'</div>':"")+'</div><p>'+esc(descriptions[page]??"Independent research and decision records.")+'</p></div>';if(!snapshot&&page==="hotpicks"){$("content").innerHTML=head+hotpicksPage();return;}if(!snapshot){$("content").innerHTML=head+empty(failure?"Data reader unavailable. Refresh to retry.":"Loading snapshot…");return;}$("content").innerHTML=head+(retainedRefreshAt?'<div class="note">'+(page==="data-health"?'<b>RETAINED SNAPSHOT · refresh unsuccessful</b> · '+esc(retainedRefreshAt):'<b>Previous observations</b> · A newer market assessment is unavailable.')+'</div>':"")+marketAccessLine(snapshot,page)+(["markets","screener","ema-scanner","changes","divergences"].includes(page)?dailyClosePanel(snapshot):"")+(page==="data-health"?'<div class="note">'+esc(snapshot.hostedNotice??"Local source-dated reader")+'</div>':'<p class="small">Latest expected completed session: '+esc(snapshot.expectedSession??"Not established")+'. Quotes and research may have different observation dates.</p>')+({overview:v05Overview,hotpicks:hotpicksPage,markets,screener:screenerPage,"ema-scanner":v05Ema,divergences,"changes":changesPage,"thesis-monitor":thesisPage,"creator-intelligence":creatorPage,"quant-lab":quantPage,"research-tools":toolsPage,"data-health":health}[page]??deferred)();}
 function navigate(p){if(p==="live-markets")p="markets";if(p==="ideas-today")p="hotpicks";if(!pages.some(x=>x.id===p))return;page=p;location.hash=p;search="";creatorDay=null;$("search").value="";$("sidebar").classList.remove("open");if($("drawer").open)$("drawer").close();render();}
