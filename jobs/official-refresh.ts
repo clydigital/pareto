@@ -44,11 +44,12 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  const old=compactOfficialObservations(await loadObject(dir,"official-cache.json",7_000_000)).payload,entries=(old.version===1&&old.entries&&typeof old.entries==="object"&&!Array.isArray(old.entries)?old.entries:{}) as Record<string,CacheEntry>,results: {id:string;status:string;reason?:string}[]=[];
  const retryIds=new Set([...PUBLIC_RATE_SERIES,'us-equity-risk-premium','treasury','treasury-real','jp-cpi','my-cycle-mei','my-cycle-ipi','INDPRO','TCU','RRSFS','NEWORDER','M2SL','BUSLOANS','HOUST','my-fx','my-cpi','my-labour','eia-weekly','eia-stocks-api','de2y','twse-revenue-2330',...Object.keys(BLS_DIRECT).map(s=>'bls-direct-'+s),...recoveryJobs,"DFEDTARU","CPIAUCSL","CPILFESL","CPIAUCSL_MOM","CPILFESL_MOM","PAYEMS","UNRATE","PCEPI","PCEPILFE","PCEPI_MOM","PCEPILFE_MOM","JTSJOL","JTSHIL","JTSTSL"]),retryKey='official-source-attempts',rawRetry=entries[retryKey]?.value;
  const retry:Record<string,string>=rawRetry&&typeof rawRetry==='object'&&!Array.isArray(rawRetry)?Object.fromEntries(Object.entries(rawRetry).filter(([id,v])=>retryIds.has(id)&&typeof v==='string'&&Number.isFinite(Date.parse(v)))) as Record<string,string>:{};
+ const releaseOverrides=new Set<string>();
  const run=async(id:string,ttl:number,fn:()=>Promise<unknown>,upgrade=false)=>{
  const now=clock(),prior=entries[id],age=+now-Date.parse(prior?.checkedAt??"");
  if(prior&&!upgrade&&age>=0&&age<ttl*3600000){results.push({id,status:"CACHED"});return;}
  if(+now>=deadline){results.push({id,status:"DEFERRED_TIME_BUDGET",reason:"RESERVE_PUBLICATION_TIME"});return;}
- if(retryIds.has(id)){const elapsed=+now-Date.parse(retry[id]??"");if(elapsed>=0&&elapsed<ttl*3600000&&!upgrade){results.push({id,status:prior?"RETAINED_UNAVAILABLE":"UNAVAILABLE",reason:"RETRY_COOLDOWN"});return;}retry[id]=now.toISOString();}
+ if(retryIds.has(id)){const elapsed=+now-Date.parse(retry[id]??"");if(elapsed>=0&&elapsed<ttl*3600000&&!(upgrade&&releaseOverrides.has(id))){results.push({id,status:prior?"RETAINED_UNAVAILABLE":"UNAVAILABLE",reason:"RETRY_COOLDOWN"});return;}retry[id]=now.toISOString();}
  try{
  let value=await fn();if(Array.isArray(value)&&!value.length)throw Error("No observations");
  if(id==="treasury"&&prior){const p=prior.value as any,v=value as any;if(Array.isArray(p?.payload)&&Array.isArray(v?.payload)){const oldLast=p.payload.at(-1)?.date,newLast=v.payload.at(-1)?.date;if(oldLast&&newLast&&newLast<oldLast){results.push({id,status:"RETAINED_UNAVAILABLE",reason:"OLDER_REFERENCE_PERIOD"});return;}const byDate=new Map<string,any>(p.payload.map((r:any)=>[r.date,r]));for(const r of v.payload)byDate.set(r.date,{...byDate.get(r.date),...r});value={...v,payload:[...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-1000)};}}
@@ -87,6 +88,7 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  // attempt (including a failure) reinstates cooldown. Never infer an actual from a schedule.
  const releaseCalendar=mergeCalendarBootstrap(mergeOfficial({},{},{},{version:1,entries},clock()).calendar,+clock());
  const urgent=releasePriorityPlan(releaseCalendar.events,clock(),entries,retry);
+ for(const id of urgent)releaseOverrides.add(id);
  const specsByKey=new Map(FRED_SERIES.map(s=>[s[0],s] as const));
  const runFred=async(s:typeof FRED_SERIES[number],upgrade=false)=>{
   const publicRate=PUBLIC_RATE_SERIES.has(s[0]);
