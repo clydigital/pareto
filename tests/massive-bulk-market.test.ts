@@ -1,5 +1,5 @@
 import test from "node:test";import assert from "node:assert/strict";
-import {bulkSessions,parseGroupedDay,readBulkMarket,collectBulkMarket,groupedReleaseDue} from "../collectors/massive-bulk-market.ts";
+import {retainedBulkSessions,BULK_RETAIN_SESSIONS,bulkSessions,parseGroupedDay,readBulkMarket,collectBulkMarket,groupedReleaseDue} from "../collectors/massive-bulk-market.ts";
 const now=new Date("2026-12-05T12:00:00Z"),sessions=bulkSessions(now);
 const raw=(day:string,price=100)=>({status:"OK",adjusted:false,results:[{T:"XLK",c:price,t:Date.parse(day+"T21:00:00Z")},{T:"SPY",c:200,t:Date.parse(day+"T21:00:00Z")},{T:"PRIVATE",c:5,t:Date.parse(day+"T21:00:00Z")}]});
 test("six official sessions skip Thanksgiving and validate grouped price identity",()=>{
@@ -103,4 +103,26 @@ test("connector repair retains real quote observation and expires on the normal 
  assert.equal(r.payload.entries["market-pilot"].value.compass.XAUUSD.payload.last_quote_at,Math.floor(+now/1000)-60);
  assert.equal(r.results.at(-1)?.status,"ACQUIRED");
  assert.throws(()=>importMarketSeed({version:1,entries:{}},{...seed,compassRecords:[{...seed.compassRecords[0],provider:"other"}]},now));
+});
+
+test("retained closes support a rolling quarter without historical requests or relaxed gap checks",async()=>{
+ const dates=retainedBulkSessions(now);
+ assert.equal(dates.length,BULK_RETAIN_SESSIONS);
+ const days=Object.fromEntries(dates.map((session,i)=>[session,{session,retrievedAt:now.toISOString(),closes:{XLK:200-i}}]));
+ const cache={version:1,entries:{"bulk-market":{value:{days,attempts:{}}}}};
+ const row=(c:any)=>readBulkMarket(c,now).rows.find(x=>x.symbol==="XLK")!;
+ assert.equal(row(cache).longReturns[21],(200/179-1)*100);
+ assert.equal(row(cache).longReturns[63],(200/137-1)*100);
+ assert.equal(row(cache).bridgeCloses.length,15);
+ delete days[dates[40]];
+ assert.equal(row(cache).longReturns[63],null);
+ assert.notEqual(row(cache).longReturns[21],null);
+ let calls=0;
+ const next=await collectBulkMarket(cache,{PARETO_MARKET_APPROVED:"yes",PARETO_BULK_MARKET:"yes",MASSIVE_API_KEY:"fixture"},(async(url:URL|string)=>{calls++;const d=new URL(String(url)).pathname.split("/").at(-1)!;assert.ok(sessions.includes(d));return new Response(JSON.stringify(raw(d)));}) as typeof fetch,()=>now);
+ assert.equal(calls,1);
+ assert.ok((next.cache as any).entries["bulk-market"].value.days[dates[64]]);
+});
+test("retention calendar boundary preserves available verified sessions",()=>{
+ const d=retainedBulkSessions(new Date("2026-01-06T02:00:00Z"));
+ assert.deepEqual(d,["2026-01-05","2026-01-02"]);
 });
