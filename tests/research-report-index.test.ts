@@ -58,3 +58,19 @@ test("delivery cadence respects grace and saved weekend event slots",()=>{
  assert.ok(!slots.some(x=>x.marker==="BRI-20261213-2125"));
  assert.equal(expectedResearchDeliveries(Date.parse("2026-12-09T23:59:00+08:00")).length,0);
 });
+
+test("balanced cadence preserves historical slots and expects only planned weekday/weekend reports after cutover",()=>{
+ const sat=expectedResearchDeliveries(Date.parse("2026-12-12T23:59:00+08:00")).filter(x=>x.day==="2026-12-12");
+ assert.deepEqual(sat.filter(x=>x.lane==="MACRO").map(x=>x.time),["11:35"]);
+ assert.equal(sat.filter(x=>x.lane==="INVESTIGATION").length,0);
+ const sun=expectedResearchDeliveries(Date.parse("2026-12-13T23:59:00+08:00")).filter(x=>x.day==="2026-12-13");
+ assert.equal(sun.filter(x=>x.lane==="MACRO").length,0);
+ assert.deepEqual(sun.filter(x=>x.lane==="INVESTIGATION").map(x=>x.time),["21:25"]);
+ const mon=expectedResearchDeliveries(Date.parse("2026-12-14T23:59:00+08:00")).filter(x=>x.day==="2026-12-14");
+ assert.equal(mon.length,10);
+ assert.deepEqual(mon.filter(x=>x.lane==="MACRO").map(x=>x.time),["20:55","11:35"]);
+ assert.deepEqual(mon.filter(x=>x.lane==="INVESTIGATION").map(x=>x.time),["21:25","12:05"]);
+ const prior=expectedResearchDeliveries(Date.parse("2026-12-12T01:30:00+08:00"));
+ assert.ok(prior.some(x=>x.marker==="MP-20261211-1455"));
+ assert.ok(prior.some(x=>x.marker==="BRI-20261211-1525"));
+});
