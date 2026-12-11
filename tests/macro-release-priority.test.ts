@@ -29,3 +29,12 @@ test("funding recovery uses actual cache candidate capacity, not obsolete 2.4MB 
  const worker=readFileSync(new URL("../jobs/persistent-official-oidc.ts",import.meta.url),"utf8");
  assert.ok(worker.indexOf('stage("RELEASE_PRIORITY"')<worker.indexOf('stage("KEYLESS_SOCIAL"'));
 });
+
+test("Reddit popularity is manual only and runs after official macro, not before core evidence",()=>{
+ const worker=readFileSync(new URL("../jobs/persistent-official-oidc.ts",import.meta.url),"utf8");
+ const call=worker.indexOf("await collectKeylessSocial(market.cache");
+ assert.ok(call>worker.indexOf('stage("OFFICIAL_MACRO"'));
+ assert.ok(worker.includes('if(!recovery&&process.env.GITHUB_EVENT_NAME==="workflow_dispatch"&&Date.now()-workerStarted<365000){try{const social=await collectKeylessSocial'));
+ assert.equal((worker.match(/await collectKeylessSocial\(/g)||[]).length,1);
+ assert.ok(worker.includes('scheduled?"ON_DEMAND":"DEFERRED"'));
+});
