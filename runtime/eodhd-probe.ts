@@ -57,6 +57,13 @@ export async function probeEodhd(env:NodeJS.ProcessEnv,transport:typeof fetch,no
   const status=r.status==="READABLE"?inspectBursaHistory(r.data,from,to):r.status;
   checks.push({name:symbol,status});
   if(!["HISTORY_DEPTH_D20_D50_CANDIDATE","HISTORY_DEPTH_D20_CANDIDATE","SHORT_HISTORY"].includes(status))break;
+  // Optional diagnostic calculation: report qualification categories, not prices,
+  // bands, oscillator values, underlying history or account details.
+  if(env.PARETO_EODHD_TECHNICAL_PROBE==="yes"){
+   const {bursaPersonalHistory}=await import("../collectors/eodhd-bursa-personal.ts");
+   const x=bursaPersonalHistory(symbol,r.data,now);
+   checks.push({name:symbol+" technical",status:!x?"HISTORY_VALIDATION_FAILED":x.ageDays>6?"AGED_HISTORY":x.frames[0].bands[1].warmup==="READY"?"D20_D50_WARMUP_READY_CALENDAR_UNVERIFIED":x.frames[0].bands[0].warmup==="READY"?"D20_READY_D50_SHORT_CALENDAR_UNVERIFIED":"SHORT_WARMUP_CALENDAR_UNVERIFIED"});
+  }
  }
  return checks;
 }
