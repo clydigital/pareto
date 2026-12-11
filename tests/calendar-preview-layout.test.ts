@@ -3,16 +3,34 @@ const app=readFileSync(new URL("../web/app.js",import.meta.url),"utf8");
 const helpers=app.slice(app.indexOf("const btn="),app.indexOf("const ticker="));
 const preview=app.slice(app.indexOf("function calendarPreview(){"),app.indexOf("function preEventResearchPanel(){"));
 const overview=app.slice(app.indexOf("function v05Overview(){"),app.indexOf("function changesPage(){"));
-const ctx={esc:(v:unknown)=>String(v??""),snapshot:{technicalChanges:{items:[1]},radar:{leads:[1]},calendar:{events:[]}},selectedCalendar:()=>({provider:"Fixture",status:"READABLE",events:[{importance:"HIGH",scheduledAt:"2026-12-08T00:00:00Z"}]}),calendarState:()=>"UPCOMING",calendarRows:()=>"<table><tr><td>Upcoming release</td></tr></table>",deskBrief:()=>"",preEventResearchPanel:()=>"",paretoMarketMoodPanel:()=>"",systemLiquidityPanel:()=>"",marketBreadthPanel:()=>"",v05Compass:()=>"",sentiSensePanel:()=>"<section>Sentiment</section>",sectorComparison:()=>"",researchReviewPanel:()=>"",pageLink:()=>"",technicalDesk:()=>"<section>Technicals</section>",divergencePreview:()=>"<section>Divergences</section>",macroStrip:()=>"<section>Macro</section>"};
-test("calendar action stays inside card header; preview is full-width sibling after technical grid",()=>{
+const ctx={overviewMarketStrip:()=>"<section>Core closes</section>",overviewEvidenceGroup:(title:string,body:string)=>"<details><summary>"+title+"</summary>"+body+"</details>",esc:(v:unknown)=>String(v??""),snapshot:{technicalChanges:{items:[1]},radar:{leads:[1]},calendar:{events:[]}},selectedCalendar:()=>({provider:"Fixture",status:"READABLE",events:[{importance:"HIGH",scheduledAt:"2026-12-08T00:00:00Z"}]}),calendarState:()=>"UPCOMING",calendarRows:()=>"<table><tr><td>Upcoming release</td></tr></table>",deskBrief:()=>"",preEventResearchPanel:()=>"",paretoMarketMoodPanel:()=>"",systemLiquidityPanel:()=>"",marketBreadthPanel:()=>"",v05Compass:()=>"",sentiSensePanel:()=>"<section>Sentiment</section>",sectorComparison:()=>"",researchReviewPanel:()=>"",pageLink:()=>"",technicalDesk:()=>"<section>Technicals</section>",divergencePreview:()=>"<section>Divergences</section>",macroStrip:()=>"<section>Macro</section>"};
+test("calendar action stays inside its card; catalysts precede collapsed supporting evidence",()=>{
  const html=runInNewContext(helpers+preview+overview+"v05Overview()",ctx);
- assert.match(html,/<\/section><\/div><section class="card"><div class="card-head"><h2>Next catalysts<\/h2><button class="button" data-page="calendar">Full calendar<\/button><\/div><table>/);
+ assert.match(html,/<section class="card"><div class="card-head"><h2>Next catalysts<\/h2><button class="button" data-page="calendar">Full calendar<\/button><\/div><table>/);
  assert.equal((html.match(/data-page="calendar"/g)||[]).length,1);
- assert.match(html,/source-specific estimates, not averaged\.<\/div><\/section><section>Macro/);
+ assert.ok(html.indexOf("Next catalysts")<html.indexOf("Technical changes and relative strength"));
+ assert.ok(html.indexOf("Core closes")<html.indexOf("Decision desk"));
+ assert.match(html,/<details><summary>Technical changes and relative strength<\/summary><div class="grid2">/);
+ assert.match(html,/<details><summary>Supporting research<\/summary>/);
 });
 test("one available technical panel does not create a half-width grid",()=>{
  const html=runInNewContext(helpers+preview+overview+"v05Overview()",{...ctx,snapshot:{...ctx.snapshot,radar:{leads:[]}}});
  assert.ok(!html.includes('class="grid2"'));assert.ok(html.includes("Next catalysts"));
+});
+test("decision overview price strip renders matched returns and distinguishes access from missing data",()=>{
+ const code=app.slice(app.indexOf("function overviewMarketStrip("),app.indexOf("function v05Overview("));
+ const render=(s:unknown,rows:unknown[])=>runInNewContext(code+"overviewMarketStrip(input)",{input:s,marketTapeModel:()=>({session:"2026-12-10",rows}),fmt:(v:number)=>Number.isFinite(v)?String(v):"—",pct:(v:number)=>Number.isFinite(v)?v+"%":"—",tone:()=>"",btn:(t:string)=>t,card:(t:string,b:string,f:string)=>t+b+f,table:(h:string[],r:string[][])=>h.join(" ")+r.flat().join(" "),empty:String,pageLink:()=>""});
+ const html=render({},[{symbol:"DIA",close:420,returns:{1:-3,3:-4,5:-5}}]);
+ assert.match(html,/DIA420/);assert.match(html,/-3%/);assert.match(html,/not live index quotes/);
+ assert.match(render({publicResearch:true},[]),/requires authorized access/);
+ assert.match(render({},[]),/No matched completed-session price tape/);
+});
+test("calendar basis distinguishes archived first-release observations from date vintage",()=>{
+ const code=app.slice(app.indexOf("function calendarBasis("),app.indexOf("function calendarObserved("));
+ const read=runInNewContext(code+"calendarBasis");
+ assert.equal(read({basis:"DATED_BLS_RELEASE_ARCHIVE"},"Latest vintage"),"Official archived release");
+ assert.equal(read({basis:"OFFICIAL_DECISION_OBSERVED_BY"},"Latest vintage"),"Official decision · observed by");
+ assert.equal(read({basis:"DATE_VINTAGE"},"Latest vintage"),"Release-day vintage");
 });
 
 test("SentiSense uses provider observation dates and rejects invalid packets",()=>{
