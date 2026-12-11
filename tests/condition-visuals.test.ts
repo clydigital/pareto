@@ -76,6 +76,8 @@ test("six dimensions distinguish matched trends, level-only PMI, unavailable val
  assert.deepEqual(states(run(fixture)),{liquidity:"IMPROVING",growth:"EXPANSION · LEVEL ONLY",inflation:"IMPROVING",financial:"MIXED / FLAT",structure:"CURRENT CONDITIONS ONLY",valuation:"INSUFFICIENT EVIDENCE"});
  const partial=run({...fixture,macro:{...macro,metrics:m.filter(x=>x.id!=="US_CCC_OAS"),cpiReleases:macro.cpiReleases.slice(1)}});
  assert.equal(states(partial).financial,"INSUFFICIENT EVIDENCE");assert.equal(states(partial).inflation,"INSUFFICIENT EVIDENCE");
+ const regional=run({...fixture,macro:{...macro,metrics:[...m.filter(x=>!x.id.startsWith("US_ISM")),mk("US_PHILLY_FUTURE_ORDERS",12,"index","2026-11-01","LATEST_RELEASE"),mk("US_DALLAS_SERVICES_FUTURE_REVENUE",-5,"index","2026-11-01","LATEST_RELEASE")]}}).find((r:any)=>r.id==="growth");
+ assert.equal(regional.state,"INSUFFICIENT EVIDENCE");assert.match(regional.evidence,/Philly future orders \+12.0/);assert.match(regional.evidence,/Dallas future services revenue -5.0/);assert.match(regional.evidence,/not national PMI/);
  const stale=run({...fixture,macro:{...macro,liquidity:{...macro.liquidity,latest:{date:"2026-11-25"}}}});
  assert.equal(states(stale).liquidity,"INSUFFICIENT EVIDENCE");
  const verified=run(fixture,{coverage:4,session,label:"Risk-on leaning"},{date:session,state:"ON",transition:"OFF_TO_ON"});
