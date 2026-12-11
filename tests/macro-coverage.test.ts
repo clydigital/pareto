@@ -57,3 +57,19 @@ test("regional demand surveys preserve source, monthly observation and separate 
  assert.equal(m.metrics.find(x=>x.id==="US_PHILLY_FUTURE_ORDERS")?.change5,null);
  assert.equal(m.metrics.find(x=>x.id==="US_ISM_MFG")?.value,null);
 });
+
+test("JOLTS and PCE freshness uses official calendar reference months, not generic age",()=>{
+ const clock=new Date("2026-12-11T12:00:00Z"),check="2026-12-10T12:00:00Z";
+ const event=(title:string,period:string,scheduledAt:string,scheduleUrl:string)=>({title,period,scheduledAt,scheduleUrl,region:"US",scheduleCheckedAt:check});
+ const jolts=event("JOLTS job openings","October 2026","2026-12-01T15:00:00Z","https://www.bls.gov/schedule/2026/12_sched_list.htm");
+ const pce=event("Personal Income and Outlays, November 2026","See official release","2026-12-23T13:30:00Z","https://www.bea.gov/news/schedule");
+ const observation=(id:string,unit:string,value:number,date="2026-10-01")=>({id,unit,value,date,publishedAt:clock.toISOString(),source:"FRED",url:"https://fred.stlouisfed.org/series/"+(id==="US_JOB_OPENINGS"?"JTSJOL":"PCEPILFE")});
+ const raw={observations:[observation("US_JOB_OPENINGS","thousands",7739),observation("US_CORE_PCE_MOM","percent",0.29)]};
+ const read=(events:unknown[])=>macroConditions(raw,clock,{version:1,events}).metrics;
+ assert.equal(read([jolts,pce]).find(m=>m.id==="US_JOB_OPENINGS")?.status,"LATEST_RELEASE");
+ assert.equal(read([jolts,pce]).find(m=>m.id==="US_CORE_PCE_MOM")?.status,"LATEST_RELEASE");
+ assert.equal(read([{...jolts,scheduleUrl:"https://example.com"},pce]).find(m=>m.id==="US_JOB_OPENINGS")?.status,"STALE_OR_LAGGED");
+ assert.equal(read([{...jolts,scheduleCheckedAt:"2026-11-01T12:00:00Z"}]).find(m=>m.id==="US_JOB_OPENINGS")?.status,"STALE_OR_LAGGED");
+ assert.equal(read([jolts,{...pce,scheduledAt:"2026-12-10T13:30:00Z"}]).find(m=>m.id==="US_CORE_PCE_MOM")?.status,"STALE_OR_LAGGED");
+ assert.equal(read([jolts,pce]).find(m=>m.id==="US_CORE_PCE_MOM")?.date,"2026-10-01");
+});
