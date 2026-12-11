@@ -8,12 +8,12 @@ from xml.etree import ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 
 ROSTER = (
- ("StockedUp", "StockedUp", None),
+ ("StockedUp", "StockedUp", "UC-m6zNItyoDk5lSykDlhE4Q"),
  ("Wall Street Truth Bombs", "wstruthbombs", "UCTK_cv-y88CScoudcXnS1Ew"),
  ("FXEvolution", "fxevolutionvideo", "UCvJZEG5x-DVYZKTz--pS39w"),
  ("TraderNick", "TraderNick", "UCPCPE5MoI7DS1WiVB_-mzNw"),
  ("MeetKevin", "MeetKevin", "UCUvvj5lwue7PspotMDjk5UA"),
- ("ClearValueTax", "ClearValueTax", None),
+ ("ClearValueTax", "clearvaluetax9382", "UCigUBIf-zt_DA6xyOQtq2WA"),
 )
 ID = re.compile(r"UC[A-Za-z0-9_-]{22}\Z")
 VID = re.compile(r"[A-Za-z0-9_-]{11}\Z")
@@ -138,6 +138,18 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):parse_feed(b'<!DOCTYPE feed>'+xml,cid,"Wall Street Truth Bombs",now)
     def test_channel_meta(self):
         p=ChannelMeta();p.feed('<meta itemprop="channelId" content="'+ROSTER[1][2]+'">');self.assertEqual(p.ids,{ROSTER[1][2]})
+    def test_pinned_roster(self):
+        self.assertEqual(len(ROSTER),6)
+        self.assertEqual(len({r[2] for r in ROSTER}),6)
+        self.assertTrue(all(ID.fullmatch(r[2]) for r in ROSTER))
+        self.assertEqual(ROSTER[-1],("ClearValueTax","clearvaluetax9382","UCigUBIf-zt_DA6xyOQtq2WA"))
+        def request(endpoint,args,key):
+            self.assertEqual(endpoint,"channels")
+            self.assertEqual(args.get("id"),ROSTER[-1][2])
+            self.assertNotIn("forHandle",args)
+            return []
+        with self.assertRaisesRegex(ValueError,"API channel identity invalid"):
+            api_rows(ROSTER[-1],datetime(2026,12,11,tzinfo=timezone.utc),"fixture-only",request)
     def test_api_rows(self):
         item=ROSTER[1];cid=item[2];now=datetime(2026,12,7,tzinfo=timezone.utc);v="abcdefghijk"
         def request(endpoint,args,key):
