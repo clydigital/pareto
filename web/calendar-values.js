@@ -1,3 +1,4 @@
+import {CPI_RELEASE_FIELDS,cpiEventRef,readCpiReleases} from "./cpi-release.js";
 // Exact monthly reference periods only. No date inference from a scheduled release.
 // FRED current-vintage values and ALFRED date vintages are not exchange-timestamped releases.
 export const calendarSpecs=[
@@ -50,11 +51,13 @@ function policyReadings(e,now){
  if(p.statementUrl!==prefix+"a.htm"||p.implementationUrl!==prefix+"a1.htm")return null;
  return [["FED_UPPER","Announced target upper bound",p.upper],["FED_LOWER","Announced target lower bound",p.lower]].map(([id,label,value])=>({id,label,unit:"percent",ref:p.announcementDate,priorLatest:null,priorVintage:null,releaseValue:null,revisedPrior:null,latest:{value,at:p.observedAt,referenceDate:p.announcementDate,effectiveDate:p.effectiveDate,source:"Federal Reserve statement + implementation directive (observed by)",url:p.statementUrl,basis:"OFFICIAL_DECISION_OBSERVED_BY"}}));
 }
+function oldDateVintage(e,id,ref){const v=e.metricReadings?.find(r=>r.id===id&&r.ref===ref)?.dateVintage;return v?.basis==="DATE_VINTAGE"?v:null;}
 export function attachCalendarValues(calendar,macro,observations=[],vintages=[],now=Date.now(),snapshotAt=now){
  const metrics=Array.isArray(macro?.metrics)?macro.metrics:[],events=(Array.isArray(calendar?.events)?calendar.events:[]).map(e=>{
  const policy=policyReadings(e,now);if(policy)return {...e,metricReadings:policy,status:e.firstActual?"RELEASED":"OBSERVED"};
  const specs=eventMetrics(e);if(!specs.length)return e;
  const at=Date.parse(e.scheduledAt),release=etDate(at),before=day(Date.parse(release+"T00:00:00Z")-86400000),today=etDate(now),complete=day(Date.parse(today+"T00:00:00Z")-86400000),pre=before<complete?before:complete;
+ const archived=readCpiReleases(macro?.cpiReleases,now).find(r=>r.ref===cpiEventRef(e)&&Date.parse(r.scheduledAt)===at);
  const readings=specs.map(m=>{
  const old=Array.isArray(e.metricReadings)?e.metricReadings.find(r=>r.id===m.id&&r.ref===m.ref):null;
  const fallback=metrics.filter(x=>x.id===m.id&&x.unit===m.unit).map(x=>({...x,publishedAt:new Date(snapshotAt).toISOString()}));
@@ -66,6 +69,14 @@ export function attachCalendarValues(calendar,macro,observations=[],vintages=[],
  const revisedPrior=release<today?vintageValue(vintages,m,release,m.prior,now)??old?.revisedPrior??null:null;
  return {id:m.id,label:m.label,unit:m.unit,ref:m.ref,priorLatest,priorVintage,releaseValue,revisedPrior,latest};
  });
+ if(archived){
+  for(const [id,label,key] of CPI_RELEASE_FIELDS){
+   const official=archived[key]===null?null:{value:archived[key],at:archived.observedAt,referenceDate:archived.ref,source:"BLS archived original CPI release (observed by)",url:archived.url,basis:"DATED_BLS_RELEASE_ARCHIVE"};
+   const existing=readings.find(r=>r.id===id);
+   if(existing){existing.dateVintage=existing.releaseValue?.basis==="DATE_VINTAGE"?existing.releaseValue:oldDateVintage(e,existing.id,existing.ref);existing.releaseValue=official;existing.officialReleaseStatus=official?"VERIFIED_ARCHIVE":"COMPARATOR_UNAVAILABLE";}
+   else readings.push({id,label,unit:"percent",ref:archived.ref,priorLatest:null,priorVintage:null,releaseValue:official,revisedPrior:null,latest:null,officialReleaseStatus:official?"VERIFIED_ARCHIVE":"COMPARATOR_UNAVAILABLE"});
+  }
+ }
  return {...e,metricReadings:readings,status:e.firstActual?"RELEASED":at>now?"UPCOMING":readings.some(r=>r.releaseValue||r.latest)?"OBSERVED":"AWAITING_ACTUAL"};
  });
  return {events,upcoming:events.filter(e=>e.status==="UPCOMING"),released:events.filter(e=>["RELEASED","OBSERVED"].includes(e.status)),awaiting:events.filter(e=>e.status==="AWAITING_ACTUAL")};
