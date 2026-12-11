@@ -207,14 +207,51 @@ async function readManualQuantVault(t){
   return rows;
  }catch{return null;}
 }
+// Personal EODHD data is admitted only in the authenticated owner reader.
+// Return display fields only; raw bars never enter the assembled desk model.
+export function readBursaPersonal(rows,now=Date.now()){
+ const empty={status:"UNAVAILABLE",rows:[]};
+ if(!Array.isArray(rows)||rows.length>3||!Number.isFinite(now))return empty;
+ const validDay=x=>date(x)&&new Date(Date.parse(x)).toISOString().slice(0,10)===x;
+ const today=new Date(now+8*3600000).toISOString().slice(0,10),positive=x=>typeof x==="number"&&Number.isFinite(x)&&x>0;
+ const seen=new Set(),out=[];
+ for(const record of rows){
+  const p=record?.payload,id=p?.instrumentId,t=Date.parse(p?.retrievedAt);
+  if(p?.version!==1||p.scope!=="PERSONAL_ONLY"||p.source!=="EODHD"||p.currency!=="MYR"||p.adjustment!=="PROVIDER_ADJUSTED_CLOSE"||p.calendar!=="UNVERIFIED"||!/^MY:(5347|6742|5141)$/.test(id??"")||p.symbol!==id.slice(3)+".KLSE"||seen.has(id)||!validDay(p.asOf)||!Number.isFinite(t)||t>now||p.asOf>=new Date(t+8*3600000).toISOString().slice(0,10)||!positive(p.rawClose)||!positive(p.adjustedClose)||!Array.isArray(p.bars)||p.bars.length<1||p.bars.length>370||!Array.isArray(p.frames)||p.frames.length!==2)return empty;
+  const last=p.bars.at(-1);
+  if(last?.date!==p.asOf||last.close!==p.rawClose||last.adjusted_close!==p.adjustedClose)return empty;
+  const frames=[];
+  for(const name of ["D","W"]){
+   const matches=p.frames.filter(f=>f?.frame===name),f=matches.length===1?matches[0]:null;
+   if(!f||f.qualification!=="CALENDAR_UNVERIFIED"||!Number.isSafeInteger(f.sampleCount)||f.sampleCount<0||f.sampleCount>p.bars.length||!Array.isArray(f.bands)||f.bands.length!==4||f.stochRsiD!==null&&(!Number.isFinite(f.stochRsiD)||f.stochRsiD<0||f.stochRsiD>100))return empty;
+   if(name==="D"&&(f.sampleCount!==p.bars.length||f.asOf!==p.asOf||f.adjustedClose!==p.adjustedClose))return empty;
+   if(f.sampleCount===0?(f.asOf!==null||f.adjustedClose!==null):(!validDay(f.asOf)||f.asOf>p.asOf||!positive(f.adjustedClose)))return empty;
+   const bands=[];
+   for(const [period,multiplier] of [[20,1],[50,1],[100,.5],[200,.25]]){
+    const bs=f.bands.filter(b=>b?.period===period),b=bs.length===1?bs[0]:null;
+    const warmup=f.sampleCount>=5*period?"READY":f.sampleCount>=period?"SHORT_WARMUP":"INSUFFICIENT";
+    if(!b||b.multiplier!==multiplier||b.sampleCount!==f.sampleCount||b.requiredReadySamples!==5*period||b.warmup!==warmup)return empty;
+    if(warmup==="INSUFFICIENT"?![b.ema,b.lower,b.upper].every(x=>x===null):(![b.ema,b.lower,b.upper].every(positive)||b.lower>b.ema||b.upper<b.ema))return empty;
+    bands.push({period,multiplier,warmup,ema:b.ema,lower:b.lower,upper:b.upper,requiredReadySamples:5*period});
+   }
+   frames.push({frame:name,asOf:f.asOf,adjustedClose:f.adjustedClose,sampleCount:f.sampleCount,bands,stochRsiD:f.stochRsiD,qualification:"CALENDAR_UNVERIFIED"});
+  }
+  seen.add(id);out.push({instrumentId:id,source:"EODHD",currency:"MYR",asOf:p.asOf,retrievedAt:p.retrievedAt,rawClose:p.rawClose,adjustedClose:p.adjustedClose,ageDays:(Date.parse(today)-Date.parse(p.asOf))/86400000,frames});
+ }
+ return {status:out.length?"CONNECTED":"NO_DATA",rows:out};
+}
+async function readPersonalBursa(t){
+ try{return readBursaPersonal(await request("/rest/v1/pareto_bursa_personal?select=payload&limit=4",t));}
+ catch{return {status:"UNAVAILABLE",rows:[]};}
+}
 export async function readOptionalOwnerMarket(base){
  if(token&&expires-Date.now()<=60000)await renew();
  const t=token,e=epoch;if(!t||Date.now()>=expires)return {...base,marketAccess:accessState};
- try{const [row,personalAdanos,quantVault]=await Promise.all([ownerRow(t),readPersonalAdanos(t),readManualQuantVault(t)]);if(e!==epoch||t!==token||Date.now()>=expires)return base;
+ try{const [row,personalAdanos,quantVault,bursaPersonal]=await Promise.all([ownerRow(t),readPersonalAdanos(t),readManualQuantVault(t),readPersonalBursa(t)]);if(e!==epoch||t!==token||Date.now()>=expires)return base;
  let next=overlayOwnerMarket(base,row);accessState=next.privateMarket?"CONNECTED":"SESSION_MISMATCH";
  if(next.privateMarket){next={...next,sharedMarket:sharedMarket(next)};if(personalAdanos)next.adanosSentiment=personalAdanos;}
  status("Sign out",next.privateMarket?"Owner-only snapshot "+next.privateMarket.asOf:"Owner snapshot session mismatch; awaiting refreshed data");
- return {...next,marketAccess:accessState,quantVaultAccess:"OWNER",quantVault};
+ return {...next,marketAccess:accessState,quantVaultAccess:"OWNER",quantVault,bursaPersonalAccess:"OWNER",bursaPersonal};
  }catch{if(e===epoch){accessState="READ_FAILED";status("Sign out","Owner read unavailable; refresh to retry.");}return {...base,marketAccess:e===epoch?accessState:"SIGNED_OUT"};}
 }
 export function initOwnerMarket(){
