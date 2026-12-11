@@ -126,3 +126,38 @@ test("retention calendar boundary preserves available verified sessions",()=>{
  const d=retainedBulkSessions(new Date("2026-01-06T02:00:00Z"));
  assert.deepEqual(d,["2026-01-05","2026-01-02"]);
 });
+
+test("grouped OHLC retains actual candles and leaves missing or invalid fields close-only",()=>{
+ const candle=(day:string,c:number)=>({T:"XLK",o:c-1,h:c+2,l:c-2,c,v:1000,t:Date.parse(day+"T21:00:00Z")});
+ const first=sessions[0],prior=sessions[1];
+ const current=parseGroupedDay({status:"OK",adjusted:false,results:[candle(first,100),{...candle(first,200),T:"SPY",h:190},{...candle(first,90),T:"PRIVATE"}]},first,now);
+ assert.deepEqual(current.closes,{XLK:100,SPY:200});
+ assert.deepEqual(current.ohlc?.XLK,[99,102,98,100,1000,now.toISOString()]);
+ assert.equal(current.ohlc?.SPY,undefined);assert.equal(current.ohlc?.PRIVATE,undefined);
+ const older=parseGroupedDay({status:"OK",adjusted:false,results:[candle(prior,98)]},prior,now);
+ const cache={entries:{"bulk-market":{value:{days:{[first]:current,[prior]:older}}}}};
+ const rows=readBulkMarket(cache,now).rows,x=rows.find(r=>r.symbol==="XLK")!;
+ assert.equal(x.ohlcSessions,2);assert.equal(x.groupedStructure?.source,"massive-grouped-unadjusted");
+ assert.equal(x.groupedStructure?.levels.find(l=>l.label==="Previous day high")?.value,100);
+ assert.equal(x.groupedStructure?.atr14,null);
+ assert.equal(rows.find(r=>r.symbol==="SPY")?.groupedStructure,null);
+ assert.equal(readBulkMarket(cache,now).ohlcLatest,1);
+});
+test("partial grouped revisions preserve matching candle clocks and discard mismatched close",async()=>{
+ const session=sessions[0],earlier=new Date(+now-3600000);
+ const initial=parseGroupedDay({status:"OK",adjusted:false,results:[{T:"XLK",o:99,h:102,l:98,c:100,v:1000,t:Date.parse(session+"T21:00:00Z")}]},session,earlier);
+ const cache={version:1,entries:{"bulk-market":{value:{days:{[session]:initial},attempts:{}}}}};
+ const env={PARETO_MARKET_APPROVED:"yes",PARETO_BULK_MARKET:"yes",MASSIVE_API_KEY:"fixture"};
+ // Seed repair uses the same merge rules as unattended collection.
+ const seed=(price:number)=>({id:"connector-candle-repair",kind:"MASSIVE_GROUPED_CONNECTOR",adjusted:false,retrievedAt:now.toISOString(),days:[{session,results:raw(session,price).results.filter(r=>r.T!=="PRIVATE")}]});
+ const same=importMarketSeed(cache,seed(100),now).payload;
+ assert.equal(same.entries["bulk-market"].value.days[session].ohlc.XLK[5],earlier.toISOString());
+ const corrected=importMarketSeed(cache,seed(101),now).payload;
+ assert.equal(corrected.entries["bulk-market"].value.days[session].ohlc?.XLK,undefined);
+ assert.equal(corrected.entries["bulk-market"].value.days[session].closes.XLK,101);
+ let calls=0;
+ const fresh=await collectBulkMarket({version:1,entries:{},padding:"x".repeat(6700000)},env,(async()=>{calls++;return new Response(JSON.stringify({status:"OK",adjusted:false,results:[{T:"XLK",o:99,h:102,l:98,c:100,t:Date.parse(session+"T21:00:00Z")}]}));}) as typeof fetch,()=>now);
+ assert.equal(calls,1);assert.equal(fresh.status,"ACQUIRED");
+ const d=(fresh.cache as any).entries["bulk-market"].value.days[session];
+ assert.equal(d.closes.XLK,100);assert.equal(d.ohlc,undefined);
+});
