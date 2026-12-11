@@ -5,7 +5,7 @@ on:
       mode:
         description: "Check storage, collect official research, or diagnose keyless source retrieval"
         type: choice
-        options: [check, collect, probe, xwire]
+        options: [check, collect, probe, xwire, bursa]
         default: check
       approve:
         description: "Confirm source terms and private retention (collect only)"
@@ -47,7 +47,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   official:
-    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.mode != 'probe') && (github.event_name != 'schedule' || vars.PARETO_AUTO_OFFICIAL != 'no') && !(github.event_name == 'schedule' && github.event.schedule == '7 */2 * * *' || github.event_name == 'workflow_dispatch' && inputs.mode == 'xwire' || github.event_name == 'push' && contains(github.event.head_commit.message, '[x-wire-refresh]'))
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || (inputs.mode != 'probe' && inputs.mode != 'bursa')) && (github.event_name != 'schedule' || vars.PARETO_AUTO_OFFICIAL != 'no') && !(github.event_name == 'schedule' && github.event.schedule == '7 */2 * * *' || github.event_name == 'workflow_dispatch' && inputs.mode == 'xwire' || github.event_name == 'push' && contains(github.event.head_commit.message, '[x-wire-refresh]'))
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -131,6 +131,25 @@ jobs:
           PARETO_PERSIST_MODE: xwire
           PARETO_OFFICIAL_APPROVED: yes
           PARETO_X_AUTO: yes
+
+  bursa-personal:
+    # Existing primary/recovery cadence only; independent personal lease.
+    # Explicit opt-in for recurring collection; no push collection.
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'schedule' && vars.PARETO_EODHD_PERSONAL_APPROVED == 'yes' && (github.event.schedule == '35 1 * * *' || github.event.schedule == '18 2 * * *' || github.event.schedule == '13 6 * * *')) || (github.event_name == 'workflow_dispatch' && inputs.mode == 'bursa' && inputs.approve))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Collect owner-personal Bursa history
+        run: node --experimental-strip-types jobs/bursa-personal.ts
+        env:
+          PARETO_EODHD_PERSONAL_APPROVED: yes
+          EODHD_API_KEY: ${{ secrets.EODHD_API_KEY }}
 
   source-probe:
     # Manual diagnostic only: no storage, OIDC, credentials, or scheduled run.
