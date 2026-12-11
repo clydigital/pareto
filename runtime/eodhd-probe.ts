@@ -6,8 +6,13 @@ const numeric=(x:unknown)=>typeof x==="number"||typeof x==="string"&&x.trim()?Nu
 const obj=(x:unknown):Record<string,unknown>=>x&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,unknown>:{};
 export function remainingDaily(raw:unknown,now:Date){
  const u=obj(raw),used=numeric(u.apiRequests),limit=numeric(u.dailyRateLimit),today=now.toISOString().slice(0,10);
- if(!Number.isSafeInteger(used)||used<0||!Number.isSafeInteger(limit)||limit<1||!day(u.apiRequestsDate)||String(u.apiRequestsDate)>today)return null;
- return Math.max(0,Math.min(20,limit)-(u.apiRequestsDate===today?used:0));
+ if(!Number.isSafeInteger(used)||used<0||!Number.isSafeInteger(limit)||limit<1)return null;
+ // Without a last-use date, subtract the reported count rather than reset it.
+ // A missing date can never increase remaining capacity relative to the count.
+ const date=u.apiRequestsDate;
+ if(date===null||date===undefined||date==="")return Math.max(0,Math.min(20,limit)-used);
+ if(!day(date)||String(date)>today)return null;
+ return Math.max(0,Math.min(20,limit)-(date===today?used:0));
 }
 export function inspectBursaHistory(raw:unknown,from:string,to:string){
  if(!Array.isArray(raw)||!raw.length||raw.length>370)return "INVALID_RESPONSE";
