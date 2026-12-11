@@ -1,3 +1,5 @@
+import {readFedDecision} from "../collectors/fed-policy-decision.ts";
+import {etDate} from "../web/calendar-values.js";
 import {unpackObservationValue} from "../collectors/official-observation-packing.ts";
 import {SEC_FACT_ISSUERS} from "../collectors/sec-companyfacts.ts";
 import {BLS_DIRECT} from "../collectors/bls-direct.ts";
@@ -31,6 +33,13 @@ export function mergeOfficial(macro:unknown,calendar:unknown,intel:unknown,cache
  const apiStocks=get("eia-stocks-api");
  if(Array.isArray(apiStocks))for(const r of apiStocks){const x=obj(r),key=x.id+"|"+x.date;if(!known.has(key)&&petroleumSpecs.some(spec=>spec[0]===x.id&&spec[2]===x.unit&&spec[0]!=="EIA_PRODUCT_SUPPLIED_4W")){observations.push(r);known.add(key);}}
  for(const [series,specs] of Object.entries(BLS_DIRECT)){const rows=get("bls-direct-"+series);if(Array.isArray(rows))for(const r of rows){const x=obj(r),key=x.id+"|"+x.date;if(!known.has(key)&&specs.some(s=>s[0]===x.id&&s[1]===x.unit)&&x.url==="https://data.bls.gov/timeseries/"+series){observations.push(r);known.add(key);}}}
+ // A verified directive may fill the latest effective policy date when FRED lags.
+ // Keep a later FRED observation independent; never rewrite its historical series.
+ const fedDecision=readFedDecision(get("fed-policy-decision"),now);
+ if(fedDecision&&fedDecision.effectiveDate<=etDate(+now)){
+  const latest=observations.filter(r=>obj(r).id==="FED_UPPER"&&typeof obj(r).date==="string").sort((a,b)=>obj(b).date.localeCompare(obj(a).date))[0];
+  if(!latest||obj(latest).date<fedDecision.effectiveDate)observations.push({id:"FED_UPPER",value:fedDecision.upper,date:fedDecision.effectiveDate,publishedAt:fedDecision.observedAt,source:"Federal Reserve implementation directive (observed by)",url:fedDecision.implementationUrl,unit:"percent",timeBasis:"OBSERVED_BY_NOT_RELEASE_TIME"});
+ }
  const companies=Object.keys(SEC_FACT_ISSUERS).flatMap(s=>{const x=get("sec-facts-"+s);return obj(x).id==="US:"+s&&Array.isArray(obj(x).metrics)?[x]:[];});
  const twse=get("twse-revenue-2330");if(obj(twse).id==="TW:2330"&&Array.isArray(obj(twse).metrics))companies.push(twse);
  const treasury=obj(get("treasury")),old=obj(m.nominal);
@@ -43,5 +52,5 @@ export function mergeOfficial(macro:unknown,calendar:unknown,intel:unknown,cache
  for(const s of ["TSLA","NVDA","MSFT"]){const v=get("sec-"+s);if(Array.isArray(v))for(const r of v)if(typeof r?.id==="string"&&!records.has(r.id))records.set(r.id,r);}
  const rawCot=get("cftc");let positioning:any[]=[];if(Array.isArray(rawCot)){try{positioning=cotSummary(parseCot(rawCot.map(r=>({cftc_contract_market_code:r.code,report_date_as_yyyy_mm_dd:r.date,noncomm_positions_long_all:r.long,noncomm_positions_short_all:r.short,open_interest_all:r.openInterest})),now));}catch{}}
  const changes=Object.entries(entries).flatMap(([id,x])=>{const e=obj(x);return typeof e.changedAt==="string"&&typeof e.checkedAt==="string"?[{id,changedAt:e.changedAt,checkedAt:e.checkedAt}]:[];});
- return {fundamentals:{version:1,companies},macro:{...m,nominal,observations:[...(Array.isArray(m.observations)?m.observations:[]),...observations].slice(-10000)},calendar:{version:1,events:dedupeCalendar([...events.values()],now)},intelligence:{version:1,records:[...records.values()].slice(-500)},positioning,changes,receipt:obj(c.receipt)};
+ return {fedDecision,fundamentals:{version:1,companies},macro:{...m,nominal,observations:[...(Array.isArray(m.observations)?m.observations:[]),...observations].slice(-10000)},calendar:{version:1,events:dedupeCalendar([...events.values()],now)},intelligence:{version:1,records:[...records.values()].slice(-500)},positioning,changes,receipt:obj(c.receipt)};
 }
