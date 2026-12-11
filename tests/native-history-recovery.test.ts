@@ -1,4 +1,5 @@
 import test from "node:test";
+import {readFileSync} from "node:fs";
 import assert from "node:assert/strict";
 import {collectHostedMarket,planHostedMarket,HISTORY,NATIVE_CORE,COMPASS,QUOTES} from "../jobs/hosted-market-pilot.ts";
 import {packTwelveHistory,parseTwelveHistory,historyAssetType} from "../collectors/twelve-data-history.ts";
@@ -36,4 +37,14 @@ test("native core priority stays within existing request cap and normal attempt 
  lastTried["history|UUP"]=now.toISOString();lastTried["history|TLT"]=now.toISOString();
  const cooled=planHostedMarket({version:1,entries:{"market-pilot":{value:{history,lastTried}}}},now);
  assert.ok(cooled.every(j=>!["history|UUP","history|TLT"].includes(j.key)));
+});
+
+test("admitted native market collection runs before optional enrichment and exactly once",()=>{
+ const worker=readFileSync(new URL("../jobs/persistent-official-oidc.ts",import.meta.url),"utf8");
+ const market=worker.indexOf('stage("INDIVIDUAL_MARKET"');
+ assert.ok(market>worker.indexOf('stage("RELEASE_PRIORITY"'));
+ for(const stage of ["OFFICIAL_FUNDAMENTALS","KEYLESS_SOCIAL","INDEX_BREADTH","INDUSTRY_RSS"]){
+  assert.ok(worker.indexOf('stage("'+stage+'"',worker.indexOf('stage("GROUPED_CLOSES"'))>market,stage);
+ }
+ assert.equal((worker.match(/market=await collectHostedMarket\(/g)||[]).length,1);
 });

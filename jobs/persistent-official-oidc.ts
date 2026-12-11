@@ -202,9 +202,14 @@ try{
    await stage("RELEASE_PRIORITY",earlyReleaseReceipt.results.length?"CHECKED":"NOT_DUE",earlyReleaseReceipt.results.map(r=>r.id+" "+r.status+(r.reason?" ("+r.reason+")":"")).join(" · "));
   }catch{market.cache=retained;earlyReleaseReceipt=null;await stage("RELEASE_PRIORITY","FAILED");}
  }
- // One bounded SEC batch before optional feeds and individual history; no duplicate batch in full refresh.
+ // Native history is a primary acquisition, not optional enrichment.
+ // Run once under the same market reservation, immediately after release
+ // priority and before SEC, social, breadth and industry discovery.
+ if(l.marketDue&&activation.eligible){try{market=await collectHostedMarket(market.cache,process.env,fetch);}catch{market={cache:market.cache,receipt:{status:"FAILED",attempts:null,results:[]}};}}
+ await stage("INDIVIDUAL_MARKET",market.receipt.status,"attempts "+(market.receipt.attempts??"unknown"));
+ // One bounded SEC batch after admitted market acquisition; no duplicate batch in full refresh.
  let fundamentalsAttempted=false;
- if(l.officialDue&&!recovery){
+ if(l.officialDue&&!recovery&&Date.now()-workerStarted<145000){
   const retained=market.cache;
   try{
    await writeFile(join(dir,"official-cache.json"),JSON.stringify(retained),{mode:0o600});
@@ -215,18 +220,18 @@ try{
    await stage("OFFICIAL_FUNDAMENTALS",blocked?"CONTACT_REQUIRED":good?"COLLECTED":due?"NOT_DUE":"PARTIAL",fr.results.map(r=>r.id+" "+r.status+(r.reason?" ("+r.reason+")":"")).join(" · "));
    if(blocked)console.log("::warning::SEC_USER_AGENT missing or invalid; issuer facts not acquired. See fundamentals setup in repository docs.");
   }catch{market.cache=retained;fundamentalsAttempted=true;await stage("OFFICIAL_FUNDAMENTALS","FAILED");}
- }else if(l.officialDue)await stage("OFFICIAL_FUNDAMENTALS","DEFERRED","Recovery slot reserved for original lane");
+ }else if(l.officialDue)await stage("OFFICIAL_FUNDAMENTALS","DEFERRED",recovery?"Recovery slot reserved for original lane":"TIME_BUDGET");
  // Reserve a bounded early slot so optional feeds are not silently starved by slow macro refresh.
  if(!recovery&&Date.now()-workerStarted<180000){try{const social=await collectKeylessSocial(market.cache,fetch,new Date());market.cache=social.cache;await stage("KEYLESS_SOCIAL","CHECKED",Object.entries(social.statuses).map(([k,v])=>k+" "+v).join(" · "));}catch{await stage("KEYLESS_SOCIAL","FAILED");}}
  else if(!recovery)await stage("KEYLESS_SOCIAL","DEFERRED","TIME_BUDGET");
  if(!recovery&&Date.now()-workerStarted<180000){try{const k=await collectKeylessMacro(market.cache,fetch,new Date(),process.env.SEC_USER_AGENT,!l.officialDue);market.cache=k.cache;await stage(l.officialDue?"KEYLESS_MACRO":"FINANCIAL_STRESS","CHECKED",Object.entries(k.statuses).map(([a,b])=>a+" "+b).join(" · "));}catch{await stage(l.officialDue?"KEYLESS_MACRO":"FINANCIAL_STRESS","FAILED");}}
  else if(!recovery&&l.officialDue)await stage("KEYLESS_MACRO","DEFERRED","TIME_BUDGET");
- if(l.marketDue||l.officialDue){try{const breadth=await collectIndexBreadth(market.cache,fetch,new Date());market.cache=breadth.cache;await stage("INDEX_BREADTH",breadth.status);}catch{await stage("INDEX_BREADTH","FAILED");}}
- // Early bounded RSS slot after core close, stress and breadth checks, before slow history/macro requests.
+ if((l.marketDue||l.officialDue)&&Date.now()-workerStarted<300000){try{const breadth=await collectIndexBreadth(market.cache,fetch,new Date());market.cache=breadth.cache;await stage("INDEX_BREADTH",breadth.status);}catch{await stage("INDEX_BREADTH","FAILED");}}
+ else if(l.marketDue||l.officialDue)await stage("INDEX_BREADTH","DEFERRED","TIME_BUDGET");
+ // Optional RSS follows primary close and native-history acquisition.
  if(!recovery&&Date.now()-workerStarted<350000){try{const rss=await collectIndustryRss(market.cache,fetch,new Date());market.cache=rss.cache;await stage("INDUSTRY_RSS",rss.status,Object.entries(rss.statuses).map(([id,status])=>id+" "+status).join(" · "));}catch{await stage("INDUSTRY_RSS","FAILED");}}
  else if(!recovery)await stage("INDUSTRY_RSS","DEFERRED","TIME_BUDGET");
- if(l.marketDue&&activation.eligible){try{market=await collectHostedMarket(market.cache,process.env,fetch);}catch{market={cache:market.cache,receipt:{status:"FAILED",attempts:null,results:[]}};}}
- await stage("INDIVIDUAL_MARKET",market.receipt.status,"attempts "+(market.receipt.attempts??"unknown"));
+
  if(l.officialDue){
   const retained=market.cache;
   try{await writeFile(join(dir,"official-cache.json"),JSON.stringify(retained),{mode:0o600});
