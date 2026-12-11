@@ -371,24 +371,31 @@ function screenerModel(s){
   const ub=u?.bands?.find(b=>b.period===50&&b.warmup==="READY"&&Number.isFinite(b.ema)&&b.ema>0);
   const d=m?.d??ud??sharedD,sb=sharedOK?t.emaBands?.[50]:null,sharedBand=sb&&sb.warmup==="READY"&&Number.isFinite(sb.basis)&&sb.basis>0?sb:null;
   const basis=nativeBand?{close:c.price,ema:nativeBand.ema,band:nativeBand.band,kind:"Native"}:ub?{close:u.technicalClose,ema:ub.ema,band:ub.band,kind:u.basis==="NATIVE_HISTORY"?"Native":"Provisional"}:sharedBand?{close:h.technicalClose,ema:sharedBand.basis,kind:t.contractVersion==="pareto-native-technicals/1"?"Native":t.contractVersion==="pareto-close-bridge/1"?"Provisional":"Separate source"}:null;
+  const native20=native?c.scan.observations?.find(x=>x.frame==="D"&&x.period===20&&x.asOf===session&&x.warmup==="READY"&&Number.isFinite(x.ema)&&x.ema>0):null;
+  const u20=u?.bands?.find(b=>b.period===20&&b.warmup==="READY"&&Number.isFinite(b.ema)&&b.ema>0);
+  const s20=sharedOK?t.emaBands?.[20]:null;
+  const basis20=native20?{close:c.price,ema:native20.ema,kind:"Native"}:u20?{close:u.technicalClose,ema:u20.ema,kind:u.basis==="NATIVE_HISTORY"?"Native":"Provisional"}:s20&&s20.warmup==="READY"&&Number.isFinite(s20.basis)&&s20.basis>0?{close:h.technicalClose,ema:s20.basis,kind:t.contractVersion==="pareto-native-technicals/1"?"Native":t.contractVersion==="pareto-close-bridge/1"?"Provisional":"Separate source"}:null;
+  const side20=basis20?(basis20.close>basis20.ema?"above":basis20.close<basis20.ema?"below":"at"):null;
   const side=basis?(basis.close>basis.ema?"above":basis.close<basis.ema?"below":"at"):null;
   const kind=m?"Native":ud!==null?(u.basis==="NATIVE_HISTORY"?"Native":"Provisional"):sharedD!==null?(t.contractVersion==="pareto-native-technicals/1"?"Native":t.contractVersion==="pareto-close-bridge/1"?"Provisional":"Separate source"):basis?.kind??"Unavailable";
   const bandLabel=basis?.band??side;
-  return {...r,d,kind,bandKind:basis?.kind??"Unavailable",momentum:m??detail??(d!==null?{status:"INDICATIVE",d,asOf:session,zone:d>=80?"OVERBOUGHT":d<=20?"OVERSOLD":"MID",cross:"UNKNOWN"}:null),side,bandLabel,emaGap:basis?(basis.close/basis.ema-1)*100:null,reclaim:!!nativeBand?.closeHolds?.some(x=>x.direction==="up"&&(x.boundary==="ema"||x.boundary==="lower"))};
+  return {...r,d,kind,bandKind:basis?.kind??"Unavailable",momentum:m??detail??(d!==null?{status:"INDICATIVE",d,asOf:session,zone:d>=80?"OVERBOUGHT":d<=20?"OVERSOLD":"MID",cross:"UNKNOWN"}:null),side20,ema20Gap:basis20?(basis20.close/basis20.ema-1)*100:null,ema20Kind:basis20?.kind??"Unavailable",side,bandLabel,emaGap:basis?(basis.close/basis.ema-1)*100:null,reclaim:!!nativeBand?.closeHolds?.some(x=>x.direction==="up"&&(x.boundary==="ema"||x.boundary==="lower"))};
  });
 }
-const screenColumns=[["symbol","Instrument"],["group","Group"],["price","Close (USD)"],["1","1D"],["3","3D"],["5","5D"],["stoch","Daily Stoch RSI %D"],["ema","50D EMA gap"],["band","50D band"],["session","Close session"]];
+const screenColumns=[["symbol","Instrument"],["group","Group"],["price","Close (USD)"],["1","1D"],["3","3D"],["5","5D"],["stoch","Daily Stoch RSI %D"],["ema20","20D EMA gap"],["ema","50D EMA gap"],["band","50D band"],["session","Close session"]];
 function sortScreenerRows(rows,key,dir){
- const val=r=>key==="price"?r.close:key==="stoch"?r.d:key==="ema"?r.emaGap:key==="band"?r.bandLabel:["1","3","5"].includes(key)?r.returns[+key]:r[key];
+ const val=r=>key==="price"?r.close:key==="stoch"?r.d:key==="ema20"?r.ema20Gap:key==="ema"?r.emaGap:key==="band"?r.bandLabel:["1","3","5"].includes(key)?r.returns[+key]:r[key];
  return [...rows].sort((a,b)=>{const x=val(a),y=val(b),ok=v=>Number.isFinite(v)||typeof v==="string"&&v.length>0;if(!ok(x)||!ok(y))return ok(x)?-1:ok(y)?1:a.symbol.localeCompare(b.symbol);const diff=typeof x==="number"&&typeof y==="number"?x-y:String(x).localeCompare(String(y));return (dir==="asc"?diff:-diff)||a.symbol.localeCompare(b.symbol);});
 }
 function screenerPage(){
- const filters=["All","Oversold","Overbought","EMA reclaim","Above 50D","Below 50D","Unavailable"];
+ const filters=["All","Oversold","Overbought","EMA reclaim","Above 20D","Below 20D","Above 50D","Below 50D","Unavailable"];
  const universe=screenerModel(snapshot),selected=universe.filter(r=>(group==="All"||r.group===group)&&(!search||(r.symbol+" "+r.label).toLowerCase().includes(search.toLowerCase()))).filter(r=>{
   switch(screenFilter){
    case "Oversold":return Number.isFinite(r.d)&&r.d<=20;
    case "Overbought":return Number.isFinite(r.d)&&r.d>=80;
    case "EMA reclaim":return r.reclaim;
+   case "Above 20D":return r.side20==="above";
+   case "Below 20D":return r.side20==="below";
    case "Above 50D":return r.side==="above";
    case "Below 50D":return r.side==="below";
    case "Unavailable":return !Number.isFinite(r.d);
@@ -397,7 +404,7 @@ function screenerPage(){
  });
  const rows=sortScreenerRows(selected,screenSort,screenDirection),dCount=universe.filter(r=>Number.isFinite(r.d)).length;
  const headers='<thead><tr>'+screenColumns.map(([key,label])=>'<th aria-sort="'+(screenSort===key?(screenDirection==="asc"?"ascending":"descending"):"none")+'">'+btn(label+(screenSort===key?(screenDirection==="asc"?" ↑":" ↓"):" ↕"),"screensort",key,screenSort===key)+'</th>').join("")+'</tr></thead>';
- const out=rows.map(r=>[btn(r.symbol,"instrument",r.symbol),esc(r.group),fmt(r.close),...[1,3,5].map(n=>'<span class="'+tone(r.returns[n])+'">'+pct(r.returns[n])+'</span>'),r.momentum?momentumCell(r.momentum)+'<div class="small">'+esc(r.kind)+'</div>':"— · unavailable",'<span class="'+tone(r.emaGap)+'">'+pct(r.emaGap)+'</span>',esc(r.bandLabel?.replaceAll("_"," ")??"—")+(r.bandKind!=="Unavailable"?'<div class="small">'+esc(r.bandKind)+'</div>':""),esc(r.session??"—")]);
+ const out=rows.map(r=>[btn(r.symbol,"instrument",r.symbol),esc(r.group),fmt(r.close),...[1,3,5].map(n=>'<span class="'+tone(r.returns[n])+'">'+pct(r.returns[n])+'</span>'),r.momentum?momentumCell(r.momentum)+'<div class="small">'+esc(r.kind)+'</div>':"— · unavailable",r.side20?'<span class="'+tone(r.ema20Gap)+'">'+pct(r.ema20Gap)+'</span><div class="small">'+esc(r.side20+" · "+r.ema20Kind)+'</div>':"— · unavailable",'<span class="'+tone(r.emaGap)+'">'+pct(r.emaGap)+'</span>',esc(r.bandLabel?.replaceAll("_"," ")??"—")+(r.bandKind!=="Unavailable"?'<div class="small">'+esc(r.bandKind)+'</div>':""),esc(r.session??"—")]);
  const grid=out.length?'<div class="tablewrap"><table>'+headers+'<tbody>'+out.map(r=>'<tr>'+r.map(v=>'<td>'+v+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>':empty(universe.length?"No matching instruments.":"No authorized current grouped market tape. Connect exchange data or refresh.");
  return card("Screener · "+rows.length+" / "+universe.length+" instruments",'<div class="inside"><p class="small">'+dCount+' / '+universe.length+' current daily Stoch RSI readings · '+esc(snapshot.expectedSession??"Session unavailable")+' · click column headings to toggle sort</p>'+filterBar()+'<div class="toolbar">'+filters.map(x=>btn(x,"screenfilter",x,x===screenFilter)).join("")+'</div><div class="toolbar">'+btn("Most oversold","screenpreset","low")+btn("Most overbought","screenpreset","high")+'</div></div>'+grid,"Daily Stoch RSI %D: 0–20 oversold, 80–100 overbought. Missing values always sort last; provisional/separate-source values are labelled. Price returns use matched completed closes; no invented technical history.")+attentionPanel("SCREENER","Research attention · opportunities")+brokerOpportunityPanel()+card("Discovery tools",'<div class="inside"><p>Screen the cached Pareto universe, or open a broader external screener. External tools open separately; no third-party scripts or portfolio data are loaded.</p><p><a href="https://www.tradingview.com/screener/" target="_blank" rel="noopener noreferrer">TradingView stock screener</a> · <a href="https://www.tradingview.com/etf-screener/" target="_blank" rel="noopener noreferrer">ETF screener</a> · <a href="https://www.isaham.my/" target="_blank" rel="noopener noreferrer">iSaham Malaysia</a></p></div>');
 }
