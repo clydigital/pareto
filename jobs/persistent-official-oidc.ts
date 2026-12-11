@@ -17,7 +17,7 @@ import {marketActivation,bulkMarketActivation} from "../runtime/credentials.ts";
 import {importMarketSeed} from "./market-seed.ts";
 import {prepareHostedPacket} from "../research/hosted-packet.ts";
 import {collectionHealth} from "../research/collection-health.ts";
-import {collectHostedMarket} from "./hosted-market-pilot.ts";
+import {collectHostedMarket,NATIVE_CORE} from "./hosted-market-pilot.ts";
 import {collectBulkMarket,groupedReleaseDue} from "../collectors/massive-bulk-market.ts";
 import {officialDashboard} from "../research/official-dashboard.ts";
 import {readEarningsArchive} from "../core/earnings-archive.ts";
@@ -51,10 +51,10 @@ async function call(op:string,args:Record<string,unknown>={}){
 }
 async function publish(l:any,payload:any,now:Date){
  const snapshot=officialDashboard(payload,now);
- const u=snapshot.universeDaily,core=["SPY","QQQ","GLD","SMH"],coreReady=u.rows.filter(r=>core.includes(r.symbol)&&r.basis==="NATIVE_HISTORY"&&r.bands.some(b=>b.period===50&&b.warmup==="READY")).length;
+ const u=snapshot.universeDaily,core=new Set<string>(NATIVE_CORE),coreReady=u.rows.filter(r=>core.has(r.symbol)&&r.basis==="NATIVE_HISTORY"&&r.session===u.session&&r.historySession===u.session&&[20,50].every(n=>r.bands.some(b=>b.frame==="D"&&b.period===n&&b.warmup==="READY"))).length;
  // Service-only receipt, atomically committed with the dashboard.
- payload.technicalRefresh={version:1,session:u.session,asOf:now.toISOString(),prices:u.coverage.prices,total:u.coverage.total,stored:u.coverage.stored,native:u.coverage.native,coreReady,coreTotal:core.length};
- await stage("TECHNICAL_COVERAGE",coreReady===core.length&&u.coverage.native===u.coverage.total?"COMPLETE":"PARTIAL","native Compass "+coreReady+"/"+core.length+" · stored histories "+u.coverage.stored+"/"+u.coverage.total+" · session "+u.session);
+ payload.technicalRefresh={version:2,session:u.session,asOf:now.toISOString(),prices:u.coverage.prices,total:u.coverage.total,stored:u.coverage.stored,native:u.coverage.native,coreReady,coreTotal:core.size};
+ await stage("TECHNICAL_COVERAGE",coreReady===core.size&&u.coverage.prices===u.coverage.total?"CORE_READY":"PARTIAL","native core D20/D50 "+coreReady+"/"+core.size+" · stored histories "+u.coverage.stored+"/"+u.coverage.total+" · session "+u.session);
  const native=sharedMarket(snapshot,[],null,+now);Object.assign(snapshot,{sharedMarket:native});
  let preparation:any={status:"UNAVAILABLE"};
  try{
