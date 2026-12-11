@@ -1260,9 +1260,30 @@ function powerDecisionDesk(){
  const researchRows=research.map(({ticker,review:r})=>[esc(ticker)+(r.instrument?.startsWith("MY:")?'<div class="small">Bursa · '+esc(r.instrument.slice(3))+'</div>':""),esc(r.horizon),esc(r.stance.replaceAll("_"," "))+"<div class=\"small\">"+esc(r.confidence??"Unspecified")+" evidence confidence</div>",esc(r.trigger)+"<details><summary>Thesis / countercase</summary><p>"+esc(r.thesis)+"</p><p><b>Countercase:</b> "+esc(r.countercase)+"</p><p class=\"small\">"+esc(r.limitations)+"</p></details>",esc(r.asOf.slice(0,10)),esc(r.reviewBy.slice(0,10)),reportLink(r)]);
  return card("Power Stack · decision desk",'<div class="inside"><p>Review priorities and next measurable conditions first. Research stances are not trade orders or approved allocations.</p>'+ (m.items.length?'<div class="ps-totals">'+counts+'</div>':"")+'</div>'+ (positionRows.length?table(["Instrument","Exposure","Attention","Price","Low / base / high valuation gaps","Next review condition"],positionRows):"")+'<div class="inside"><h3>Current equity research · '+research.length+'</h3><p class="small">'+m.due+' historical watch items due / older · '+m.missing+' without a new equity review · '+m.outside+' outside the supported review contract. No new review does not imply hold, buy or sell.</p></div>'+ (researchRows.length?table(["Instrument","Horizon","Research stance","Next test / countercase","Assessed","Review by","Evidence"],researchRows):empty("No matching unexpired source-qualified equity reviews.")),"Uses existing admitted reviews and portfolio attention only. Valuation scenarios are sourced assumptions, not entry zones or probabilities. Expired research and historical decisions are not promoted to current signals.");
 }
+function bursaDecisionReadiness(s,now=Date.now()){
+ const roster=[["MY:5347","TENAGA","https://www.tnb.com.my/suppliers-investors-media-relations/financial-info/"],["MY:6742","YTLPOWR","https://www.ytlpowerinternational.com/press-releases-archive/"],["MY:5141","DAYANG","https://dayang.listedcompany.com/financial_calendar.html"]];
+ const c=s.powerStackCoverage,all=[...(c?.rows??[]).flatMap(r=>r.reviews??[]),...(c?.other??[])];
+ return roster.map(([id,name,url])=>{
+  const latest=new Map();
+  for(const r of all.filter(r=>r.instrument===id)){
+   const t=Date.parse(r.asOf),b=Date.parse(r.reviewBy),old=latest.get(r.horizon);
+   if(!Number.isFinite(t)||t>now||!Number.isFinite(b)||b<=t)continue;
+   if(!old||t>Date.parse(old.asOf)||(t===Date.parse(old.asOf)&&r.status==="REVIEW_DUE"))latest.set(r.horizon,r);
+  }
+  const current=[...latest.values()].filter(r=>r.status!=="REVIEW_DUE"&&Date.parse(r.reviewBy)>now);
+  const i=!s.publicResearch&&s.portfolio?.status==="READY"?s.portfolio.items?.find(x=>x.id===id&&x.currency==="MYR"):null;
+  const price=Number.isFinite(i?.price)&&i.price>0,valuation=i?.valuation?.status==="CURRENT";
+  return {id,name,url,current:current.length,state:current.length?"CURRENT FUNDAMENTAL REVIEW":latest.size?"REVIEW DUE":"NO ADMITTED REVIEW",valuation:!i?"Not connected":!valuation?i.valuation?"Review due":"No sourced valuation":!price?"Exact MYR price missing":"Sourced range available"};
+ });
+}
+function bursaDecisionPanel(s){
+ const rows=bursaDecisionReadiness(s).filter(r=>!search||(r.name+" "+r.id).toLowerCase().includes(search.toLowerCase()));
+ if(!rows.length)return "";
+ return card("Bursa · valuation readiness",table(["Issuer / code","Research status","Valuation readiness","Native technical data"],rows.map(r=>['<a href="'+esc(r.url)+'" target="_blank" rel="noopener noreferrer">'+esc(r.name)+'</a><div class="small">'+esc(r.id.slice(3))+'</div>',esc(r.state)+(r.current?' · '+r.current+" horizon(s)":""),esc(r.valuation),"Not connected"])), "Fixed research scope, not holdings. Missing evidence is not a buy or sell decision. Use exact MYR listing prices and issuer-specific cash economics before any valuation-gap decision.");
+}
 function powerEvidenceDrawer(label,body){return '<details class="card"><summary><b>'+esc(label)+'</b></summary>'+body+'</details>';}
 function psPage(){
- const desk=powerDecisionDesk(),economics=()=>powerEvidenceDrawer("Fundamentals & capital efficiency",earningsQualityPanel(snapshot)+capitalHurdlePanel(snapshot)),research=()=>powerEvidenceDrawer("Full research, countercases & historical decisions",powerContinuityPanel()+researchReviewPanel("EQUITY")+historicalPowerStackReview()+reportIndex(["AI16","INVESTIGATION","EVENTS"],true));
+ const desk=powerDecisionDesk()+bursaDecisionPanel(snapshot),economics=()=>powerEvidenceDrawer("Fundamentals & capital efficiency",earningsQualityPanel(snapshot)+capitalHurdlePanel(snapshot)),research=()=>powerEvidenceDrawer("Full research, countercases & historical decisions",powerContinuityPanel()+researchReviewPanel("EQUITY")+historicalPowerStackReview()+reportIndex(["AI16","INVESTIGATION","EVENTS"],true));
  if(snapshot.publicResearch)return '<div class="ps-page">'+desk+economics()+research()+card("Position and valuation context",'<div class="inside"><p>Investment research is available without sign-in. Account quantities, cash and cost basis are not included; current entry prices and valuations require verified observations.</p><div class="toolbar">'+pageLink("Company evidence","fundamentals")+pageLink("Market conditions","markets")+pageLink("EMA scanner","ema-scanner")+pageLink("Position sizing tools","research-tools")+'</div></div>')+'</div>';
  return '<div class="ps-page">'+desk+(snapshot.portfolio.status==="READY"?psPageContent():historicalPortfolioPanel()+psPageContent())+powerEvidenceDrawer("Structural recovery & opportunity cost",structuralContextPanel(snapshot,"power",[...new Set(["NVDA","TSLA","MSTR","MAGS",...(snapshot.portfolio?.items??[]).map(i=>i.symbol),...(snapshot.powerStackReview?.decisionWatch??[]).map(i=>i.ticker)])]))+economics()+research()+'</div>';
 }
