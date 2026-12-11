@@ -39,3 +39,25 @@ test("Bursa readiness always exposes three research names without exposing priva
  const x=model({...s,powerStackCoverage:{rows:[],other:[review,expired]}},now);
  assert.equal(x[0].current,0);assert.equal(x[0].state,"REVIEW DUE");
 });
+
+test("Bursa owner quote parser fails closed on mismatch and keeps batch timestamp",()=>{
+ const source=readFileSync(new URL("../web/app.js",import.meta.url),"utf8");
+ const start=source.indexOf("const bursaQuoteSymbols="),end=source.indexOf("async function requestBursaQuote(",start);
+ assert.ok(start>=0&&end>start);
+ const qualify=vm.runInNewContext(source.slice(start,end)+";qualifiedBursaQuote");
+ const now=Date.parse("2026-12-11T12:00:00Z");
+ const q={status:"OBSERVATION",symbol:"5347",currency:"MYR",source:"iSaham",price:12.34,observedAt:"2026-12-11T17:00:00+08:00",retrievedAt:"2026-12-11T11:59:00Z"};
+ const o=qualify("5347",q,now);assert.equal(o.price,12.34);assert.equal(o.observedAt,q.observedAt);assert.match(o.timeBasis,/not a trade timestamp/);
+ for(const bad of [{...q,symbol:"6742"},{...q,currency:"USD"},{...q,price:0},{...q,observedAt:"2026-12-12T17:00:00+08:00"},{...q,retrievedAt:"2026-12-12T00:00:00Z"},{...q,status:"QUOTA_LIMIT"},{...q,source:"Other"}])assert.equal(qualify("5347",bad,now),null);
+ assert.equal(qualify("9999",{...q,symbol:"9999"},now),null);
+});
+test("Bursa quote rendering is owner-only and requests are not automatic",()=>{
+ const source=readFileSync(new URL("../web/app.js",import.meta.url),"utf8");
+ const start=source.indexOf("const bursaQuoteSymbols="),end=source.indexOf("function bursaDecisionReadiness(",start);
+ let calls=0;
+ const ctx={window:{paretoIsSignedIn:()=>true,paretoRequestQuote:()=>{calls++;}},esc:String,fmt:String,btn:()=>"BUTTON"};
+ const cell=vm.runInNewContext(source.slice(start,end)+";bursaQuoteCell",ctx);
+ assert.match(cell({publicResearch:true},"5347"),/sign in/);
+ assert.equal(cell({publicResearch:false},"5347"),"BUTTON");assert.equal(calls,0);
+ assert.match(source,/\+\+bursaQuoteEpoch;bursaQuoteState\.clear\(\)/);
+});
