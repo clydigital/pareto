@@ -41,8 +41,18 @@ function vintageValue(rows,m,date,ref,now){
  const r=row?.observations?.find(x=>x.date===ref&&Number.isFinite(x.value));
  return r?{value:r.value,at:row.retrievedAt,referenceDate:ref,vintageDate:date,source:"ALFRED "+m.series+" as of "+date,url:"https://alfred.stlouisfed.org/series?seid="+m.series,basis:"DATE_VINTAGE"}:null;
 }
+// An official policy decision known by retrieval is not a timestamped first print.
+// Preserve the original announcement and implementation clocks, even on browser readback.
+function policyReadings(e,now){
+ const p=e?.policyDecision,at=Date.parse(e?.scheduledAt),observed=Date.parse(p?.observedAt);
+ if(!p||p.version!==1||p.basis!=="OFFICIAL_STATEMENT_AND_DIRECTIVE"||e.region!=="US"||!/fomc.*(?:rate|policy) decision/i.test(e.title??"")||e.unit!=="percent"||!Number.isFinite(at)||!Number.isFinite(observed)||at>observed||observed>now||Date.parse(p.scheduledAt)!==at||p.announcementDate!==etDate(at)||typeof p.effectiveDate!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(p.effectiveDate)||!Number.isFinite(Date.parse(p.effectiveDate))||day(Date.parse(p.effectiveDate))!==p.effectiveDate||p.effectiveDate<p.announcementDate||Date.parse(p.effectiveDate)-Date.parse(p.announcementDate)>3*86400000||!Number.isFinite(p.lower)||!Number.isFinite(p.upper)||p.lower<0||p.upper>20||p.lower>p.upper||p.upper-p.lower>1)return null;
+ const prefix="https://www.federalreserve.gov/newsevents/pressreleases/monetary"+p.announcementDate.replaceAll("-","");
+ if(p.statementUrl!==prefix+"a.htm"||p.implementationUrl!==prefix+"a1.htm")return null;
+ return [["FED_UPPER","Announced target upper bound",p.upper],["FED_LOWER","Announced target lower bound",p.lower]].map(([id,label,value])=>({id,label,unit:"percent",ref:p.announcementDate,priorLatest:null,priorVintage:null,releaseValue:null,revisedPrior:null,latest:{value,at:p.observedAt,referenceDate:p.announcementDate,effectiveDate:p.effectiveDate,source:"Federal Reserve statement + implementation directive (observed by)",url:p.statementUrl,basis:"OFFICIAL_DECISION_OBSERVED_BY"}}));
+}
 export function attachCalendarValues(calendar,macro,observations=[],vintages=[],now=Date.now(),snapshotAt=now){
  const metrics=Array.isArray(macro?.metrics)?macro.metrics:[],events=(Array.isArray(calendar?.events)?calendar.events:[]).map(e=>{
+ const policy=policyReadings(e,now);if(policy)return {...e,metricReadings:policy,status:e.firstActual?"RELEASED":"OBSERVED"};
  const specs=eventMetrics(e);if(!specs.length)return e;
  const at=Date.parse(e.scheduledAt),release=etDate(at),before=day(Date.parse(release+"T00:00:00Z")-86400000),today=etDate(now),complete=day(Date.parse(today+"T00:00:00Z")-86400000),pre=before<complete?before:complete;
  const readings=specs.map(m=>{

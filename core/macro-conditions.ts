@@ -1,3 +1,5 @@
+import {readFedDecision} from "../collectors/fed-policy-decision.ts";
+import {etDate} from "../web/calendar-values.js";
 import {MY_CYCLE_SPECS} from "../collectors/malaysia-cycle.ts";
 import {petroleumSpecs} from "../collectors/eia-weekly.ts";
 import {expectedHomeEtfSession} from "./bluebelly-home-etf-history.ts";
@@ -79,6 +81,19 @@ export function systemLiquidity(observations:Datum[],now:Date){
 
 export function macroConditions(raw:unknown,now:Date){
  const input=obj(raw),nominal=parseNominal(input.nominal,now),extra=parseExtra(input.observations,now);
+ // Verified policy directives can be known before their effective day. Never
+ // relabel the announcement retrieval as a later observation or backtest vintage.
+ const decision=readFedDecision(input.fedDecision,now);
+ const effective=!!decision&&decision.effectiveDate<=etDate(+now);
+ const mirror=extra.filter(r=>r.id==="FED_UPPER"&&r.url==="https://fred.stlouisfed.org/series/DFEDTARU").sort((a,b)=>a.date.localeCompare(b.date)||stamp(a.publishedAt)-stamp(b.publishedAt)).at(-1);
+ let policyBasis="UNAVAILABLE";
+ if(decision){
+  if(!effective)policyBasis="ANNOUNCED_NOT_EFFECTIVE";
+  else if(!mirror||mirror.date<decision.effectiveDate){
+   extra.push({id:"FED_UPPER",value:decision.upper,date:decision.effectiveDate,publishedAt:decision.observedAt,source:"Federal Reserve implementation directive (observed by)",url:decision.implementationUrl,unit:"percent"});
+   policyBasis="OFFICIAL_DIRECTIVE_MIRROR_LAG";
+  }else policyBasis=mirror.value===decision.upper?"MIRROR_AGREES":"MIRROR_DISAGREES_REVIEW";
+ }
  const url=nominal?.provider==="US Treasury"?"https://home.treasury.gov/treasury-daily-interest-rate-xml-feed":"https://financialmodelingprep.com/developer/docs/stable/treasury-rates";
  const source=nominal?.provider==="US Treasury"?"US Treasury":"FMP Treasury rates";
  const rows=nominal?.rows??[];
@@ -100,5 +115,5 @@ export function macroConditions(raw:unknown,now:Date){
  const be5=new Map((series.get("US05Y_BREAKEVEN_PROXY")??[]).map(r=>[r.date,r]));
  const forward=(series.get("US10Y_BREAKEVEN_PROXY")??[]).flatMap(x=>{const y=be5.get(x.date);return y&&x.value>-100&&y.value>-100?[{date:x.date,value:rounded(100*(Math.pow(Math.pow(1+x.value/100,10)/Math.pow(1+y.value/100,5),.2)-1)),source:"Matched Treasury nominal-minus-real · forward proxy",url:x.url}]:[];});
  const metrics=[metric("US02Y_REAL_EST","US 2Y estimated real rate · monthly proxy",monthlyReal,now,"monthly"),metric("US5Y5Y_INFLATION_PROXY","US 5Y5Y inflation · Treasury-derived proxy",forward,now,"daily"),...rates.map(([id,l])=>metric(id,l,series.get(id)??[],now,"daily")),...derived.map(([id,l])=>metric(id,l,series.get(id)??[],now,"daily")),...specs.map(([id,l,unit,freq])=>({...metric(id,l,series.get(id)??[],now,freq),unit,changeUnit:unit==="usd_billions"?"USD bn":"bps"}))];
- return {metrics,liquidity:systemLiquidity(extra,now),coverage:{available:metrics.filter(m=>m.value!==null&&m.status!=="STALE_OR_LAGGED").length,recovered:metrics.filter(m=>m.value!==null).length,lagged:metrics.filter(m=>m.value!==null&&m.status==="STALE_OR_LAGGED").length,missing:metrics.filter(m=>m.value===null).length,total:metrics.length},note:"Published observations, not live bond quotes. FRED current-vintage observations are known by retrieval time, not exact original release timestamps or backtest vintages. Spreads require matching dates. Nominal-minus-real is an inflation-compensation proxy, not pure inflation expectations."};
+ return {metrics,fedPolicyDecision:decision?{...decision,effective,basisStatus:policyBasis,mirror:mirror?{value:mirror.value,date:mirror.date,observedAt:mirror.publishedAt}:null}:null,liquidity:systemLiquidity(extra,now),coverage:{available:metrics.filter(m=>m.value!==null&&m.status!=="STALE_OR_LAGGED").length,recovered:metrics.filter(m=>m.value!==null).length,lagged:metrics.filter(m=>m.value!==null&&m.status==="STALE_OR_LAGGED").length,missing:metrics.filter(m=>m.value===null).length,total:metrics.length},note:"Published observations, not live bond quotes. FRED current-vintage observations are known by retrieval time, not exact original release timestamps or backtest vintages. Spreads require matching dates. Nominal-minus-real is an inflation-compensation proxy, not pure inflation expectations."};
 }
