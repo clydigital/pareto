@@ -1,4 +1,4 @@
-import {mkdir,copyFile,writeFile} from "node:fs/promises";
+import {mkdir,copyFile,writeFile,access} from "node:fs/promises";
 import {join} from "node:path";
 import {createHash} from "node:crypto";
 import {stripTypeScriptTypes} from "node:module";
@@ -29,6 +29,12 @@ async function versionModule(name:string):Promise<string>{
  visiting.add(name);
  let source=await readFile(join(dir,name),"utf8");
  const imports=[...source.matchAll(/(?:\bfrom\s*|\bimport\s*)["']\.\/([A-Za-z0-9_-]+\.js)["']/g)];
+ // Resolve browser-only sibling modules recursively, rather than requiring
+ // every new dependency to be manually added to the static asset allowlist.
+ // The import grammar above limits names to flat local JavaScript basenames.
+ for(const [,dependency] of imports){
+  try{await access(join(dir,dependency));}catch{await copyFile(join("web",dependency),join(dir,dependency));}
+ }
  for(const match of imports){
   const dependency=match[1],v=await versionModule(dependency);
   source=source.replaceAll('"./'+dependency+'"','"./'+dependency+'?v='+v+'"').replaceAll("'./"+dependency+"'","'./"+dependency+"?v="+v+"'");
