@@ -107,6 +107,12 @@ test("technical recovery cannot be skipped by unrelated quote acquisition",()=>{
  assert.equal(decision(r),"RECOVER");assert.equal(decision({...r,technicalRefresh:null}),"RECOVER");
  assert.equal(decision({...r,lastRecoveryTarget:target}),"RECOVERY_ALREADY_COMMITTED");
  assert.equal(decision({...r,technicalRefresh:{...h,stored:113,native:113,coreReady:4}}),"ACQUISITION_ALREADY_RECORDED");
+ const v2={...h,version:2,coreTotal:10,coreReady:10,native:10};
+ assert.equal(decision({...r,technicalRefresh:v2}),"ACQUISITION_ALREADY_RECORDED");
+ assert.equal(decision({...r,technicalRefresh:{...v2,coreReady:9}}),"RECOVER");
+ assert.equal(decision({...r,technicalRefresh:{...v2,prices:112}}),"RECOVER");
+ assert.equal(decision({...r,technicalRefresh:{...v2,native:9}}),"UNVERIFIED");
+ assert.equal(decision({...r,technicalRefresh:{...v2,coreTotal:4}}),"UNVERIFIED");
  assert.equal(decision({...r,technicalRefresh:{...h,asOf:"2026-12-10T00:00:00Z"}}),"UNVERIFIED");
 });
 
