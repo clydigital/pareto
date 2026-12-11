@@ -22,3 +22,20 @@ test("verified Bursa aliases match exact MY codes and never resurrect US alias r
  assert.deepEqual(x.rows.slice(0,3).map(r=>r.instrument),["MY:5347","MY:6742","MY:5141"]);
  assert.ok(x.rows.slice(0,3).every(r=>r.scope==="MY_REVIEW"&&r.reviews.length===1));
 });
+
+import {readFileSync} from "node:fs";
+import vm from "node:vm";
+test("Bursa readiness always exposes three research names without exposing private valuation state to public readers",()=>{
+ const source=readFileSync(new URL("../web/app.js",import.meta.url),"utf8");
+ const start=source.indexOf("function bursaDecisionReadiness("),end=source.indexOf("function bursaDecisionPanel(",start);
+ assert.ok(start>=0&&end>start);
+ const model=vm.runInNewContext(source.slice(start,end)+";bursaDecisionReadiness");
+ const now=Date.parse("2026-12-11T12:00:00Z");
+ const review={instrument:"MY:5347",horizon:"2–6 weeks",asOf:"2026-12-10T00:00:00Z",reviewBy:"2026-12-14T00:00:00Z",status:"DRAFT"};
+ const s={publicResearch:true,portfolio:{status:"READY",items:[{id:"MY:5347",currency:"MYR",price:12,valuation:{status:"CURRENT"}}]},powerStackCoverage:{rows:[],other:[review]}};
+ const r=model(s,now);assert.equal(r.length,3);assert.equal(r[0].current,1);assert.equal(r[0].valuation,"Not connected");assert.equal(r[1].state,"NO ADMITTED REVIEW");
+ const privateRows=model({...s,publicResearch:false},now);assert.equal(privateRows[0].valuation,"Sourced range available");
+ const expired={...review,asOf:"2026-12-11T01:00:00Z",reviewBy:"2026-12-11T02:00:00Z",status:"REVIEW_DUE"};
+ const x=model({...s,powerStackCoverage:{rows:[],other:[review,expired]}},now);
+ assert.equal(x[0].current,0);assert.equal(x[0].state,"REVIEW DUE");
+});
