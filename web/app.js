@@ -1262,6 +1262,8 @@ function powerDecisionDesk(){
 }
 // Owner-requested observations are memory-only, never persisted or projected.
 const bursaQuoteSymbols=new Set(["5347","6742","5141"]),bursaQuoteState=new Map();
+const ISAHAM_PRICE_RETIREMENT=Date.parse("2027-01-06T00:00:00+08:00");
+const bursaQuoteRetired=(now=Date.now())=>now>=ISAHAM_PRICE_RETIREMENT;
 let bursaQuoteEpoch=0;
 function qualifiedBursaQuote(symbol,result,now=Date.now()){
  if(!bursaQuoteSymbols.has(symbol)||result?.status!=="OBSERVATION"||result.symbol!==symbol||result.currency!=="MYR"||result.source!=="iSaham"||!Number.isFinite(result.price)||result.price<=0)return null;
@@ -1270,7 +1272,7 @@ function qualifiedBursaQuote(symbol,result,now=Date.now()){
  return {symbol,price:result.price,observedAt:result.observedAt,retrievedAt:result.retrievedAt,source:"iSaham",timeBasis:"Provider batch start; not a trade timestamp"};
 }
 async function requestBursaQuote(symbol){
- if(!bursaQuoteSymbols.has(symbol)||snapshot?.publicResearch||!window.paretoIsSignedIn?.()||typeof window.paretoRequestQuote!=="function"||bursaQuoteState.get(symbol)?.pending)return;
+ if(bursaQuoteRetired()||!bursaQuoteSymbols.has(symbol)||snapshot?.publicResearch||!window.paretoIsSignedIn?.()||typeof window.paretoRequestQuote!=="function"||bursaQuoteState.get(symbol)?.pending)return;
  const epoch=bursaQuoteEpoch,prior=bursaQuoteState.get(symbol)?.observation??null;
  bursaQuoteState.set(symbol,{pending:true,observation:prior,status:"REQUESTING"});render();
  let result;try{result=await window.paretoRequestQuote("MY",symbol);}catch{result={status:"UNAVAILABLE"};}
@@ -1282,6 +1284,7 @@ async function requestBursaQuote(symbol){
 function bursaQuoteCell(s,symbol){
  if(s.publicResearch||!window.paretoIsSignedIn?.()||typeof window.paretoRequestQuote!=="function")return '<span class="small">Owner-only quote · sign in</span>';
  const q=bursaQuoteState.get(symbol),o=q?.observation;
+ if(bursaQuoteRetired())return '<span class="small">iSaham price endpoint retired · replacement pending</span>';
  return (o?'<b>RM '+fmt(o.price)+'</b><div class="small">'+esc(o.observedAt)+' · iSaham batch time'+(Date.now()-Date.parse(o.observedAt)>24*3600000?' · aged observation':'')+'</div>':"")+(q&&q.status!=="OBSERVATION"?'<div class="small">'+esc(q.status)+(o?' · retained previous observation':'')+'</div>':"")+(q?.pending?'<span class="small">Requesting…</span>':btn("Check quote","bursaquote",symbol));
 }
 // A batch timestamp is not a verified exchange close or executable quote.
@@ -1289,6 +1292,7 @@ function bursaQuoteCell(s,symbol){
 // admitted, unexpired same-currency valuation; never mutate portfolio data.
 function bursaValuationComparison(s,id,quote,now=Date.now()){
  if(s?.publicResearch||s?.portfolio?.status!=="READY"||!/^MY:(5347|6742|5141)$/.test(id))return {state:"NOT_CONNECTED"};
+ if(now>=Date.parse("2027-01-06T00:00:00+08:00"))return {state:"PROVIDER_RETIRED"};
  const item=s.portfolio.items?.find(i=>i.id===id&&i.market==="MY"&&i.currency==="MYR");
  if(!item)return {state:"NOT_CONNECTED"};
  const v=item.valuation;
@@ -1307,7 +1311,7 @@ function bursaValuationComparison(s,id,quote,now=Date.now()){
 function bursaValuationCell(s,id){
  if(s.publicResearch||!window.paretoIsSignedIn?.())return '<span class="small">Private valuation</span>';
  const c=bursaValuationComparison(s,id,bursaQuoteState.get(id.slice(3)));
- if(c.state!=="COMPARABLE")return '<span class="small">'+esc(({NOT_CONNECTED:"Not connected",NO_VALUATION:"No sourced valuation",REVIEW_DUE:"Valuation review due",INVALID_VALUATION:"Valuation not qualified",QUOTE_REQUIRED:"Successful exact MYR quote required",QUOTE_AGED:"Batch observation older than 24 hours"})[c.state]??"Unavailable")+'</span>';
+ if(c.state!=="COMPARABLE")return '<span class="small">'+esc(({NOT_CONNECTED:"Not connected",NO_VALUATION:"No sourced valuation",REVIEW_DUE:"Valuation review due",INVALID_VALUATION:"Valuation not qualified",QUOTE_REQUIRED:"Successful exact MYR quote required",QUOTE_AGED:"Batch observation older than 24 hours",PROVIDER_RETIRED:"iSaham price endpoint retired"})[c.state]??"Unavailable")+'</span>';
  return ["Low","Base","High"].map((label,i)=>'<div class="small">'+label+' RM '+fmt(c.levels[i])+' · <span class="'+tone(c.gaps[i])+'">'+pct(c.gaps[i])+'</span></div>').join("")+'<div class="small">Versus observed batch price · not live<br>Valuation '+esc(c.assessedAt.slice(0,10))+' · review by '+esc(c.reviewBy.slice(0,10))+'</div>';
 }
 function bursaDecisionReadiness(s,now=Date.now()){
@@ -1329,7 +1333,7 @@ function bursaDecisionReadiness(s,now=Date.now()){
 function bursaDecisionPanel(s){
  const rows=bursaDecisionReadiness(s).filter(r=>!search||(r.name+" "+r.id).toLowerCase().includes(search.toLowerCase()));
  if(!rows.length)return "";
- return card("Bursa · valuation readiness",table(["Issuer / code","Research status","Exact MYR quote","Valuation range / observed gap","Native technical data"],rows.map(r=>['<a href="'+esc(r.url)+'" target="_blank" rel="noopener noreferrer">'+esc(r.name)+'</a><div class="small">'+esc(r.id.slice(3))+'</div>',esc(r.state)+(r.current?' · '+r.current+" horizon(s)":""),bursaQuoteCell(s,r.id.slice(3)),bursaValuationCell(s,r.id),"Not connected"])), "Fixed research scope, not holdings. Missing evidence is not a buy or sell decision. Use exact MYR listing prices and issuer-specific cash economics before any valuation-gap decision.");
+ return card("Bursa · valuation readiness",table(["Issuer / code","Research status","Exact MYR quote","Valuation range / observed gap","Native technical data"],rows.map(r=>['<a href="'+esc(r.url)+'" target="_blank" rel="noopener noreferrer">'+esc(r.name)+'</a><div class="small">'+esc(r.id.slice(3))+'</div>',esc(r.state)+(r.current?' · '+r.current+" horizon(s)":""),bursaQuoteCell(s,r.id.slice(3)),bursaValuationCell(s,r.id),"Not connected"])), "Fixed research scope, not holdings. Missing evidence is not a buy or sell decision. Use exact MYR listing prices and issuer-specific cash economics before any valuation-gap decision. iSaham raw prices retire 6 Jan 2027 (MYT); no automatic migration or new paid plan.");
 }
 function powerEvidenceDrawer(label,body){return '<details class="card"><summary><b>'+esc(label)+'</b></summary>'+body+'</details>';}
 function psPage(){
