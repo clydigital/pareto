@@ -7,8 +7,9 @@ const D=86400000;
 const positive=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v)&&v>0;
 const ohlc=(b:DailyBar)=>positive(b.open)&&positive(b.high)&&positive(b.low)&&positive(b.close)&&b.low<=Math.min(b.open,b.close)&&b.high>=Math.max(b.open,b.close);
 const pct=(v:number,base:number)=>(v/base-1)*100;
-/** Native daily OHLC only. No grouped-close bridges or guessed opens/highs/lows. */
-export function priceStructure(h:History,now:Date){
+/** Exact source-specific daily bars only. No mixed-provider or guessed OHLC. */
+export type PriceStructureHistory=Pick<History,"status"|"asOf"|"retrievedAt"|"sourceUrl"|"bars">&{source:History["source"]|"massive-grouped-unadjusted"};
+export function priceStructure(h:PriceStructureHistory,now:Date){
  if(h.status!=="CURRENT"||h.asOf!==expectedHomeEtfSession(now)||!Number.isFinite(Date.parse(h.retrievedAt))||Date.parse(h.retrievedAt)>+now||!h.bars.length)return null;
  const rows=h.bars,latest=rows.at(-1)!;
  if(day(latest.time)!==h.asOf||!positive(latest.close))return null;
