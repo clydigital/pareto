@@ -8,7 +8,7 @@ test("fresh attempts are not repeated, initial due jobs are mixed",()=>{const a=
 
 test("new priority histories are allowlisted without expanding six-request reservation",()=>{const a=marketInput({entries:{"market-pilot":{value:{history:{TSLA:{},TTWO:{},NUKZ:{},PRIVATE:{}}}}}});assert.deepEqual(Object.keys(a.history),["TSLA","TTWO","NUKZ"]);const lastTried=Object.fromEntries(["SPY","QQQ","SMH","RSP","IWM","GLD"].map(s=>["history|"+s,now.toISOString()]));const p=planHostedMarket({entries:{"market-pilot":{value:{lastTried}}}},now);assert.equal(p.length,6);assert.deepEqual(p.filter(x=>x.lane==="history").map(x=>x.symbol),["HYG","LQD","XLK","XLP"]);});
 
-import {HISTORY,DEEP_HISTORY_BARS,COMPACT_HISTORY_BARS,historyDepth} from "../jobs/hosted-market-pilot.ts";
+import {HISTORY,DEEP_HISTORY_BARS,COMPACT_HISTORY_BARS,STANDARD_HISTORY_BARS,historyDepth} from "../jobs/hosted-market-pilot.ts";
 import {HISTORY_SYMBOLS} from "../collectors/us-etf-history.ts";
 test("all registered histories and XL cache entries survive projection",()=>{
  assert.deepEqual(new Set(HISTORY),new Set(HISTORY_SYMBOLS));
@@ -78,4 +78,14 @@ test("routine planner never reserves weekly EMA acquisition or displaces daily p
  const meta={symbol:"SPY",interval:"1week",currency:"USD",type:"ETF",exchange_timezone:"America/New_York",mic_code:"XNYS"};
  const wrong=(async()=>new Response(JSON.stringify({status:"ok",meta,values:rows}))) as typeof fetch;
  await assert.rejects(()=>fetchTwelveWeeklyClose("SPY","fixture","ARCX",wrong,()=>clock));
+});
+
+test("ordinary history seeds cover one year while retaining frozen depth and longer existing history",()=>{
+ assert.equal(STANDARD_HISTORY_BARS,265);
+ for(const s of ["XLB","XLC","XLRE","XLU","XLV","TTWO","XYL","AAPL"])assert.equal(historyDepth(s),STANDARD_HISTORY_BARS,s);
+ for(const s of ["XLY","XLP","XLK","XLE","HYG","LQD","NVDA","MSFT","UUP","TLT"])assert.equal(historyDepth(s),COMPACT_HISTORY_BARS,s);
+ for(const s of ["SPY","QQQ","SMH","RSP","IWM","GLD"])assert.equal(historyDepth(s),DEEP_HISTORY_BARS,s);
+ assert.equal(studyRepairDepth("XLB",1000),1005);
+ assert.equal(studyRepairDepth("XLB",1400),1405);
+ assert.equal(studyRepairDepth("XLB",0),STANDARD_HISTORY_BARS);
 });

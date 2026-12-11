@@ -14,12 +14,15 @@ import {extendedPeriodBands} from "../core/universe-daily.ts";
 const priority=["SPY","QQQ","SMH","RSP","IWM","GLD","HYG","LQD","XLK","XLP","XLY","XLF","UUP","TLT","IEF","XLE","XLRE",...EXTRA_HISTORY_SYMBOLS] as const;
 export const HISTORY:readonly HistorySymbol[]=[...new Set<HistorySymbol>([...priority,...PILOT_ETFS,...PRIORITY_HISTORY_SYMBOLS,...BULK_HISTORY_ADDITIONS])];
 // One full-depth request per selected symbol, compressed losslessly before storage.
-// 1000 bars meet conservative daily EMA warm-up; weekly/monthly require more.
+// Broad new seeds need a full year of price history plus daily 50D warmup.
+// Frozen/mood studies and decision-core keep their established deeper baseline.
+export const STANDARD_HISTORY_BARS=265;
 export const COMPACT_HISTORY_BARS=1005;
 export const DEEP_HISTORY_BARS=2505;
 const deep=new Set(["SPY","QQQ","SMH","RSP","IWM","GLD"]);
 export const FOUR_H_CORE=["SPY","QQQ","SMH","XAU/USD","USD/JPY","EUR/USD"] as const;
-export const historyDepth=(symbol:string)=>deep.has(symbol)?DEEP_HISTORY_BARS:COMPACT_HISTORY_BARS;
+const protectedDepth=new Set<string>([...QUANT_UNIVERSE,...MOOD_SYMBOLS,"UUP","TLT"]);
+export const historyDepth=(symbol:string)=>deep.has(symbol)?DEEP_HISTORY_BARS:protectedDepth.has(symbol)?COMPACT_HISTORY_BARS:STANDARD_HISTORY_BARS;
 // Full reconciliation must leave room for an unfinished current-day row that
 // parseTwelveHistory excludes, without sacrificing retained completed warmup.
 // This changes output depth only, not the number of provider calls or cache cap.
