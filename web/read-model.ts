@@ -1,3 +1,4 @@
+import {priceStructure} from "../core/price-structure.ts";
 import {readFundamentals,readIntelligence} from "../core/fundamentals-intelligence.ts";
 import {powerStack} from "../core/power-stack.ts";
 import {macroConditions} from "../core/macro-conditions.ts";
@@ -22,14 +23,14 @@ export function readModel(input:unknown,now:Date,quoteInput:unknown={},biasInput
   const group=symbol.startsWith("XL")?"Sectors":["SHY","IEF","TLT","TIP","HYG","LQD"].includes(symbol)?"Bonds":["GLD","UUP"].includes(symbol)?"Macro proxies":["SMH","SOXX","NUKZ"].includes(symbol)?"Themes":(PILOT_ETFS as readonly string[]).includes(symbol)||symbol==="DIA"?"Indices":symbol==="IGV"?"Themes":"Equities";
   const raw=Object.hasOwn(quoteRows,symbol)?quoteRows[symbol] as {payload?:unknown;retrievedAt?:string}|null:null;
  const quote:CurrentQuote|null=raw&&typeof raw.retrievedAt==="string"?parseTwelveQuote(symbol,raw.payload,new Date(raw.retrievedAt),now):null;
- const blank={momentum:[emptyMomentum("D","History unavailable"),emptyMomentum("W","History unavailable")],symbol,label:labels[symbol]??symbol,quote,group,price:null as number|null,session:null as string|null,sourceUrl:null as string|null,status:"UNAVAILABLE",reason:"No authorised local observation",closeHistory:[] as {date:string;close:number}[],returns:null as ReturnType<typeof analyzeHistory>["returns"],scan:null as ReturnType<typeof analyzeHistory>["scan"]};
+ const blank={momentum:[emptyMomentum("D","History unavailable"),emptyMomentum("W","History unavailable")],symbol,label:labels[symbol]??symbol,quote,group,price:null as number|null,session:null as string|null,sourceUrl:null as string|null,status:"UNAVAILABLE",reason:"No authorised local observation",priceStructure:null as ReturnType<typeof priceStructure>,closeHistory:[] as {date:string;close:number}[],returns:null as ReturnType<typeof analyzeHistory>["returns"],scan:null as ReturnType<typeof analyzeHistory>["scan"]};
   if(!(HISTORY_SYMBOLS as readonly string[]).includes(symbol)||!Object.hasOwn(supplied,symbol))return blank;
   try{
    const raw=supplied[symbol];
    const h=raw&&typeof raw==="object"&&"provider" in raw&&raw.provider==="Twelve Data"?parseTwelveHistory(symbol as HistorySymbol,raw,now):parseEtfHistory(raw,symbol as PilotEtf,now);
    if(h.status==="CURRENT"&&(PILOT_ETFS as readonly string[]).includes(symbol))histories.push(h);
    const a=analyzeHistory(h,now);
-   return {...blank,momentum:equityMomentum(h,now),price:h.bars.at(-1)!.close,session:h.asOf,sourceUrl:h.sourceUrl,status:h.status==="CURRENT"?"INDICATIVE":h.status,reason:h.status==="CURRENT"?a.reason:"Incomplete or stale completed sessions",closeHistory:a.returns&&h.bars.length>=4?h.bars.slice(-4).map(b=>({date:new Date(b.time*1000).toISOString().slice(0,10),close:b.close})):[],returns:a.returns,scan:a.scan};
+   return {...blank,priceStructure:priceStructure(h,now),momentum:equityMomentum(h,now),price:h.bars.at(-1)!.close,session:h.asOf,sourceUrl:h.sourceUrl,status:h.status==="CURRENT"?"INDICATIVE":h.status,reason:h.status==="CURRENT"?a.reason:"Incomplete or stale completed sessions",closeHistory:a.returns&&h.bars.length>=4?h.bars.slice(-4).map(b=>({date:new Date(b.time*1000).toISOString().slice(0,10),close:b.close})):[],returns:a.returns,scan:a.scan};
   }catch{return {...blank,reason:"Source payload failed validation"};}
  });
  const biases=readBiases(biasInput,now);const current=biases.flatMap(b=>b.horizons).filter(h=>h.status==="CURRENT");
