@@ -36,9 +36,36 @@ function parseExtra(raw:unknown,now:Date):Datum[]{
 }
 const rounded=(n:number)=>Math.round(n*10000)/10000;
 type Metric={id:string;label:string;value:number|null;unit:string;date:string|null;status:string;source:string;url:string|null;change1:number|null;change3:number|null;change5:number|null;changeUnit:string};
-function metric(id:string,label:string,rows:{date:string;value:number;source:string;url:string}[],now:Date,freq:string):Metric{
+// Reference-month freshness is not retrieval freshness. Use only recent,
+// source-identified official calendars with an explicit reference month.
+// Calendar evidence describes the expected period, not an actual/first print.
+export function expectedSlowReleaseMonth(id:string,raw:unknown,now:Date):string|null{
+ const jolts=["US_JOB_OPENINGS","US_HIRES","US_SEPARATIONS"].includes(id),pce=["US_PCE_MOM","US_CORE_PCE_MOM","US_PCE_YOY","US_CORE_PCE_YOY"].includes(id);
+ if(!jolts&&!pce)return null;
+ const c=obj(raw),events=c.version===1&&Array.isArray(c.events)&&c.events.length<=500?c.events:[];
+ const months=["January","February","March","April","May","June","July","August","September","October","November","December"];
+ const candidates:{at:number,period:string}[]=[];
+ for(const x of events){
+  const e=obj(x),at=stamp(e.scheduledAt),checked=stamp(e.scheduleCheckedAt);
+  if(e.region!=="US"||typeof e.title!=="string"||!safeSource(e.scheduleUrl)||!Number.isFinite(at)||!Number.isFinite(checked)||checked>+now||+now-checked>14*86400000||at<+now-90*86400000||at>+now+45*86400000)continue;
+  const u=new URL(e.scheduleUrl);
+  if(jolts?!(u.hostname==="www.bls.gov"&&/^(?:JOLTS|Job Openings and Labor Turnover)/i.test(e.title)):!(u.hostname==="www.bea.gov"&&/^Personal Income and Outlays(?:,|$)/i.test(e.title)))continue;
+  const pattern=new RegExp("\\b("+months.join("|")+")\\s+(20\\d{2})\\b","gi");
+  const found=[...new Set([...String(e.period??"").matchAll(pattern),...e.title.matchAll(pattern)].map(m=>m[2]+"-"+String(months.findIndex(n=>n.toLowerCase()===m[1].toLowerCase())+1).padStart(2,"0")+"-01"))];
+  if(found.length!==1||!day(found[0])||Date.parse(found[0])>=at)continue;
+  candidates.push({at,period:found[0]});
+ }
+ const past=candidates.filter(x=>x.at<=+now).map(x=>x.period).sort().at(-1);
+ const next=candidates.filter(x=>x.at>+now).sort((a,b)=>a.at-b.at)[0];
+ // A verified upcoming reference month can establish the preceding expected
+ // month, but it cannot establish a release value or exact publication clock.
+ const prev=next?new Date(Date.UTC(+next.period.slice(0,4),+next.period.slice(5,7)-2,1)).toISOString().slice(0,10):null;
+ return [past,prev].filter((x):x is string=>typeof x==="string").sort().at(-1)??null;
+}
+function metric(id:string,label:string,rows:{date:string;value:number;source:string;url:string}[],now:Date,freq:string,calendar?:unknown):Metric{
  const sorted=[...rows].sort((a,b)=>a.date.localeCompare(b.date)),last=sorted.at(-1),expected=expectedHomeEtfSession(now);
- const status=!last?"UNAVAILABLE":freq==="mydaily"?(+now-Date.parse(last.date+"T09:00:00Z")<=96*3600000?"LATEST_PUBLISHED_OBSERVATION":"STALE_OR_LAGGED"):freq==="daily"?(expected&&last.date>=expected?"LATEST_AVAILABLE":"STALE_OR_LAGGED"):freq==="weekly"?(+now-Date.parse(last.date)<=14*86400000?"LATEST_RELEASE":"STALE_OR_LAGGED"):freq==="monthly"?(+now-Date.parse(last.date)<=62*86400000?"LATEST_RELEASE":"STALE_OR_LAGGED"):(+now-Date.parse(last.date)<=14*86400000?"LATEST_REPORTED_POLICY":"STALE_OR_LAGGED");
+ const expectedMonth=freq==="monthly"?expectedSlowReleaseMonth(id,calendar,now):null;
+ const status=!last?"UNAVAILABLE":freq==="mydaily"?(+now-Date.parse(last.date+"T09:00:00Z")<=96*3600000?"LATEST_PUBLISHED_OBSERVATION":"STALE_OR_LAGGED"):freq==="daily"?(expected&&last.date>=expected?"LATEST_AVAILABLE":"STALE_OR_LAGGED"):freq==="weekly"?(+now-Date.parse(last.date)<=14*86400000?"LATEST_RELEASE":"STALE_OR_LAGGED"):freq==="monthly"?(expectedMonth&&last.date<=expectedMonth?(last.date===expectedMonth?"LATEST_RELEASE":"STALE_OR_LAGGED"):(+now-Date.parse(last.date)<=62*86400000?"LATEST_RELEASE":"STALE_OR_LAGGED")):(+now-Date.parse(last.date)<=14*86400000?"LATEST_REPORTED_POLICY":"STALE_OR_LAGGED");
  const delta=(n:number)=>{
  if(!last||status==="STALE_OR_LAGGED"||freq!=="daily")return null;
  // Only calculate N-session changes when every intervening session is verified.
@@ -80,7 +107,7 @@ export function systemLiquidity(observations:Datum[],now:Date){
  return {version:1,basis:"WEDNESDAY_MIXED_BASIS_USD_BN",asOf:last?.date??null,status:!last?"UNAVAILABLE":+now-Date.parse(last.date)>9*86400000?"STALE_OR_LAGGED":"LATEST_STORED_WEEK",latest:last,changes:{w1:change(1),w4:change(4),w13:change(13)},history:history.slice(-52),sources};
 }
 
-export function macroConditions(raw:unknown,now:Date){
+export function macroConditions(raw:unknown,now:Date,calendar?:unknown){
  const input=obj(raw),nominal=parseNominal(input.nominal,now),extra=parseExtra(input.observations,now);
  // Verified policy directives can be known before their effective day. Never
  // relabel the announcement retrieval as a later observation or backtest vintage.
@@ -115,6 +142,6 @@ export function macroConditions(raw:unknown,now:Date){
  const monthlyReal=(series.get("US02Y_NOMINAL_MONTHLY")??[]).flatMap(x=>{const y=monthlyRight.get(x.date);return y?[{date:x.date,value:rounded(x.value-y.value),source:x.source+" / "+y.source,url:y.url}]:[];});
  const be5=new Map((series.get("US05Y_BREAKEVEN_PROXY")??[]).map(r=>[r.date,r]));
  const forward=(series.get("US10Y_BREAKEVEN_PROXY")??[]).flatMap(x=>{const y=be5.get(x.date);return y&&x.value>-100&&y.value>-100?[{date:x.date,value:rounded(100*(Math.pow(Math.pow(1+x.value/100,10)/Math.pow(1+y.value/100,5),.2)-1)),source:"Matched Treasury nominal-minus-real · forward proxy",url:x.url}]:[];});
- const metrics=[metric("US02Y_REAL_EST","US 2Y estimated real rate · monthly proxy",monthlyReal,now,"monthly"),metric("US5Y5Y_INFLATION_PROXY","US 5Y5Y inflation · Treasury-derived proxy",forward,now,"daily"),...rates.map(([id,l])=>metric(id,l,series.get(id)??[],now,"daily")),...derived.map(([id,l])=>metric(id,l,series.get(id)??[],now,"daily")),...specs.map(([id,l,unit,freq])=>({...metric(id,l,series.get(id)??[],now,freq),unit,changeUnit:unit==="usd_billions"?"USD bn":"bps"}))];
- return {metrics,cpiReleases:readCpiReleases(input.cpiReleases,+now),fedPolicyDecision:decision?{...decision,effective,basisStatus:policyBasis,mirror:mirror?{value:mirror.value,date:mirror.date,observedAt:mirror.publishedAt}:null}:null,liquidity:systemLiquidity(extra,now),coverage:{available:metrics.filter(m=>m.value!==null&&m.status!=="STALE_OR_LAGGED").length,recovered:metrics.filter(m=>m.value!==null).length,lagged:metrics.filter(m=>m.value!==null&&m.status==="STALE_OR_LAGGED").length,missing:metrics.filter(m=>m.value===null).length,total:metrics.length},note:"Published observations, not live bond quotes. FRED current-vintage observations are known by retrieval time, not exact original release timestamps or backtest vintages. Spreads require matching dates. Nominal-minus-real is an inflation-compensation proxy, not pure inflation expectations."};
+ const metrics=[metric("US02Y_REAL_EST","US 2Y estimated real rate · monthly proxy",monthlyReal,now,"monthly"),metric("US5Y5Y_INFLATION_PROXY","US 5Y5Y inflation · Treasury-derived proxy",forward,now,"daily"),...rates.map(([id,l])=>metric(id,l,series.get(id)??[],now,"daily")),...derived.map(([id,l])=>metric(id,l,series.get(id)??[],now,"daily")),...specs.map(([id,l,unit,freq])=>({...metric(id,l,series.get(id)??[],now,freq,calendar),unit,changeUnit:unit==="usd_billions"?"USD bn":"bps"}))];
+ return {metrics,cpiReleases:readCpiReleases(input.cpiReleases,+now),fedPolicyDecision:decision?{...decision,effective,basisStatus:policyBasis,mirror:mirror?{value:mirror.value,date:mirror.date,observedAt:mirror.publishedAt}:null}:null,liquidity:systemLiquidity(extra,now),coverage:{available:metrics.filter(m=>m.value!==null&&m.status!=="STALE_OR_LAGGED").length,recovered:metrics.filter(m=>m.value!==null).length,lagged:metrics.filter(m=>m.value!==null&&m.status==="STALE_OR_LAGGED").length,missing:metrics.filter(m=>m.value===null).length,total:metrics.length},note:"Published observations, not live bond quotes. JOLTS/PCE freshness uses explicit reference months from recently checked official schedules where available; schedule freshness is not first-print verification. FRED current-vintage observations are known by retrieval time, not exact original release timestamps or backtest vintages. Spreads require matching dates. Nominal-minus-real is an inflation-compensation proxy, not pure inflation expectations."};
 }
