@@ -8,7 +8,7 @@ import {readProviderCalendar} from "./provider-calendar.js";
 import {mergeCalendarBootstrap} from "./calendar-bootstrap.js";
 import {mergeCreatorFeed,mergeRecoveredCreatorFeed,mergeScheduledCreatorReviews} from "./shared-creator-feed.js";
 import {readPowerStackReview,powerResearchCoverage} from "./power-stack-review.js";
-import {readReportIndex,reviewQueueState,compareReportLog,createReadCache} from "./research-report-index.js";
+import {readReportIndex,reviewQueueState,compareReportLog,createReadCache,expectedResearchDeliveries,researchDeliveryKeys,researchDeliveryAudit} from "./research-report-index.js";
 import {hostedEdition} from "./hosted-edition.js";
 import {PROJECT,PUBLIC_KEY} from "./hosted-config.js";
 const headers={apikey:PUBLIC_KEY};
@@ -96,9 +96,11 @@ export function assembleResearch(base,context,reportRows,creators,dossiers,now=n
 }
 window.paretoReadSnapshot=async()=>{
  const array=Array.isArray, lanes=["MACRO","INVESTIGATION","EVENTS","AI16","CREATOR"];
+ const auditNow=Date.now(),auditSlots=expectedResearchDeliveries(auditNow),auditKeys=researchDeliveryKeys(auditSlots);
  const jobs=[
  ["base",async()=>{const r=await fetch("./api/snapshot.json",{cache:"no-store",signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error("Base schema unavailable");return r.json();},v=>v&&Array.isArray(v.rows)&&Array.isArray(v.biases)&&v.macro&&v.calendar],
  ["context",()=>read("/rest/v1/pareto_desk_context?select=key,payload"),array],
+ ["scheduled-delivery",()=>auditKeys.length?display("select=key,payload,report_logged_at&body=not.is.null&key=in.("+auditKeys.map(encodeURIComponent).join(",")+")&limit=50"):Promise.resolve([]),array],
  ...lanes.map(lane=>["report:"+lane,()=>display("select=key,payload,body,report_logged_at&key=like.report:*&payload->>lane=eq."+lane+"&order=payload->>report_day.desc,report_logged_at.desc.nullslast,key.asc&limit=5"),array]),
  ["sentiment-reports",()=>display("select=key,payload,body,report_logged_at&key=like.report:*&payload->>lane=eq.INVESTIGATION&body=like.*PARETO_SENTISENSE_V1%20*&order=payload->>report_day.desc,report_logged_at.desc.nullslast,key.asc&limit=8"),array],
  ["compass-reviews",()=>read("/rest/v1/pareto_compass_review_sources?select=key,payload,body&limit=36"),array],
@@ -112,7 +114,7 @@ window.paretoReadSnapshot=async()=>{
  const base=results.base.data;if(!base)throw Error("Base schema unavailable");
  const delivery=Object.fromEntries(Object.entries(results).map(([key,{state,checkedAt,lastSuccess}])=>[key,{state,checkedAt,lastSuccess}]));
  const broker=await biquoteTechnicalPromise;
- return readOptionalOwnerMarket({...assembleResearch(base,results.context.data,lanes.map(lane=>({lane,rows:results["report:"+lane].data,state:results["report:"+lane].state})),results.creators.data,results.dossiers.data,new Date(),delivery,results["compass-reviews"].data,results["creator-cards"].data,results["equity-reviews"].data,results["sentiment-reports"].data),providerCalendar:await providerPromise,biquoteCalendar:await biquotePromise,biquoteQuotes:await biquoteQuotesPromise,biquoteTechnical:broker,brokerResearch:brokerResearch(broker,Date.now())});
+ return readOptionalOwnerMarket({...assembleResearch(base,results.context.data,lanes.map(lane=>({lane,rows:results["report:"+lane].data,state:results["report:"+lane].state})),results.creators.data,results.dossiers.data,new Date(),delivery,results["compass-reviews"].data,results["creator-cards"].data,results["equity-reviews"].data,results["sentiment-reports"].data),researchDeliveryAudit:researchDeliveryAudit(auditSlots,results["scheduled-delivery"].data,results["scheduled-delivery"].state,auditNow),providerCalendar:await providerPromise,biquoteCalendar:await biquotePromise,biquoteQuotes:await biquoteQuotesPromise,biquoteTechnical:broker,brokerResearch:brokerResearch(broker,Date.now())});
 };
 
 // Exact archived report lookup for a per-video card whose source has rotated out
