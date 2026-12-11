@@ -18,6 +18,6 @@ test("credit ratios are exact matched price returns, not differences or OAS",()=
 });
 test("watch is wired to both macro conditions and stress; all OAS codes are source links",()=>{
  assert.match(app,/financialStressPanel\(snapshot\)\+creditWatchPanel\(snapshot\)/);
- assert.match(app,/coverage\+creditWatchPanel\(snapshot\)/);
+ assert.match(app,/overviewEvidenceGroup\("Financial conditions evidence",creditWatchPanel\(snapshot\)/);
  for(const id of ["BAMLH0A0HYM2","BAMLH0A3HYC","BAMLC0A0CM","BAMLC0A4CBBB"])assert.ok(app.includes(id));
 });
