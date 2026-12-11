@@ -15,5 +15,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm test
+      - name: Validate complete public static build before merge
+        run: npm run preview:build
       - run: python3 jobs/creator-discovery.py --test
       - run: python3 jobs/yfinance-research.py --test
