@@ -62,4 +62,5 @@ jobs:
           TweetAPI_KEY: ${{ secrets.TweetAPI_KEY }}
           SOCIALDATA_API_KEY: ${{ secrets.SOCIALDATA_API_KEY }}
           EODHD_API_KEY: ${{ secrets.EODHD_API_KEY }}
+          PARETO_EODHD_TECHNICAL_PROBE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'eodhd-probe' && 'yes' || 'no' }}
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
