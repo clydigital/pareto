@@ -53,3 +53,21 @@ export async function fetchFedDecision(e:any,transport:typeof fetch,clock=()=>ne
  const [statement,implementation]=await Promise.all([boundedText(new URL(fedStatementUrl(d)),transport,{accept:"text/html"},500000,undefined,10000),boundedText(new URL(fedImplementationUrl(d)),transport,{accept:"text/html"},500000,undefined,10000)]);
  return parseFedDecision(statement,implementation,e,clock());
 }
+
+// Reuse the already collected official RSS feed for decisions beyond the
+// dated calendar bootstrap. No extra feed polling or invented release clock.
+export function fedDecisionCandidates(calendar:any[],cache:any,now:Date){
+ const candidates=new Map<string,any>();
+ for(const e of calendar)if(fedDecisionEvent(e)&&stamp(e.scheduledAt)<=+now&&+now-stamp(e.scheduledAt)<=14*86400000)candidates.set(etDate(stamp(e.scheduledAt)),e);
+ const feed=cache?.keylessMacro?.version===1?cache.keylessMacro.sources?.fedPolicy:null;
+ const checked=stamp(feed?.successAt);
+ if(Number.isFinite(checked)&&checked<=+now&&+now-checked<=48*3600000&&Array.isArray(feed?.value)){
+  for(const r of feed.value.slice(0,25)){
+   const at=stamp(r?.publishedAt);
+   if(!Number.isFinite(at)||at>checked||at>+now||+now-at>14*86400000||!/^Federal Reserve issues FOMC statement$/i.test(r?.title??""))continue;
+   const d=etDate(at);if(r.url!==fedStatementUrl(d)||candidates.has(d))continue;
+   candidates.set(d,{region:"US",title:"FOMC rate decision",scheduledAt:new Date(at).toISOString()});
+  }
+ }
+ return [...candidates.values()].sort((a,b)=>stamp(b.scheduledAt)-stamp(a.scheduledAt));
+}
