@@ -3,6 +3,7 @@ import {recoveryJobs,fetchRecovery,recoveryHealth} from "../collectors/public-so
 import {ERP_URL,parseEquityPremium} from "../core/capital-cost.ts";
 import {fetchTwseRevenue} from "../collectors/twse-revenue.ts";
 import {SEC_FACT_ISSUERS,fetchSecCompanyFacts} from "../collectors/sec-companyfacts.ts";
+import {fedDecisionCandidates,fetchFedDecision,readFedDecision} from "../collectors/fed-policy-decision.ts";
 import {BLS_DIRECT,fetchBlsDirect} from "../collectors/bls-direct.ts";
 import {fetchEiaWeeklySummary} from "../collectors/eia-stocks-api.ts";
 import {fetchWeeklyPetroleum} from "../collectors/eia-weekly.ts";
@@ -42,7 +43,7 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  const lock=join(dir,".official-lock"),handle=await open(lock,"wx",0o600),tmp=join(dir,".official-"+randomUUID());
  try{
  const old=compactOfficialObservations(await loadObject(dir,"official-cache.json",7_000_000)).payload,entries=(old.version===1&&old.entries&&typeof old.entries==="object"&&!Array.isArray(old.entries)?old.entries:{}) as Record<string,CacheEntry>,results: {id:string;status:string;reason?:string}[]=[];
- const retryIds=new Set([...PUBLIC_RATE_SERIES,'us-equity-risk-premium','treasury','treasury-real','jp-cpi','my-cycle-mei','my-cycle-ipi','INDPRO','TCU','RRSFS','NEWORDER','M2SL','BUSLOANS','HOUST','my-fx','my-cpi','my-labour','eia-weekly','eia-stocks-api','de2y','twse-revenue-2330',...Object.keys(BLS_DIRECT).map(s=>'bls-direct-'+s),...recoveryJobs,"DFEDTARU","CPIAUCSL","CPILFESL","CPIAUCSL_MOM","CPILFESL_MOM","PAYEMS","UNRATE","PCEPI","PCEPILFE","PCEPI_MOM","PCEPILFE_MOM","JTSJOL","JTSHIL","JTSTSL"]),retryKey='official-source-attempts',rawRetry=entries[retryKey]?.value;
+ const retryIds=new Set([...PUBLIC_RATE_SERIES,'us-equity-risk-premium','treasury','treasury-real','jp-cpi','my-cycle-mei','my-cycle-ipi','INDPRO','TCU','RRSFS','NEWORDER','M2SL','BUSLOANS','HOUST','my-fx','my-cpi','my-labour','eia-weekly','eia-stocks-api','de2y','twse-revenue-2330',...Object.keys(BLS_DIRECT).map(s=>'bls-direct-'+s),...recoveryJobs,"fed-policy-decision","DFEDTARU","CPIAUCSL","CPILFESL","CPIAUCSL_MOM","CPILFESL_MOM","PAYEMS","UNRATE","PCEPI","PCEPILFE","PCEPI_MOM","PCEPILFE_MOM","JTSJOL","JTSHIL","JTSTSL"]),retryKey='official-source-attempts',rawRetry=entries[retryKey]?.value;
  const retry:Record<string,string>=rawRetry&&typeof rawRetry==='object'&&!Array.isArray(rawRetry)?Object.fromEntries(Object.entries(rawRetry).filter(([id,v])=>retryIds.has(id)&&typeof v==='string'&&Number.isFinite(Date.parse(v)))) as Record<string,string>:{};
  const releaseOverrides=new Set<string>();
  const run=async(id:string,ttl:number,fn:()=>Promise<unknown>,upgrade=false)=>{
@@ -96,7 +97,21 @@ export async function officialRefresh(dir:string,env:NodeJS.ProcessEnv,transport
  // A known elapsed release may break a pre-release cooldown once; an actual post-release
  // attempt (including a failure) reinstates cooldown. Never infer an actual from a schedule.
  const releaseCalendar=mergeCalendarBootstrap(mergeOfficial({},{},{},{version:1,entries},clock()).calendar,+clock());
- const urgent=releasePriorityPlan(releaseCalendar.events,clock(),entries,retry);
+ // Validate one latest elapsed policy decision under the existing official lease.
+ // A statement and directive consume two of the six early-source slots.
+ const fedCandidate=fedDecisionCandidates(releaseCalendar.events,old,clock())[0];
+ const priorFed=readFedDecision(entries["fed-policy-decision"]?.value,clock());
+ let policyCalls=0;
+ if(fedCandidate&&(!priorFed||Date.parse(fedCandidate.scheduledAt)>Date.parse(priorFed.scheduledAt))){
+  const last=Date.parse(retry["fed-policy-decision"]??"");
+  if(+clock()+12000>=deadline)results.push({id:"fed-policy-decision",status:"DEFERRED_TIME_BUDGET"});
+  else if(Number.isFinite(last)&&+clock()-last<12*3600000&&last>=Date.parse(fedCandidate.scheduledAt))results.push({id:"fed-policy-decision",status:"RETAINED_UNAVAILABLE",reason:"RETRY_COOLDOWN"});
+  else{
+   releaseOverrides.add("fed-policy-decision");policyCalls=2;
+   await run("fed-policy-decision",12,()=>fetchFedDecision(fedCandidate,transport,clock),true);
+  }
+ }
+ const urgent=releasePriorityPlan(releaseCalendar.events,clock(),entries,retry).slice(0,6-policyCalls);
  for(const id of urgent)releaseOverrides.add(id);
  const specsByKey=new Map(FRED_SERIES.map(s=>[s[0],s] as const));
  const runFred=async(s:typeof FRED_SERIES[number],upgrade=false)=>{
