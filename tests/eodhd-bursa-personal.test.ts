@@ -62,3 +62,31 @@ test("Bursa personal render requires owner access independent of publicResearch 
  const rendered=cell({publicResearch:true,bursaPersonalAccess:"OWNER",bursaPersonal:v},"MY:5347");
  assert.match(rendered,/Raw EOD close/);assert.match(rendered,/Adjusted close/);assert.match(rendered,/20 EMA/);assert.match(rendered,/Stoch RSI D/);assert.match(rendered,/calendar unverified/);
 });
+
+import {ownerBursaValuations} from "../web/owner-market.js";
+test("Bursa owner valuation overlay exports only qualified assumptions, never positions",()=>{
+ const id="MY:5347",v={instrumentId:id,currency:"MYR",low:8,base:10,high:12,asOf:"2026-12-10T00:00:00Z",reviewBy:"2026-12-14T00:00:00Z",status:"CURRENT",method:"Fixture earnings sensitivity",assumptions:"Fixture only",sourceUrl:"https://example.invalid/filing"};
+ const item={id,market:"MY",currency:"MYR",valuation:v,holding:{quantity:100,averageCost:7},pnl:123};
+ const p={status:"READY",items:[item],totals:[{cash:123}]};
+ const x=ownerBursaValuations(p,+now);assert.equal(x.length,1);assert.equal(x[0].base,10);
+ assert.ok(!JSON.stringify(x).includes("holding"));assert.ok(!JSON.stringify(x).includes("cash"));
+ assert.equal(ownerBursaValuations({...p,items:[item,item]},+now).length,0);
+ assert.equal(ownerBursaValuations({...p,items:[{...item,valuation:{...v,sourceUrl:"javascript:bad"}}]},+now).length,0);
+ assert.equal(ownerBursaValuations(p,Date.parse("2026-12-15T00:00:00Z"))[0].status,"REVIEW_DUE");
+});
+test("Bursa comparison uses dated raw EOD close, owner marker, exact currency and expiry",()=>{
+ const source=readFileSync(new URL("../web/app.js",import.meta.url),"utf8");
+ const start=source.indexOf("function bursaEodComparison("),end=source.indexOf("function bursaValuationCell(",start);
+ assert.ok(start>=0&&end>start);
+ const compare=vm.runInNewContext(source.slice(start,end)+";bursaEodComparison");
+ const id="MY:5347",v={instrumentId:id,currency:"MYR",low:8,base:10,high:12,asOf:"2026-12-10T00:00:00Z",reviewBy:"2026-12-20T00:00:00Z",status:"CURRENT"};
+ const row={instrumentId:id,source:"EODHD",currency:"MYR",asOf:"2026-12-11",retrievedAt:"2026-12-12T00:00:00Z",rawClose:10,adjustedClose:8};
+ const s={publicResearch:true,bursaPersonalAccess:"OWNER",bursaValuations:[v],bursaPersonal:{status:"CONNECTED",rows:[row]}};
+ const c=compare(s,id,+now);assert.equal(c.state,"COMPARABLE");assert.equal(c.gaps[1],0);assert.ok(Math.abs(c.gaps[2]-20)<1e-9);
+ assert.equal(compare({...s,bursaPersonalAccess:undefined},id,+now).state,"NOT_CONNECTED");
+ assert.equal(compare({...s,bursaValuations:[]},id,+now).state,"NO_VALUATION");
+ assert.equal(compare(s,id,Date.parse("2026-12-16T01:00:00Z")).state,"QUOTE_AGED");
+ assert.equal(compare({...s,bursaValuations:[{...v,reviewBy:"2026-12-11T00:00:00Z"}]},id,+now).state,"REVIEW_DUE");
+ assert.equal(compare({...s,bursaPersonal:{status:"CONNECTED",rows:[{...row,currency:"USD"}]}},id,+now).state,"QUOTE_REQUIRED");
+ assert.equal(compare({...s,bursaPersonal:{status:"UNAVAILABLE",rows:[row]}},id,+now).state,"QUOTE_REQUIRED");
+});
