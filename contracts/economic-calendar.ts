@@ -1,3 +1,4 @@
+import {fedDecisionEvent,readFedDecision} from "../collectors/fed-policy-decision.ts";
 import {safeSource} from "../core/macro-conditions.ts";
 const obj=(x:unknown):Record<string,unknown>=>x&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,unknown>:{};
 const str=(v:unknown,max=160):v is string=>typeof v==="string"&&v.trim().length>0&&v.length<=max;
@@ -17,7 +18,9 @@ export function readCalendar(input:unknown,now:Date){
  let first=releases[0]??null;if(first&&releases.some(v=>stamp(v.at)===stamp(first!.at)&&v.value!==first!.value))first=null;
  let latest=first?releases.at(-1)??null:null;if(latest&&releases.some(v=>stamp(v.at)===stamp(latest!.at)&&v.value!==latest!.value))latest=null;
  const surprise=first&&forecast?Math.round((first.value-forecast.value)*1000000)/1000000:null;
- items.push({id:e.id,title:e.title,period:e.period,region:String(e.region),importance:String(e.importance),unit:String(e.unit),scheduledAt:new Date(t).toISOString(),scheduleCheckedAt:e.scheduleCheckedAt as string,scheduleUrl:e.scheduleUrl,status:t>+now?"UPCOMING":first?"RELEASED":"AWAITING_ACTUAL",forecast,firstActual:first,latestActual:latest,surprise,previous:value(e.previous,now)});
+ const policy=readFedDecision(e.policyDecision,now);
+ const policyDecision=policy&&fedDecisionEvent(e)&&e.unit==="percent"&&Date.parse(policy.scheduledAt)===t?policy:null;
+ items.push({policyDecision,id:e.id,title:e.title,period:e.period,region:String(e.region),importance:String(e.importance),unit:String(e.unit),scheduledAt:new Date(t).toISOString(),scheduleCheckedAt:e.scheduleCheckedAt as string,scheduleUrl:e.scheduleUrl,status:t>+now?"UPCOMING":first?"RELEASED":"AWAITING_ACTUAL",forecast,firstActual:first,latestActual:latest,surprise,previous:value(e.previous,now)});
  }
  const unique=items.filter(e=>!duplicates.has(e.id)).sort((a,b)=>stamp(a.scheduledAt)-stamp(b.scheduledAt));
  return {events:unique,upcoming:unique.filter(e=>e.status==="UPCOMING"),released:unique.filter(e=>e.status==="RELEASED"),awaiting:unique.filter(e=>e.status==="AWAITING_ACTUAL")};
