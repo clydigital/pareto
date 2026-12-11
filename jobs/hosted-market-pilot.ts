@@ -149,7 +149,12 @@ export function planHostedMarket(cache:unknown,now:Date){
  // Preserve at least one non-core history slot and all existing quote slots.
  const coreDue=h.filter(j=>nativeRepairs.has(j.symbol)&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000)).sort((a,b)=>last(a)===last(b)?Number(obj(p.history[b.symbol]).reconciliationRequired===true)-Number(obj(p.history[a.symbol]).reconciliationRequired===true)||order(a,b):order(a,b));
  const coreBudget=Math.min(3,Math.max(0,plan.filter(j=>j.lane==="history").length-1));
- const preferred=coreDue.slice(0,coreBudget);
+ // Retain the existing mood-cohort reservations and first-line Compass
+ // priority, but let overdue core attempts (48h) outrank routine Compass work.
+ // This avoids replacing the very evidence families that define the desk.
+ const reservedMood=moodJobs.filter(j=>plan.includes(j)).slice(0,coreBudget);
+ const overdue=j=>!Number.isFinite(last(j))||+now-last(j)>=48*3600000;
+ const preferred=[...reservedMood,...coreDue.filter(j=>!reservedMood.includes(j)).sort((a,b)=>Number(overdue(b))-Number(overdue(a))||Number(compassHistory.has(b.symbol))-Number(compassHistory.has(a.symbol))||order(a,b))].slice(0,coreBudget);
  for(const j of preferred){
   if(plan.includes(j))continue;
   const i=plan.findLastIndex(x=>x.lane==="history"&&!preferred.includes(x)&&!nativeRepairs.has(x.symbol)&&!studyRepairs.has(x.symbol)&&!moodRepairs.has(x.symbol));
@@ -167,6 +172,9 @@ export function planHostedMarket(cache:unknown,now:Date){
  // A native repair selected by the decision-first reservation cannot be
  // displaced by optional weekly acquisition or duplicate queue entries.
  for(const j of preferred)if(plan.includes(j))selectedNative.add(j);
+ // Start reserved repairs first, retaining their priority order on quota failure.
+ const first=preferred.filter(j=>plan.includes(j));
+ plan.splice(0,plan.length,...first,...plan.filter(j=>!first.includes(j)));
 
  // At most one direct weekly request, within the same six-request cap.
  // Only current daily baselines can independently validate the weekly seed.
