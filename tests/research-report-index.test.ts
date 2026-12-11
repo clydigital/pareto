@@ -33,3 +33,28 @@ test("conclusion conflict is visible without admitting either contradictory judg
  const result=reviewQueueState([read("first",c),read("second",{...c,stance:"CAUTION"}),read("bad",{...c,stance:"UNKNOWN"})],{},now);
  assert.equal(result.reviews.length,0);assert.equal(result.conflicts.length,1);assert.deepEqual(result.conflicts[0].markers,["first","second"]);assert.deepEqual(result.invalidReports,["bad"]);
 });
+
+import {expectedResearchDeliveries,researchDeliveryKeys,researchDeliveryAudit} from "../web/research-report-index.js";
+test("exact delivery audit ignores manual supplements, separates recovery and missing delivery",()=>{
+ const now=Date.parse("2026-12-12T01:30:00+08:00"),slots=expectedResearchDeliveries(now);
+ assert.equal(slots.length,12);
+ assert.ok(slots.some(x=>x.marker==="BRI-20261211-2125"));
+ const slot=slots.find(x=>x.marker==="MP-20261211-2055")!;
+ const row={key:"report:"+slot.marker,payload:{marker:slot.marker,lane:slot.lane,report_day:slot.day,status:"PARTIAL"},report_logged_at:new Date(slot.at+5*60000).toISOString()};
+ const a=researchDeliveryAudit(slots,[row],"READABLE",now);
+ assert.equal(a.delivered,1);assert.equal(a.missing,11);
+ assert.equal(researchDeliveryAudit(slots,[row],"RETAINED",now).missing,0);
+ const recovery={...row,key:row.key+"-R1",payload:{...row.payload,marker:slot.marker+"-R1",status:"RECOVERED"}};
+ assert.equal(researchDeliveryAudit(slots,[recovery],"READABLE",now).rows.find(x=>x.marker===slot.marker)!.state,"RECOVERED_REPORT");
+ assert.equal(researchDeliveryAudit(slots,[row,recovery],"READABLE",now).rows.find(x=>x.marker===slot.marker)!.state,"RECEIPT_CONFLICT");
+ assert.equal(researchDeliveryAudit(slots,[{...row,key:"report:MP-20261211-MANUAL-2055"}],"READABLE",now).state,"UNVERIFIED");
+ assert.equal(researchDeliveryKeys(slots).length,24);
+});
+test("delivery cadence respects grace and saved weekend event slots",()=>{
+ const now=Date.parse("2026-12-13T22:00:00+08:00");
+ const slots=expectedResearchDeliveries(now);
+ assert.ok(slots.some(x=>x.marker==="ME-20261213-1935"));
+ assert.ok(!slots.some(x=>x.marker==="ME-20261213-0735"||x.marker==="ME-20261212-1935"));
+ assert.ok(!slots.some(x=>x.marker==="BRI-20261213-2125"));
+ assert.equal(expectedResearchDeliveries(Date.parse("2026-12-09T23:59:00+08:00")).length,0);
+});
