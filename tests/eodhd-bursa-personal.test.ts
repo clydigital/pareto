@@ -91,19 +91,30 @@ test("Bursa comparison uses dated raw EOD close, owner marker, exact currency an
  assert.equal(compare({...s,bursaPersonal:{status:"UNAVAILABLE",rows:[row]}},id,+now).state,"QUOTE_REQUIRED");
 });
 
-test("Bursa research scenarios remain separate from approved ranges and expire",()=>{
+import {readReportIndex,reviewQueue} from "../web/research-report-index.js";
+import {powerResearchCoverage} from "../web/power-stack-review.js";
+test("renewable Bursa research record drives private comparisons, expires and supersedes prior draft",()=>{
  const source=readFileSync(new URL("../web/app.js",import.meta.url),"utf8");
  const start=source.indexOf("function bursaEodComparison("),end=source.indexOf("function bursaValuationCell(",start);
  const draft=vm.runInNewContext(source.slice(start,end)+";bursaDraftScenario");
- const as=Date.parse("2026-12-12T01:00:00Z");
- const s={publicResearch:true,bursaPersonalAccess:"OWNER",bursaValuations:[],bursaPersonal:{status:"CONNECTED",rows:[{instrumentId:"MY:5347",source:"EODHD",currency:"MYR",rawClose:10,adjustedClose:8,asOf:"2026-12-11",retrievedAt:"2026-12-12T00:00:00Z"}]}};
- const t=draft(s,"MY:5347",as);assert.ok(Math.abs(t.ttm-.7764)<1e-9);assert.ok(Math.abs(t.levels[1]-.892*.60/.0475)<1e-9);assert.match(t.cashEvidence,/RM6.565b/);assert.match(t.forecast,/0.892/);assert.equal(t.capitalContext.roePeriod,"FY26F");assert.equal(t.priceAsOf,"2026-12-11");
- assert.equal(s.bursaValuations.length,0);
- assert.equal(draft({...s,bursaPersonalAccess:undefined},"MY:5347",as).gaps,null);
- assert.ok(Math.abs(draft(s,"MY:6742",as).ttm-.1903)<1e-9);assert.ok(Math.abs(draft(s,"MY:6742",as).levels[1]-4.016)<1e-9);
- assert.ok(Math.abs(draft(s,"MY:5141",as).ttm-.1118)<1e-9);assert.ok(Math.abs(draft(s,"MY:5141",as).levels[1]-1.51)<1e-9);
- assert.equal(draft(s,"MY:9999",as),null);assert.equal(draft(s,"MY:5347",Date.parse("2026-12-26T00:00:00Z")),null);
+ const as=Date.parse("2026-12-12T01:00:00Z"),id="MY:5347";
+ const sensitivity={version:1,method:"DIVIDEND_YIELD",fiscalYear:"FY2027",filingPeriod:"9M FY2026",filingDate:"2026-11-26",fyEps:.8,priorEps:.5,currentEps:.4,forecastDate:"2026-11-27",forecastSource:"https://example.invalid/research.pdf",filingSource:"https://example.invalid/filing.pdf",cases:[{eps:.7,payout:.5,yield:.06},{eps:.8,payout:.6,yield:.048},{eps:.9,payout:.6,yield:.04}],cashEvidence:"Fixture cash evidence",limitations:"Fixture assumptions"};
+ const candidate={kind:"EQUITY",instrument:id,horizon:"3–6 months",stance:"FUNDAMENTAL_REVIEW",confidence:"LOW",observation:"Fixture",thesis:"Fixture thesis",countercase:"Fixture downside",trigger:"Fixture cash test",limitations:"Fixture",asOf:"2026-12-11T10:00:00Z",reviewBy:"2026-12-14T10:00:00Z",bursaSensitivity:sensitivity};
+ const report=(c:any,marker="BRI-fixture")=>readReportIndex([{lane:"INVESTIGATION",status:"PARTIAL",marker,report_day:"2026-12-11",title:"Fixture",summary:"Fixture",limitations:"Fixture",review_candidates:[c]}],as,true)[0];
+ const coverage=(reports:any[],t=as)=>powerResearchCoverage({status:"HISTORICAL",decisionWatch:[]},reviewQueue(reports,{},t),t);
+ const s={publicResearch:true,bursaPersonalAccess:"OWNER",bursaValuations:[],bursaPersonal:{status:"CONNECTED",rows:[{instrumentId:id,source:"EODHD",currency:"MYR",rawClose:10,adjustedClose:8,asOf:"2026-12-11",retrievedAt:"2026-12-12T00:00:00Z"}]},powerStackCoverage:coverage([report(candidate)])};
+ const t=draft(s,id,as);assert.equal(t.state,"CURRENT_DRAFT");assert.ok(Math.abs(t.ttm-.7)<1e-9);assert.ok(Math.abs(t.levels[1]-10)<1e-9);assert.equal(t.priceAsOf,"2026-12-11");assert.equal(s.bursaValuations.length,0);
+ assert.equal(draft({...s,bursaPersonalAccess:undefined},id,as).gaps,null);
+ assert.equal(draft(s,"MY:9999",as).state,"NO_RESEARCH");
+ assert.equal(draft(s,id,Date.parse("2026-12-15T00:00:00Z")).state,"REVIEW_DUE");
+ const newer={...candidate,asOf:"2026-12-11T11:00:00Z",bursaSensitivity:undefined};
+ assert.equal(draft({...s,powerStackCoverage:coverage([report(candidate),report(newer,"BRI-newer")])},id,as).state,"NO_QUALIFIED_SCENARIO");
+ const invalid={...newer,bursaSensitivity:{...sensitivity,cases:[{eps:.7,payout:.5,yield:0},...sensitivity.cases.slice(1)]}};
+ assert.equal(draft({...s,powerStackCoverage:coverage([report(candidate),report(invalid,"BRI-invalid")])},id,as).state,"INVALID");
+ const conflict={...candidate,bursaSensitivity:{...sensitivity,cashEvidence:"Conflicting evidence"}};
+ assert.equal(draft({...s,powerStackCoverage:coverage([report(candidate),report(conflict,"BRI-conflict")])},id,as).state,"NO_RESEARCH");
 });
+
 
 test("Bursa capital cross-check separates ROE, external WACC and SOTP sensitivity",()=>{
  const source=readFileSync(new URL("../web/app.js",import.meta.url),"utf8");
