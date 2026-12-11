@@ -90,7 +90,7 @@ begin
    periods:='{}';
    for z in select value from jsonb_array_elements(f->'bands') loop
     if jsonb_typeof(z) is distinct from 'object' or coalesce(z->>'period','') not in ('20','50','100','200') or (z->>'period')::int=any(periods)
-      or z->>'warmup' is distinct from case when (f->>'sampleCount')::int>=5*(z->>'period')::int then 'READY' when (f->>'sampleCount')::int>=(z->>'period')::int then 'SHORT_WARMUP' else 'INSUFFICIENT' end
+      or z->>'warmup' is distinct from (case when (f->>'sampleCount')::int>=5*(z->>'period')::int then 'READY' when (f->>'sampleCount')::int>=(z->>'period')::int then 'SHORT_WARMUP' else 'INSUFFICIENT' end)
     then raise exception 'BURSA_BAND';end if;
     periods:=array_append(periods,(z->>'period')::int);
    end loop;
