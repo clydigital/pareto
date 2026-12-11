@@ -221,9 +221,7 @@ try{
    if(blocked)console.log("::warning::SEC_USER_AGENT missing or invalid; issuer facts not acquired. See fundamentals setup in repository docs.");
   }catch{market.cache=retained;fundamentalsAttempted=true;await stage("OFFICIAL_FUNDAMENTALS","FAILED");}
  }else if(l.officialDue)await stage("OFFICIAL_FUNDAMENTALS","DEFERRED",recovery?"Recovery slot reserved for original lane":"TIME_BUDGET");
- // Reserve a bounded early slot so optional feeds are not silently starved by slow macro refresh.
- if(!recovery&&Date.now()-workerStarted<180000){try{const social=await collectKeylessSocial(market.cache,fetch,new Date());market.cache=social.cache;await stage("KEYLESS_SOCIAL","CHECKED",Object.entries(social.statuses).map(([k,v])=>k+" "+v).join(" · "));}catch{await stage("KEYLESS_SOCIAL","FAILED");}}
- else if(!recovery)await stage("KEYLESS_SOCIAL","DEFERRED","TIME_BUDGET");
+ // Financial-stress and macro evidence take priority over optional social popularity scans.
  if(!recovery&&Date.now()-workerStarted<180000){try{const k=await collectKeylessMacro(market.cache,fetch,new Date(),process.env.SEC_USER_AGENT,!l.officialDue);market.cache=k.cache;await stage(l.officialDue?"KEYLESS_MACRO":"FINANCIAL_STRESS","CHECKED",Object.entries(k.statuses).map(([a,b])=>a+" "+b).join(" · "));}catch{await stage(l.officialDue?"KEYLESS_MACRO":"FINANCIAL_STRESS","FAILED");}}
  else if(!recovery&&l.officialDue)await stage("KEYLESS_MACRO","DEFERRED","TIME_BUDGET");
  if((l.marketDue||l.officialDue)&&Date.now()-workerStarted<300000){try{const breadth=await collectIndexBreadth(market.cache,fetch,new Date());market.cache=breadth.cache;await stage("INDEX_BREADTH",breadth.status);}catch{await stage("INDEX_BREADTH","FAILED");}}
@@ -253,6 +251,10 @@ try{
  await stage("OFFICIAL_MACRO",l.officialDue?"ATTEMPTED":"NOT_DUE","receipts "+receipt.results.length+" · unavailable/deferred "+receipt.results.filter(r=>!["CACHED","UPDATED","UNCHANGED"].includes(r.status)).length);
   // Optional licensed news discovery uses existing private lane and remaining time budget.
  if(!recovery&&Date.now()-workerStarted<365000){try{const n=await collectStocktwitsNews(market.cache,process.env,fetch,new Date());market.cache=n.cache;await stage("STOCKTWITS_NEWS",n.status);}catch{await stage("STOCKTWITS_NEWS","FAILED");}}
+
+ // Reddit popularity is exploratory, not an essential scheduled input. Keep the existing approved manual path only.
+ if(!recovery&&process.env.GITHUB_EVENT_NAME==="workflow_dispatch"&&Date.now()-workerStarted<365000){try{const social=await collectKeylessSocial(market.cache,fetch,new Date());market.cache=social.cache;await stage("KEYLESS_SOCIAL","CHECKED",Object.entries(social.statuses).map(([k,v])=>k+" "+v).join(" · "));}catch{await stage("KEYLESS_SOCIAL","FAILED");}}
+ else if(!recovery)await stage("KEYLESS_SOCIAL",scheduled?"ON_DEMAND":"DEFERRED",scheduled?"Scheduled popularity scans disabled":"TIME_BUDGET");
 
   // X Wire has its own two-hour lease-backed lane; macro does not duplicate it.
  const now=new Date(),health=collectionHealth(receipt,market.receipt,now);
