@@ -48,3 +48,15 @@ test("admitted native market collection runs before optional enrichment and exac
  }
  assert.equal((worker.match(/market=await collectHostedMarket\(/g)||[]).length,1);
 });
+
+test("populated decision desk prioritizes three due native core repairs including study symbols",()=>{
+ const history={...Object.fromEntries(HISTORY.map(s=>[s,{}])),SPY:baseline("SPY"),QQQ:baseline("QQQ"),TLT:baseline("TLT")};
+ const lastTried=Object.fromEntries(HISTORY.map(s=>["history|"+s,"2026-12-10T03:35:00Z"]));
+ for(const s of ["SPY","QQQ","TLT"])lastTried["history|"+s]="2026-12-09T03:35:00Z";
+ const p=planHostedMarket({version:1,entries:{"market-pilot":{value:{history,lastTried}}}},now);
+ assert.equal(p.length,6);assert.equal(new Set(p.map(j=>j.key)).size,6);
+ for(const s of ["SPY","QQQ","TLT"])assert.ok(p.some(j=>j.key==="history|"+s),s);
+ assert.ok(p.some(j=>j.lane==="history"&&!NATIVE_CORE.includes(j.symbol as any)));
+ assert.equal(p.filter(j=>j.lane==="compass"||j.lane==="quote").length,2);
+ assert.ok(p.every(j=>j.lane!=="weekly"));
+});
