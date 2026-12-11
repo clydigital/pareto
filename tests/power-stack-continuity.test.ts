@@ -55,7 +55,8 @@ test("Bursa quote rendering is owner-only and requests are not automatic",()=>{
  const source=readFileSync(new URL("../web/app.js",import.meta.url),"utf8");
  const start=source.indexOf("const bursaQuoteSymbols="),end=source.indexOf("function bursaDecisionReadiness(",start);
  let calls=0;
- const ctx={window:{paretoIsSignedIn:()=>true,paretoRequestQuote:()=>{calls++;}},esc:String,fmt:String,btn:()=>"BUTTON"};
+ const FixedDate=class extends Date {static now(){return Date.parse("2026-12-11T12:00:00Z");}};
+ const ctx={Date:FixedDate,window:{paretoIsSignedIn:()=>true,paretoRequestQuote:()=>{calls++;}},esc:String,fmt:String,btn:()=>"BUTTON"};
  const cell=vm.runInNewContext(source.slice(start,end)+";bursaQuoteCell",ctx);
  assert.match(cell({publicResearch:true},"5347"),/sign in/);
  assert.equal(cell({publicResearch:false},"5347"),"BUTTON");assert.equal(calls,0);
@@ -85,4 +86,12 @@ test("Bursa valuation comparison uses only qualified recent exact MYR quote and 
  assert.equal(compare(withValuation({...v,reviewBy:"2026-12-11T12:00:00Z"}),id,q,now).state,"REVIEW_DUE");
  assert.equal(compare(withValuation({...v,currency:"USD"}),id,q,now).state,"INVALID_VALUATION");
  assert.equal(compare(withValuation({...v,low:15}),id,q,now).state,"INVALID_VALUATION");
+});
+
+test("Bursa quote retirement is evaluated in MYT and blocks valuation comparisons",()=>{
+ const source=readFileSync(new URL("../web/app.js",import.meta.url),"utf8");
+ const start=source.indexOf("const bursaQuoteSymbols="),end=source.indexOf("async function requestBursaQuote(",start);
+ const retired=vm.runInNewContext(source.slice(start,end)+";bursaQuoteRetired");
+ assert.equal(retired(Date.parse("2027-01-05T15:59:59Z")),false);
+ assert.equal(retired(Date.parse("2027-01-05T16:00:00Z")),true);
 });
