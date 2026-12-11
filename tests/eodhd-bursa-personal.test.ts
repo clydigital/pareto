@@ -97,10 +97,10 @@ test("Bursa research scenarios remain separate from approved ranges and expire",
  const draft=vm.runInNewContext(source.slice(start,end)+";bursaDraftScenario");
  const as=Date.parse("2026-12-12T01:00:00Z");
  const s={publicResearch:true,bursaPersonalAccess:"OWNER",bursaValuations:[],bursaPersonal:{status:"CONNECTED",rows:[{instrumentId:"MY:5347",source:"EODHD",currency:"MYR",rawClose:10,adjustedClose:8,asOf:"2026-12-11",retrievedAt:"2026-12-12T00:00:00Z"}]}};
- const t=draft(s,"MY:5347",as);assert.ok(Math.abs(t.ttm-.7764)<1e-9);assert.ok(Math.abs(t.levels[1]-.85*.55/.0475)<1e-9);assert.equal(t.priceAsOf,"2026-12-11");
+ const t=draft(s,"MY:5347",as);assert.ok(Math.abs(t.ttm-.7764)<1e-9);assert.ok(Math.abs(t.levels[1]-.871*.60/.0475)<1e-9);assert.match(t.cashEvidence,/RM6.565b/);assert.match(t.forecast,/0.871/);assert.equal(t.priceAsOf,"2026-12-11");
  assert.equal(s.bursaValuations.length,0);
  assert.equal(draft({...s,bursaPersonalAccess:undefined},"MY:5347",as).gaps,null);
- assert.ok(Math.abs(draft(s,"MY:6742",as).ttm-.1903)<1e-9);
- assert.ok(Math.abs(draft(s,"MY:5141",as).ttm-.1118)<1e-9);
+ assert.ok(Math.abs(draft(s,"MY:6742",as).ttm-.1903)<1e-9);assert.ok(Math.abs(draft(s,"MY:6742",as).levels[1]-4.016)<1e-9);
+ assert.ok(Math.abs(draft(s,"MY:5141",as).ttm-.1118)<1e-9);assert.ok(Math.abs(draft(s,"MY:5141",as).levels[1]-1.51)<1e-9);
  assert.equal(draft(s,"MY:9999",as),null);assert.equal(draft(s,"MY:5347",Date.parse("2026-12-26T00:00:00Z")),null);
 });
