@@ -45,7 +45,7 @@ export function parseFedDecision(statement:string,implementation:string,e:any,no
 export function readFedDecision(raw:unknown,now:Date):FedDecision|null{
  const d=obj(raw),a=stamp(d.scheduledAt),o=stamp(d.observedAt);
  if(d.version!==1||d.basis!=="OFFICIAL_STATEMENT_AND_DIRECTIVE"||!validDay(d.announcementDate)||!validDay(d.effectiveDate)||!Number.isFinite(a)||!Number.isFinite(o)||a>o||o>+now||etDate(a)!==d.announcementDate||d.effectiveDate<d.announcementDate||Date.parse(d.effectiveDate)-Date.parse(d.announcementDate)>3*86400000||typeof d.lower!=="number"||typeof d.upper!=="number"||!Number.isFinite(d.lower)||!Number.isFinite(d.upper)||d.lower<0||d.upper>20||d.lower>d.upper||d.upper-d.lower>1||d.statementUrl!==fedStatementUrl(d.announcementDate)||d.implementationUrl!==fedImplementationUrl(d.announcementDate))return null;
- return d as FedDecision;
+ return {version:1,announcementDate:d.announcementDate,effectiveDate:d.effectiveDate,scheduledAt:d.scheduledAt,observedAt:d.observedAt,lower:d.lower,upper:d.upper,statementUrl:d.statementUrl,implementationUrl:d.implementationUrl,basis:"OFFICIAL_STATEMENT_AND_DIRECTIVE"};
 }
 export async function fetchFedDecision(e:any,transport:typeof fetch,clock=()=>new Date()){
  if(!fedDecisionEvent(e)||stamp(e.scheduledAt)>+clock())throw Error("Decision not due");
