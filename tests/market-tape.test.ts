@@ -102,3 +102,21 @@ test("scanner coverage separates usable D/W values from native qualification and
  const panel=app.slice(app.indexOf("function universeDailyPanel("),app.indexOf("function universeDailyAttention("));
  assert.match(panel,/1W completed/);assert.doesNotMatch(panel,/Monthly anchor|Developing M|D\/W\/M/);
 });
+
+test("20D EMA screener preserves above, below, equality, provisional and unavailable states",()=>{
+ const b=(ema:number)=>({period:20,ema,lower:ema-2,upper:ema+2,warmup:"READY",band:"inside"});
+ const input={...fixture,universeDaily:{session,rows:[
+ {symbol:"AMZN",session,technicalClose:100,basis:"PROVISIONAL_CLOSE_BRIDGE",bands:[b(95)]},
+ {symbol:"TLT",session,technicalClose:100,basis:"NATIVE_HISTORY",bands:[b(105)]},
+ {symbol:"SPY",session,technicalClose:100,basis:"NATIVE_HISTORY",bands:[b(100)]}
+ ]}};
+ const sc=app.slice(app.indexOf("function screenerModel("),app.indexOf("function brokerSymbol("));
+ const out=runInNewContext(code+sc+"({rows:screenerModel(fixture),sorted:sortScreenerRows(screenerModel(fixture),'ema20','desc')})",{fixture:input});
+ const find=(symbol:string)=>out.rows.find((r:any)=>r.symbol===symbol);
+ assert.equal(find("AMZN").side20,"above");assert.equal(find("AMZN").ema20Kind,"Provisional");assert.ok(find("AMZN").ema20Gap>0);
+ assert.equal(find("TLT").side20,"below");assert.equal(find("TLT").ema20Kind,"Native");assert.ok(find("TLT").ema20Gap<0);
+ assert.equal(find("SPY").side20,"at");assert.equal(find("SPY").ema20Gap,0);
+ assert.equal(find("UNAVAILABLE").side20,null);assert.equal(find("UNAVAILABLE").ema20Gap,null);
+ assert.equal(out.sorted[0].symbol,"AMZN");
+ assert.match(sc,/case "Above 20D":return r.side20==="above"/);assert.match(sc,/case "Below 20D":return r.side20==="below"/);
+});
