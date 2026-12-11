@@ -1540,6 +1540,14 @@ function decisionGapRows(s,now=Date.now()){
  const horizonRows=list(s.biases).flatMap(b=>list(b.horizons).map(h=>({b,h})));
  const gaps=horizonRows.filter(({h})=>h.status!=="CURRENT"||!h.assessment||(h.assessment.reviewBy&&(!(Number.isFinite(Date.parse(h.assessment.reviewBy)))||Date.parse(h.assessment.reviewBy)<=now)));
  if(gaps.length||!horizonRows.length)add("Market Compass","P1","QUALIFICATION","REVIEW DUE",gaps.length+"/"+horizonRows.length+" horizons lack current approved judgment"+(gaps.length?" · "+gaps.map(({b,h})=>b.label+" "+h.label).join(", "):""),"Review only unapproved or expired horizons; retain qualitative countercases","overview");
+ const deliveryAudit=s.researchDeliveryAudit;
+ if(deliveryAudit?.version===1){
+  if(deliveryAudit.state!=="READABLE")add("Scheduled research delivery","P1","PUBLICATION","READ UNVERIFIED","Exact-slot receipt query unavailable or invalid","Verify existing report index/display; do not assume research failed","data-health");
+  else for(const lane of [...new Set(list(deliveryAudit.rows).map(r=>r.lane))]){
+   const gaps=list(deliveryAudit.rows).filter(r=>r.lane===lane&&["NO_MATCHING_REPORT","RECEIPT_CONFLICT","DELIVERED_UNAVAILABLE"].includes(r.state));
+   if(gaps.length)add(gaps[0].label+" delivery","P0","PUBLICATION","CHECK REQUIRED",gaps.map(r=>r.marker+" · "+r.state.replaceAll("_"," ")).join("; "),"Existing lane / Investigation: verify actual execution, archive and exact delivery; recover once if eligible, never duplicate research","data-health");
+  }
+ }
  const lanes=[["MACRO","MacroPulse",1],["AI16","AI16",2],["CREATOR","Creator intelligence",2],["INVESTIGATION","Pareto investigation",1],["EVENTS","Material events",2]];
  if(s.publicResearch||s.researchVault){
   const today=Date.parse(new Date(now+8*3600000).toISOString().slice(0,10));
@@ -1602,11 +1610,22 @@ function gapResolutionPanel(s){
 }
 
 function keylessFeedHealth(){if(snapshot.publicResearch)return "";const a=snapshot.keylessSocial,b=snapshot.keylessMacro;if(!a&&!b)return "";const entries=[...Object.entries(a??{}),...Object.entries(b??{})];return card("Keyless research feed health",table(["Source","Status","Attempt UTC","Success UTC"],entries.map(([id,r])=>[esc(id),esc(r?.status??"UNAVAILABLE"),esc(r?.attemptedAt??"Not attempted"),esc(r?.successAt??"No verified retrieval")])),"Source observation time is distinct from acquisition. A successful code deployment is not proof of source coverage.");}
+function scheduledResearchDeliveryPanel(s){
+ const a=s.researchDeliveryAudit;
+ if(!a||a.version!==1)return card("Scheduled research delivery",empty("Exact-slot receipt check unavailable."));
+ const groups=[...new Set(a.rows.map(r=>r.lane))];
+ const rows=groups.map(lane=>{
+  const slots=a.rows.filter(r=>r.lane===lane);
+  const n=slots.filter(r=>["DELIVERED","DELIVERED_LATE","RECOVERED_REPORT","DELIVERED_UNAVAILABLE"].includes(r.state)).length;
+  return [esc(slots[0].label),esc(n+"/"+slots.length),slots.map(r=>'<div class="small">'+esc(r.day+" "+r.time+" MYT · "+r.state.replaceAll("_"," "))+(r.reportStatus?" · "+esc(r.reportStatus):"")+(r.loggedAt?" · logged "+esc(r.loggedAt):"")+(r.reportMarker?" "+btn("Report","report",r.reportMarker):"")+"</div>").join("")];
+ });
+ return card("Scheduled research delivery · rolling 24 hours",'<div class="inside"><p><b>'+esc(a.delivered)+' / '+esc(a.expected)+' exact-slot reports</b> · '+esc(a.missing)+' missing · '+esc(a.unverified)+' unverified</p><p class="small">Checked '+esc(a.checkedAt)+' · '+esc(a.state)+'. A report marker is delivery evidence, not proof of independent research, source freshness or unattended execution.</p></div>'+table(["Lane","Receipts","Due slots / outcome"],rows),"90-minute grace; exact primary or R1 recovery markers with stored report body. Manual supplements do not fill a scheduled slot. Missing receipt means verify execution/intentional no-update, not automatic rerun.");
+}
 function health(){
  const s=snapshot,rows=s.rows??[],coverage=s.macro?.coverage??{},research=s.researchCoverage??{},cf=creatorFreshness();
  const counts=card("Coverage · not a health score",'<div class="inside"><p><b>'+esc(research.current??"—")+' / 18 approved current outlooks</b> · '+esc(coverage.available??"—")+' / '+esc(coverage.total??"—")+' macro metrics latest for source cadence.</p><p>'+esc(coverage.lagged??"—")+' lagged · '+esc(coverage.missing??"—")+' missing macro metrics. Missing optional inputs do not establish a critical decision failure.</p></div>');
  const market=card(s.publicResearch&&!s.privateMarket?"Public cash-equity / ETF display coverage":"Price versus technical coverage",'<div class="inside"><p>Completed-session prices: <b>'+esc(s.priceCoverage?.available??rows.filter(r=>r.price!==null&&r.session===s.expectedSession).length)+' / '+esc(s.priceCoverage?.total??rows.length)+'</b> · validated histories: <b>'+esc(s.coverage?.available??"—")+' / '+esc(s.coverage?.total??"—")+'</b></p><p>A closing price alone does not establish EMA or momentum readiness. Public display rights are separate from private ingestion.</p></div>');
- return decisionGapPanel(snapshot,true)+counts+collectionStatusPanel()+technicalRefreshHealth()+market+
+ return decisionGapPanel(snapshot,true)+counts+scheduledResearchDeliveryPanel(s)+collectionStatusPanel()+technicalRefreshHealth()+market+
  overviewEvidenceGroup("Scheduled execution and source receipts",automationPanel()+refreshHealth()+macroReceiptPanel())+
  overviewEvidenceGroup("Research delivery and qualification",researchDelivery()+reviewConflictPanel()+gapResolutionPanel(snapshot)+creatorQuality(cf.active,cf.pending.length))+
  overviewEvidenceGroup("Instrument and provider diagnostics",brokerEvidencePanel("market")+card("Compass quote coverage",table(["Market","Provider","Price","Status","Observed"],(s.compassQuotes??[]).map(q=>[esc(q.id),esc(q.provider),fmt(q.price),esc(q.status),esc(q.observedAt??"—")])))+card("Acquisition and calculation",table(["Instrument","Quote status","Quote time","History state","History session","Reason"],rows.map(r=>[ticker(r),esc(quoteStatus(r)),esc(quoteTime(r)),stateTag(r),esc(r.session??"—"),esc(r.reason)]))))+
