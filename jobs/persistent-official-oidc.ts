@@ -10,7 +10,7 @@ import {collectPublicOpportunities} from "../collectors/public-opportunities.ts"
 import {collectEcbReference} from "../collectors/ecb-reference-fx.ts";
 import {collectIndexBreadth} from "../collectors/index-breadth.ts";
 import {recordScheduledCollection,recordRecoveryCollection} from "../research/collection-watchdog.ts";
-import {COLLECTION_SCHEDULE_MYT,COLLECTION_RECOVERY_MYT,isRecoveryCron,recoveryTargetSlot,delayedRecoveryTarget,collectionRecoveryDecision} from "../web/collection-schedule.js";
+import {COLLECTION_SCHEDULE_MYT,COLLECTION_RECOVERY_MYT,isRecoveryCron,recoveryTargetSlot,delayedRecoveryTarget,latePrimaryRecoveryTarget,collectionRecoveryDecision} from "../web/collection-schedule.js";
 import {repackPrivateMarketCache} from "./private-cache-repack.ts";
 import {collectHostedX,readHostedX} from "./hosted-x-wire.ts";
 import {marketActivation,bulkMarketActivation} from "../runtime/credentials.ts";
@@ -127,9 +127,12 @@ async function seedIfPending(){
  return true;
 }
 let mode=process.env.PARETO_PERSIST_MODE??"check";
-const recovery=process.env.GITHUB_EVENT_NAME==="schedule"&&isRecoveryCron(process.env.PARETO_SCHEDULE_CRON);
-const exactRecoveryTarget=recovery?recoveryTargetSlot(runStart,runAttempt,Date.now(),process.env.PARETO_SCHEDULE_CRON):null;
-const recoveryTarget=exactRecoveryTarget??(recovery?delayedRecoveryTarget(runStart,runAttempt,Date.now(),process.env.PARETO_SCHEDULE_CRON):null);
+const scheduled=process.env.GITHUB_EVENT_NAME==="schedule";
+const recoveryTrigger=scheduled&&isRecoveryCron(process.env.PARETO_SCHEDULE_CRON);
+const latePrimaryTarget=scheduled&&!recoveryTrigger?latePrimaryRecoveryTarget(runStart,runAttempt,Date.now(),process.env.PARETO_SCHEDULE_CRON):null;
+const recovery=recoveryTrigger||latePrimaryTarget!==null;
+const exactRecoveryTarget=recoveryTrigger?recoveryTargetSlot(runStart,runAttempt,Date.now(),process.env.PARETO_SCHEDULE_CRON):null;
+const recoveryTarget=exactRecoveryTarget??(recoveryTrigger?delayedRecoveryTarget(runStart,runAttempt,Date.now(),process.env.PARETO_SCHEDULE_CRON):latePrimaryTarget);
 const activation=marketActivation(),bulkActivation=bulkMarketActivation();
 console.log(JSON.stringify({lane:"market_activation",...activation,bulk:bulkActivation}));
 const dir=await mkdtemp(join(tmpdir(),"pareto-oidc-"));
@@ -141,7 +144,7 @@ try{
   if(recoveryTarget&&mode==="collect"&&process.env.PARETO_OFFICIAL_APPROVED==="yes"&&(activation.eligible||bulkActivation.eligible)){
    decision=collectionRecoveryDecision(await call("check"),recoveryTarget,Date.now(),expectedHomeEtfSession(new Date()));
   }
-  await stage("RECOVERY",decision,recoveryTarget?recoveryTarget+(exactRecoveryTarget?" · exact":" · delayed-trigger recovery"):"unknown slot");
+  await stage("RECOVERY",decision,recoveryTarget?recoveryTarget+(exactRecoveryTarget?" · exact":latePrimaryTarget?" · late-primary conditional recovery":" · delayed-trigger recovery"):"unknown slot");
   if(decision!=="RECOVER")mode="recovery_skip";
  }
  if(mode==="xwire"){
@@ -248,7 +251,8 @@ try{
 
   // X Wire has its own two-hour lease-backed lane; macro does not duplicate it.
  const now=new Date(),health=collectionHealth(receipt,market.receipt,now);
- const payload={...market.cache,scheduledCollection:recovery&&recoveryTarget?recordRecoveryCollection(l.payload.scheduledCollection,recoveryTarget,now,market.receipt,bulkStatus,runId):recordScheduledCollection(l.payload.scheduledCollection,process.env.GITHUB_EVENT_NAME??"",now,l.officialDue,l.marketDue,receipt,market.receipt,bulkStatus,{startedAt:runStart,attempt:runAttempt,runId,cron:process.env.PARETO_SCHEDULE_CRON}),bulkReceipt:l.marketDue?{status:bulkStatus,asOf:now.toISOString()}:l.payload.bulkReceipt??null,collectionHealth:health,officialReceipt:l.officialDue?receipt:l.payload.officialReceipt??l.payload.receipt??null,marketReceipt:l.marketDue?{...market.receipt,asOf:now.toISOString()}:l.payload.marketReceipt??null,automation:{asOf:now.toISOString(),marketScheduled:activation.scheduledOptIn,marketCredential:activation.credential,bulkConfigured:bulkActivation.configured,bulkRequested:bulkActivation.requested,bulkRequestCap24h:4,marketRequestCap24h:24,officialCooldownHours:6,marketMinimumMinutes:30,scheduledChecksPerDay:3,scheduleTimesMYT:COLLECTION_SCHEDULE_MYT,recoveryChecksPerDay:3,recoveryCheckTimesMYT:COLLECTION_RECOVERY_MYT,scheduleDays:"DAILY_INCLUDING_WEEKENDS",scope:"DAILY_WEEKLY_RESEARCH"}};
+ if(recovery)await stage("RECOVERY_OUTCOME",l.marketDue&&typeof market.receipt.attempts==="number"&&market.receipt.attempts>0?"MARKET_ATTEMPTED":"MARKET_NOT_ATTEMPTED",l.officialDue?"Official lane separately admitted":"Official lane not due");
+ const payload={...market.cache,scheduledCollection:recovery&&recoveryTarget?recordRecoveryCollection(l.payload.scheduledCollection,recoveryTarget,now,market.receipt,bulkStatus,runId,l.marketDue&&typeof market.receipt.attempts==="number"&&market.receipt.attempts>0):recordScheduledCollection(l.payload.scheduledCollection,process.env.GITHUB_EVENT_NAME??"",now,l.officialDue,l.marketDue,receipt,market.receipt,bulkStatus,{startedAt:runStart,attempt:runAttempt,runId,cron:process.env.PARETO_SCHEDULE_CRON}),bulkReceipt:l.marketDue?{status:bulkStatus,asOf:now.toISOString()}:l.payload.bulkReceipt??null,collectionHealth:health,officialReceipt:l.officialDue?receipt:l.payload.officialReceipt??l.payload.receipt??null,marketReceipt:l.marketDue?{...market.receipt,asOf:now.toISOString()}:l.payload.marketReceipt??null,automation:{asOf:now.toISOString(),marketScheduled:activation.scheduledOptIn,marketCredential:activation.credential,bulkConfigured:bulkActivation.configured,bulkRequested:bulkActivation.requested,bulkRequestCap24h:4,marketRequestCap24h:24,officialCooldownHours:6,marketMinimumMinutes:30,scheduledChecksPerDay:3,scheduleTimesMYT:COLLECTION_SCHEDULE_MYT,recoveryChecksPerDay:3,recoveryCheckTimesMYT:COLLECTION_RECOVERY_MYT,scheduleDays:"DAILY_INCLUDING_WEEKENDS",scope:"DAILY_WEEKLY_RESEARCH"}};
  const r=await publish(l,payload,now);
  console.log(JSON.stringify({status:r.status,revision:r.revision,coverage:health.status,receipt,market:market.receipt,bulkStatus}));
  }

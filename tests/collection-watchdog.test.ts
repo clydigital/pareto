@@ -125,3 +125,27 @@ test("earlier morning backup and delayed evening recovery repair the current slo
  assert.equal(repaired.lastScheduledSlot,prior.lastScheduledSlot);
  assert.equal(repaired.lastRecoveryTarget,target);
 });
+
+import {latePrimaryRecoveryTarget} from "../web/collection-schedule.js";
+test("actual delayed evening trigger can recover morning without claiming primary execution",()=>{
+ const t="2026-12-11T03:43:06Z",now=Date.parse(t),target="2026-12-11T01:35:00.000Z";
+ assert.equal(identifyCollectionSlot(t,1,now,"30 10 * * *"),null);
+ assert.equal(latePrimaryRecoveryTarget(t,1,now,"30 10 * * *"),target);
+ assert.equal(latePrimaryRecoveryTarget(t,1,now,"35 1 * * *"),null);
+ assert.equal(latePrimaryRecoveryTarget(t,2,now,"30 10 * * *"),null);
+ assert.equal(latePrimaryRecoveryTarget(t,1,now,undefined),null);
+ assert.equal(latePrimaryRecoveryTarget(t,1,now,"7 */2 * * *"),null);
+ assert.equal(latePrimaryRecoveryTarget(t,1,now,"13 12 * * *"),null);
+ const early="2026-12-11T02:17:00Z";assert.equal(latePrimaryRecoveryTarget(early,1,Date.parse(early),"30 10 * * *"),null);
+});
+test("official-only recovery cannot suppress later eligible market repair",()=>{
+ const now=new Date("2026-12-11T05:49:19Z"),target="2026-12-11T01:35:00.000Z";
+ const base=recordScheduledCollection({}, "schedule",now,false,true,official,market,"ACQUIRED",{startedAt:"2026-12-11T03:43:06Z",attempt:1,cron:"30 10 * * *"});
+ const checked=recordRecoveryCollection(base,target,now,{status:"NOT_RUN",attempts:0},"NOT_DUE","123",false);
+ assert.equal(checked.lastRecoveryTarget,undefined);assert.equal(checked.lastRecoveryCheckTarget,target);assert.equal(checked.lastRecoveryCheckOutcome,"MARKET_NOT_ATTEMPTED");
+ assert.equal(checked.lastScheduledSlot,base.lastScheduledSlot);
+ assert.equal(collectionRecoveryDecision({status:"CONNECTED",recovery:{version:1,lastRecoveryTarget:checked.lastRecoveryTarget,technicalRefresh:null}},target,+now,"2026-12-10"),"RECOVER");
+ const actual=recordRecoveryCollection(checked,target,new Date(+now+60000),{status:"NO_NEW_DATA",attempts:4},"NOT_DUE","124",true);
+ assert.equal(actual.lastRecoveryTarget,target);assert.equal(actual.lastRecoveryCheckOutcome,"MARKET_ATTEMPTED");assert.equal(actual.lastRecoveryMarketOutcome,"NO_NEW_DATA");
+ assert.equal(collectionRecoveryDecision({status:"CONNECTED",recovery:{version:1,lastRecoveryTarget:actual.lastRecoveryTarget,technicalRefresh:null}},target,+now+60000,"2026-12-10"),"RECOVERY_ALREADY_COMMITTED");
+});

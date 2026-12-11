@@ -4,11 +4,15 @@ const ts=(v:unknown)=>typeof v==="string"?Date.parse(v):NaN;
 const statuses=new Set(["ACQUIRED","UPDATED","UNCHANGED","CACHED","NOT_DUE","NO_NEW_DATA","FAILED","SIZE_LIMIT_RETAINED","NOT_APPROVED","NO_CREDENTIAL","UNAVAILABLE","NOT_RUN","CONFIGURED"]);
 const state=(x:unknown)=>typeof x==="string"&&statuses.has(x)?x:"UNVERIFIED";
 // Recovery receipt is operational only and never advances the primary slot.
-const recoveryFields=(p:Record<string,any>)=>Object.fromEntries(["lastRecoveryTarget","lastRecoveryCommitAt","lastRecoveryRunId","lastRecoveryMarketOutcome","lastRecoveryBulkOutcome"].filter(k=>Object.hasOwn(p,k)).map(k=>[k,p[k]]));
-export function recordRecoveryCollection(prior:unknown,target:string,now:Date,market:unknown,bulk:unknown,runId:unknown){
+const recoveryFields=(p:Record<string,any>)=>Object.fromEntries(["lastRecoveryTarget","lastRecoveryCommitAt","lastRecoveryRunId","lastRecoveryMarketOutcome","lastRecoveryBulkOutcome","lastRecoveryCheckTarget","lastRecoveryCheckAt","lastRecoveryCheckOutcome"].filter(k=>Object.hasOwn(p,k)).map(k=>[k,p[k]]));
+export function recordRecoveryCollection(prior:unknown,target:string,now:Date,market:unknown,bulk:unknown,runId:unknown,marketAttempted=true){
  const p=obj(prior),t=ts(target);
- if(!isCollectionSlot(t)||t>+now||ts(p.lastRecoveryTarget)>t)return p;
- return {...p,lastRecoveryTarget:target,lastRecoveryCommitAt:now.toISOString(),lastRecoveryRunId:typeof runId==="string"&&/^\d{1,20}$/.test(runId)?runId:null,lastRecoveryMarketOutcome:state(obj(market).status),lastRecoveryBulkOutcome:state(bulk)};
+ if(!isCollectionSlot(t)||t>+now||ts(p.lastRecoveryTarget)>t||ts(p.lastRecoveryCheckTarget)>t)return p;
+ // A committed official-only or no-request recovery must not consume the
+ // market-repair slot. Keep its separate check receipt, not a market claim.
+ const checked={...p,lastRecoveryCheckTarget:target,lastRecoveryCheckAt:now.toISOString(),lastRecoveryCheckOutcome:marketAttempted?"MARKET_ATTEMPTED":"MARKET_NOT_ATTEMPTED"};
+ if(!marketAttempted)return checked;
+ return {...checked,lastRecoveryTarget:target,lastRecoveryCommitAt:now.toISOString(),lastRecoveryRunId:typeof runId==="string"&&/^\d{1,20}$/.test(runId)?runId:null,lastRecoveryMarketOutcome:state(obj(market).status),lastRecoveryBulkOutcome:state(bulk)};
 }
 export function scheduledSlot(startedAt:unknown,attempt:unknown,now:Date,cron?:unknown){return identifyCollectionSlot(startedAt,attempt,+now,cron);}
 export function recordScheduledCollection(prior:unknown,event:string,now:Date,officialDue:boolean,marketDue:boolean,official:unknown,market:unknown,bulk:unknown,identity:unknown={}){
