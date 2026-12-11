@@ -130,14 +130,15 @@ export function planHostedMarket(cache:unknown,now:Date){
  // Replace at most two existing history slots with due native-core repairs.
  // Oldest attempted first, explicit full-reconciliation flag breaks ties.
  // Never consume quote/weekly slots, add calls or retry inside the same run.
- const nativeDue=h.filter(j=>nativeRepairs.has(j.symbol)&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000)).sort((a,b)=>last(a)===last(b)?Number(obj(p.history[b.symbol]).reconciliationRequired===true)-Number(obj(p.history[a.symbol]).reconciliationRequired===true)||order(a,b):order(a,b));
- for(const j of nativeDue.filter(j=>!chosen.includes(j)).slice(0,2)){
+ const nativeDue=h.filter(j=>nativeRepairs.has(j.symbol)&&!studySet.has(j.symbol)&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000)).sort((a,b)=>last(a)===last(b)?Number(obj(p.history[b.symbol]).reconciliationRequired===true)-Number(obj(p.history[a.symbol]).reconciliationRequired===true)||order(a,b):order(a,b));
+ const selectedNative=new Set<Job>(chosen.filter(j=>nativeDue.includes(j)));
+ for(const j of nativeDue.filter(j=>!chosen.includes(j)).slice(0,Math.max(0,2-selectedNative.size))){
   const i=chosen.findLastIndex(x=>x.lane==="history"&&!nativeRepairs.has(x.symbol)&&!studyRepairs.has(x.symbol)&&!moodRepairs.has(x.symbol));
-  if(i>=0)chosen[i]=j;
+  if(i>=0){chosen[i]=j;selectedNative.add(j);}
  }
  // Reserve an eligible missing baseline without displacing frozen-study work.
  if(coreEstablished&&extra&&!p.history[extra.symbol]&&!chosen.includes(extra)){
-  const i=chosen.findLastIndex(j=>j.lane==="history"&&!selectedProtected.includes(j)&&!studyRepairs.has(j.symbol)&&!compassHistory.has(j.symbol));
+  const i=chosen.findLastIndex(j=>j.lane==="history"&&!selectedProtected.includes(j)&&!selectedNative.has(j)&&!studyRepairs.has(j.symbol)&&!compassHistory.has(j.symbol));
   if(i>=0)chosen[i]=extra;
  }
  for(const j of other){const i=q.indexOf(j);if(i>=0)q.splice(i,1);}
@@ -170,7 +171,7 @@ export function planHostedMarket(cache:unknown,now:Date){
    else if(plan.filter(j=>j.lane==="history").length>=4&&plan.filter(j=>j.lane==="compass"||j.lane==="quote").length>=2){
     const i=plan.findLastIndex(j=>j.lane==="compass"||j.lane==="quote");plan[i]=weekly;
    }
-   else if(plan.filter(j=>j.lane!=="history").length<2){const i=plan.findLastIndex(j=>j.lane==="history"&&!!p.history[j.symbol]&&!core.has(j.symbol)&&!studySet.has(j.symbol)&&!moodSet.has(j.symbol)&&!selectedProtected.includes(j));if(i>=0)plan[i]=weekly;}
+   else if(plan.filter(j=>j.lane!=="history").length<2){const i=plan.findLastIndex(j=>j.lane==="history"&&!!p.history[j.symbol]&&!core.has(j.symbol)&&!studySet.has(j.symbol)&&!moodSet.has(j.symbol)&&!selectedProtected.includes(j)&&!selectedNative.has(j));if(i>=0)plan[i]=weekly;}
   }
  }
  return plan;
