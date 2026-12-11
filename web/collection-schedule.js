@@ -55,6 +55,15 @@ export function delayedRecoveryTarget(startedAt,attempt,now,cron){
  });
  return candidates.length?new Date(Math.max(...candidates)).toISOString():null;
 }
+// A very late primary trigger is not a current primary slot. Reuse its
+// existing invocation as conditional recovery of the latest eligible slot,
+// never inventing the old trigger's scheduled timestamp or advancing primary health.
+export function latePrimaryRecoveryTarget(startedAt,attempt,now,cron){
+ const t=typeof startedAt==="string"?Date.parse(startedAt):NaN;
+ if(attempt!==1||!Number.isFinite(t)||!Number.isFinite(now)||t>now||t<PROVIDER_CUTOVER||!CURRENT.some(([h,m])=>cron===m+" "+h+" * * *")||identifyCollectionSlot(startedAt,attempt,now,cron)!==null)return null;
+ const candidates=slots(midnight(t)).filter(x=>x+(new Date(x).getUTCHours()===1?43:103)*minute<=t);
+ return candidates.length?new Date(Math.max(...candidates)).toISOString():null;
+}
 export function collectionRecoveryDecision(check,target,now,expectedSession){
  const t=typeof target==="string"?Date.parse(target):NaN,r=check?.recovery;
  if(!isCollectionSlot(t)||!Number.isFinite(now)||t>now||check?.status!=="CONNECTED"||r?.version!==1)return "UNVERIFIED";
