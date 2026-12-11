@@ -121,3 +121,53 @@ export function createReadCache(clock=()=>new Date().toISOString()){
   }
  };
 }
+
+// Expected research deliveries, distinct from scheduler execution. MYT has no DST.
+// Mirrors the five saved schedules verified on 12 Dec 2026. Any cadence change
+// must update this contract and its fixture; no missing-report inference before cutover.
+export const RESEARCH_DELIVERY_CADENCE=Object.freeze([
+ {lane:"EVENTS",label:"Material Events",prefix:"ME",times:["07:35","19:35"]},
+ {lane:"AI16",label:"AI Bubble Regime",prefix:"AI16",times:["08:00"]},
+ {lane:"CREATOR",label:"Creator Intelligence",prefix:"CMI",times:["08:25","14:25","20:25"]},
+ {lane:"MACRO",label:"MacroPulse",prefix:"MP",times:["11:35","14:55","20:55"]},
+ {lane:"INVESTIGATION",label:"Pareto Investigation",prefix:"BRI",times:["12:05","15:25","21:25"]}
+]);
+const researchDay=86400000,researchOffset=8*3600000,researchGrace=90*60000,researchCutover=Date.parse("2026-12-10T00:00:00+08:00");
+export function expectedResearchDeliveries(now=Date.now()){
+ if(!Number.isFinite(now)||now<researchCutover)return [];
+ const today=Math.floor((now+researchOffset)/researchDay)*researchDay;
+ const slots=[];
+ for(const delta of [-2,-1,0]){
+  const local=new Date(today+delta*researchDay),day=local.toISOString().slice(0,10),weekday=local.getUTCDay();
+  for(const {lane,label,prefix,times} of RESEARCH_DELIVERY_CADENCE)for(const time of times){
+   // Events has Mon-Fri both, Sat AM and Sun PM (saved weekly BYSETPOS).
+   if(lane==="EVENTS"&&(weekday===6&&time==="19:35"||weekday===0&&time==="07:35"))continue;
+   const at=Date.parse(day+"T"+time+":00+08:00");
+   if(at<researchCutover||at+researchGrace>now||at+researchGrace<=now-researchDay)continue;
+   slots.push({lane,label,day,time,at,marker:prefix+"-"+day.replaceAll("-","")+"-"+time.replace(":","")});
+  }
+ }
+ return slots.sort((a,b)=>b.at-a.at);
+}
+export function researchDeliveryKeys(slots){
+ return slots.flatMap(x=>[x.marker,x.marker+"-R1"].map(m=>"report:"+m));
+}
+export function researchDeliveryAudit(slots,raw,readerState,now=Date.now()){
+ const expected=new Set(researchDeliveryKeys(slots)),seen=new Set();
+ let invalid=!Array.isArray(raw)||raw.length>expected.size;
+ const accepted=new Map();
+ if(!invalid)for(const r of raw){
+  const p=r?.payload,t=Date.parse(r?.report_logged_at);
+  if(!expected.has(r?.key)||seen.has(r.key)||r.key!=="report:"+p?.marker||!lanes.has(p?.lane)||!statuses.has(p?.status)||!Number.isFinite(t)||t>now){invalid=true;break;}
+  seen.add(r.key);accepted.set(p.marker,{lane:p.lane,day:p.report_day,status:p.status,loggedAt:r.report_logged_at});
+ }
+ const readable=readerState==="READABLE"&&!invalid;
+ const rows=slots.map(x=>{
+  const primary=accepted.get(x.marker),recovery=accepted.get(x.marker+"-R1");
+  const p=primary??recovery;
+  const valid=p&&p.lane===x.lane&&p.day===x.day&&Date.parse(p.loggedAt)>=x.at-15*60000;
+  const state=!readable?"READ_UNVERIFIED":!p?"NO_MATCHING_REPORT":!valid||primary&&recovery?"RECEIPT_CONFLICT":p.status==="UNAVAILABLE"?"DELIVERED_UNAVAILABLE":recovery||p.status==="RECOVERED"?"RECOVERED_REPORT":Date.parse(p.loggedAt)>x.at+researchGrace?"DELIVERED_LATE":"DELIVERED";
+  return {...x,state,reportMarker:readable&&valid?(primary?x.marker:x.marker+"-R1"):null,loggedAt:readable&&valid?p.loggedAt:null,reportStatus:readable&&valid?p.status:null};
+ });
+ return {version:1,checkedAt:new Date(now).toISOString(),state:readable?"READABLE":"UNVERIFIED",rows,expected:rows.length,delivered:rows.filter(x=>["DELIVERED","DELIVERED_LATE","RECOVERED_REPORT","DELIVERED_UNAVAILABLE"].includes(x.state)).length,missing:rows.filter(x=>x.state==="NO_MATCHING_REPORT").length,unverified:rows.filter(x=>["READ_UNVERIFIED","RECEIPT_CONFLICT"].includes(x.state)).length};
+}
