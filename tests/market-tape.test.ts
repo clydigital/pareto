@@ -100,7 +100,7 @@ test("scanner coverage separates usable D/W values from native qualification and
  const d=runInNewContext(code+helper+"scannerDisplayCoverage(universeEmaModel(fixture,20),20)",{fixture:input});
  assert.equal(d.D.available,1);assert.equal(d.W.available,0);
  const panel=app.slice(app.indexOf("function universeDailyPanel("),app.indexOf("function universeDailyAttention("));
- assert.match(panel,/1W completed/);assert.doesNotMatch(panel,/Monthly anchor|Developing M|D\/W\/M/);
+ assert.match(panel,/20D\/50D bands/);assert.doesNotMatch(panel,/1W completed|1W developing|Weekly Stoch RSI|Monthly anchor|Developing M|D\/W\/M/);
 });
 
 test("20D EMA screener preserves above, below, equality, provisional and unavailable states",()=>{

@@ -176,37 +176,8 @@ export function planHostedMarket(cache:unknown,now:Date){
  const first=preferred.filter(j=>plan.includes(j));
  plan.splice(0,plan.length,...first,...plan.filter(j=>!first.includes(j)));
 
- // At most one direct weekly request, within the same six-request cap.
- // Only current daily baselines can independently validate the weekly seed.
- // No displacement of core, frozen/mood study, or missing daily baselines.
- if(established&&expected&&coreDue.length===0&&Buffer.byteLength(JSON.stringify(cache??{}))<=6700000){
-  const stored=obj(obj(cache).higherPeriodHistory);
-  const candidates:Job[]=[];
-  for(const s of new Set(WEEKLY_PRIORITY)){
-   const key="weekly|"+s,attempt=Date.parse(String(p.lastTried[key]??""));
-   if(Number.isFinite(attempt)&&+now-attempt<7*86400000||plan.some(j=>j.lane==="history"&&j.symbol===s))continue;
-   try{
-    const raw=obj(p.history[s]),h=parseTwelveHistory(s,raw,now),mic=obj(obj(raw.payload).meta).mic_code;
-    if(h.status!=="CURRENT"||h.asOf!==expected)continue;
-    const old=obj(obj(stored[s])["1week"]),validated=old.mic===mic?extendedPeriodBands(old,h,expected,now):null;
-    if(validated&&validated.sampleCount>=600)continue;
-    // Recently retrieved shorter series may reflect listing age, not failure.
-    if(validated?.confirmed.length&&+now-Date.parse(old.retrievedAt)<90*86400000&&old.provenance==="DIRECT_WEEKLY_EXPLICIT_ADJUST")continue;
-    candidates.push({lane:"weekly",symbol:s,key});
-   }catch{}
-  }
-  candidates.sort(order);
-  const weekly=candidates[0];
-  if(weekly){
-   if(plan.length<6)plan.push(weekly);
-   // Preserve four daily slots and one live quote. Rotate the second quote
-   // slot into weekly depth when two are due; otherwise it can starve forever.
-   else if(plan.filter(j=>j.lane==="history").length>=4&&plan.filter(j=>j.lane==="compass"||j.lane==="quote").length>=2){
-    const i=plan.findLastIndex(j=>j.lane==="compass"||j.lane==="quote");plan[i]=weekly;
-   }
-   else if(plan.filter(j=>j.lane!=="history").length<2){const i=plan.findLastIndex(j=>j.lane==="history"&&!!p.history[j.symbol]&&!core.has(j.symbol)&&!studySet.has(j.symbol)&&!moodSet.has(j.symbol)&&!selectedProtected.includes(j)&&!selectedNative.has(j));if(i>=0)plan[i]=weekly;}
-  }
- }
+ // Weekly/monthly EMA depth is retired from routine acquisition. Preserve stored
+ // histories and frozen study inputs; spare capacity stays with daily prices/quotes.
  return plan;
 }
 export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()){

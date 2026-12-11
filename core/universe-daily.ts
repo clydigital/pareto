@@ -1,3 +1,4 @@
+import {priceStructure} from "./price-structure.ts";
 import {calculateEmaBand,EMA_PERIODS,EMA_WIDTHS} from "./ema-sd-levels.ts";
 import {scheduledUsEquityCloseHourET,usEquitySessionCalendarBasis} from "./bluebelly-us-equity-trading-calendar.ts";
 import {parseTwelveHistory} from "../collectors/twelve-data-history.ts";
@@ -73,7 +74,7 @@ export function dailyUniverse(history:Record<string,unknown>,bulk:any,now:Date,p
  const rows=BULK_SYMBOLS.map(symbol=>{
   const g=bulk?.session===session&&Array.isArray(bulk.rows)?bulk.rows.find((r:any)=>r.symbol===symbol&&r.session===session&&r.status==="COMPLETED_CLOSE"&&positive(r.close)):null;
   const close=g?.close??null;
-  const unavailable={symbol,close,technicalClose:null,session,basis:"UNAVAILABLE",baselineSession:null,historySession:null,reason:"NO_VALID_HISTORY_OR_BRIDGE",bands:[],higherBands:[],developingBands:[],extendedHigherBands:[],extendedDevelopingBands:[],stochRsiD:null,dailyStochRsi:null,weeklyStochRsi:null};
+  const unavailable={symbol,close,technicalClose:null,session,basis:"UNAVAILABLE",baselineSession:null,historySession:null,reason:"NO_VALID_HISTORY_OR_BRIDGE",priceStructure:null as ReturnType<typeof priceStructure>,bands:[],higherBands:[],developingBands:[],extendedHigherBands:[],extendedDevelopingBands:[],stochRsiD:null,dailyStochRsi:null,weeklyStochRsi:null};
   try{
    let h=parseTwelveHistory(symbol as HistorySymbol,history[symbol],now),basis="NATIVE_HISTORY",baselineSession=h.asOf;
    const nativeHistory=h,rawHistory=history[symbol] as any;
@@ -101,7 +102,7 @@ export function dailyUniverse(history:Record<string,unknown>,bulk:any,now:Date,p
    for(const e of result.items)if(["1D","1W","1D vs 1W","1D / 1W"].includes(e.frame)&&(basis==="NATIVE_HISTORY"||e.kind!=="HOLD")){
     changes.push({...e,basis,...(basis==="PROVISIONAL_CLOSE_BRIDGE"?{id:"PROVISIONAL|"+e.id,source:bulk.sourceUrl??"https://massive.com/docs/rest/stocks/aggregates/daily-market-summary",baselineSource:h.sourceUrl,baselineSession}:{} )});
    }
-   return {symbol,close,technicalClose,session,basis,baselineSession,historySession:baselineSession,reason:bands.some(b=>b.warmup==="READY")?"AVAILABLE":"SHORT_WARMUP",bands:bands.map(compact),higherBands,developingBands:developingPeriodBands(h.bars,session),extendedHigherBands:extension.flatMap(x=>x.confirmed),extendedDevelopingBands:extension.flatMap(x=>x.developing),stochRsiD:dailyStochRsi?.d??null,dailyStochRsi,weeklyStochRsi:weekly?.status==="INDICATIVE"?{d:weekly.d,asOf:weekly.asOf}:null};
+   return {symbol,close,technicalClose,session,basis,baselineSession,historySession:baselineSession,reason:bands.some(b=>b.warmup==="READY")?"AVAILABLE":"SHORT_WARMUP",priceStructure:basis==="NATIVE_HISTORY"?priceStructure(nativeHistory,now):null,bands:bands.map(compact),higherBands,developingBands:developingPeriodBands(h.bars,session),extendedHigherBands:extension.flatMap(x=>x.confirmed),extendedDevelopingBands:extension.flatMap(x=>x.developing),stochRsiD:dailyStochRsi?.d??null,dailyStochRsi,weeklyStochRsi:weekly?.status==="INDICATIVE"?{d:weekly.d,asOf:weekly.asOf}:null};
   }catch{return unavailable;}
  });
  const hasReady=(r:typeof rows[number])=>r.bands.some(b=>b.warmup==="READY");
