@@ -130,7 +130,7 @@ export function planHostedMarket(cache:unknown,now:Date){
  // Replace at most two existing history slots with due native-core repairs.
  // Oldest attempted first, explicit full-reconciliation flag breaks ties.
  // Never consume quote/weekly slots, add calls or retry inside the same run.
- const nativeDue=h.filter(j=>nativeRepairs.has(j.symbol)&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000)).sort((a,b)=>order(a,b)||Number(obj(p.history[b.symbol]).reconciliationRequired===true)-Number(obj(p.history[a.symbol]).reconciliationRequired===true));
+ const nativeDue=h.filter(j=>nativeRepairs.has(j.symbol)&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000)).sort((a,b)=>last(a)===last(b)?Number(obj(p.history[b.symbol]).reconciliationRequired===true)-Number(obj(p.history[a.symbol]).reconciliationRequired===true)||order(a,b):order(a,b));
  for(const j of nativeDue.filter(j=>!chosen.includes(j)).slice(0,2)){
   const i=chosen.findLastIndex(x=>x.lane==="history"&&!nativeRepairs.has(x.symbol)&&!studyRepairs.has(x.symbol)&&!moodRepairs.has(x.symbol));
   if(i>=0)chosen[i]=j;
