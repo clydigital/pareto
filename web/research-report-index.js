@@ -40,6 +40,28 @@ export const equityReviewIdentity=x=>typeof x==="string"&&(/^US:[A-Z][A-Z0-9.-]{
 const horizons=new Set(["1–5 sessions","2–6 weeks","3–6 months"]);
 const stances=new Set(["CAUTION","MIXED","RECOVERY_TEST","STRENGTH_TEST","FINANCING_REVIEW","FUNDAMENTAL_REVIEW"]);
 const stamp=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(x)?Date.parse(x):NaN;
+// Optional renewable research sensitivity, never an approved valuation.
+export function parseBursaSensitivity(v,asOf){
+ const keys=["version","method","fiscalYear","filingPeriod","filingDate","fyEps","priorEps","currentEps","forecastDate","forecastSource","filingSource","cases","cashEvidence","limitations"];
+ const day=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(Date.parse(x)).toISOString().slice(0,10)===x;
+ const url=x=>{try{const u=new URL(x);return typeof x==="string"&&x.length<=500&&u.protocol==="https:"&&!u.username&&!u.password&&!u.search&&!u.hash&&!["localhost","127.0.0.1"].includes(u.hostname)&&!/(google|notion|eodhd|supabase)/i.test(u.hostname);}catch{return false;}};
+ const eps=x=>Number.isFinite(x)&&Math.abs(x)<=100;
+ if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).some(k=>!keys.includes(k))||v.version!==1||!["EPS_PE","DIVIDEND_YIELD"].includes(v.method)||!/^FY20[0-9]{2}$/.test(v.fiscalYear??"")||!bounded(v.filingPeriod,60)||!day(v.filingDate)||!day(v.forecastDate)||Date.parse(v.filingDate)>asOf||Date.parse(v.forecastDate)>asOf||!url(v.filingSource)||!url(v.forecastSource)||![v.fyEps,v.priorEps,v.currentEps].every(eps)||!bounded(v.cashEvidence,500)||!bounded(v.limitations,500)||!Array.isArray(v.cases)||v.cases.length!==3)return null;
+ const cases=[];
+ for(const c of v.cases){
+  if(!c||!Number.isFinite(c.eps)||c.eps<=0||c.eps>100)return null;
+  if(v.method==="EPS_PE"){
+   if(Object.keys(c).some(k=>!["eps","pe"].includes(k))||!Number.isFinite(c.pe)||c.pe<1||c.pe>100)return null;
+   cases.push({eps:c.eps,pe:c.pe});
+  }else{
+   if(Object.keys(c).some(k=>!["eps","payout","yield"].includes(k))||!Number.isFinite(c.payout)||c.payout<=0||c.payout>1||!Number.isFinite(c.yield)||c.yield<.005||c.yield>.30)return null;
+   cases.push({eps:c.eps,payout:c.payout,yield:c.yield});
+  }
+ }
+ const levels=cases.map(c=>v.method==="EPS_PE"?c.eps*c.pe:c.eps*c.payout/c.yield);
+ if(levels[0]>levels[1]||levels[1]>levels[2])return null;
+ return {version:1,method:v.method,fiscalYear:v.fiscalYear,filingPeriod:v.filingPeriod,filingDate:v.filingDate,fyEps:v.fyEps,priorEps:v.priorEps,currentEps:v.currentEps,forecastDate:v.forecastDate,forecastSource:v.forecastSource,filingSource:v.filingSource,cases,cashEvidence:v.cashEvidence,limitations:v.limitations};
+}
 function parseReview(x,now){
  if(!x||!["MARKET","EQUITY"].includes(x.kind)||typeof x.instrument!=="string"||
    (x.kind==="MARKET"?!Object.hasOwn(marketProxies,x.instrument):!equityReviewIdentity(x.instrument))||
@@ -47,7 +69,9 @@ function parseReview(x,now){
    !bounded(x.observation,120)||!bounded(x.thesis,500)||!bounded(x.countercase,500)||!bounded(x.trigger,500)||!bounded(x.limitations,500))return null;
  const as=stamp(x.asOf),by=stamp(x.reviewBy);
  if(!Number.isFinite(as)||!Number.isFinite(by)||!Number.isFinite(now)||as>now||by<=as||by-as>7*86400000)return null;
- return {kind:x.kind,instrument:x.instrument,horizon:x.horizon,stance:x.stance,confidence:x.confidence,observation:x.observation,thesis:x.thesis,countercase:x.countercase,trigger:x.trigger,limitations:x.limitations,asOf:x.asOf,reviewBy:x.reviewBy};
+ const bursa=x.kind==="EQUITY"&&Object.hasOwn(MY_EQUITY_CODES,x.instrument)&&x.horizon==="3–6 months";
+ const sensitivity=bursa&&x.bursaSensitivity!==undefined?parseBursaSensitivity(x.bursaSensitivity,as):null;
+ return {kind:x.kind,instrument:x.instrument,horizon:x.horizon,stance:x.stance,confidence:x.confidence,observation:x.observation,thesis:x.thesis,countercase:x.countercase,trigger:x.trigger,limitations:x.limitations,asOf:x.asOf,reviewBy:x.reviewBy,...(bursa?{bursaSensitivity:sensitivity,bursaSensitivityState:sensitivity?"VALID":x.bursaSensitivity===undefined?"ABSENT":"INVALID"}:{})};
 }
 function technicalRead(c,s,now){
  if(c.kind==="EQUITY"&&Object.hasOwn(MY_EQUITY_CODES,c.instrument))return {state:"UNAVAILABLE",label:MY_EQUITY_CODES[c.instrument]+" · Bursa native history not connected; fundamental review only"};
