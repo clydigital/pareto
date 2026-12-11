@@ -8,7 +8,7 @@ import {FRED_SERIES,cotSummary,parseCot,type Observation} from "../collectors/of
 const obj=(x:unknown):Record<string,any>=>x&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,any>:{};
 function dedupeCalendar(events:any[],now:Date){
  const valid=events.filter(e=>e&&typeof e.title==="string"&&e.title.trim()&&typeof e.scheduledAt==="string"&&Number.isFinite(Date.parse(e.scheduledAt))&&typeof e.scheduleCheckedAt==="string"&&Number.isFinite(Date.parse(e.scheduleCheckedAt))&&Date.parse(e.scheduleCheckedAt)<=+now&&typeof e.region==="string");
- const valueBearing=(e:any)=>(Array.isArray(e.releases)&&e.releases.length>0)||(Array.isArray(e.forecasts)&&e.forecasts.length>0);
+ const valueBearing=(e:any)=>!!readFedDecision(e.policyDecision,now)||(Array.isArray(e.releases)&&e.releases.length>0)||(Array.isArray(e.forecasts)&&e.forecasts.length>0);
  const out:any[]=[];
  for(const e of valid.sort((a,b)=>Number(valueBearing(b))-Number(valueBearing(a))||Date.parse(b.scheduleCheckedAt)-Date.parse(a.scheduleCheckedAt))){
   const p=out.find(p=>p.region===e.region&&Date.parse(p.scheduledAt)===Date.parse(e.scheduledAt)&&(p.title===e.title||p.title.startsWith(e.title+" for ")||e.title.startsWith(p.title+" for ")));
