@@ -45,3 +45,15 @@ test("full Treasury real curve retains exact tenor identity and monthly proxy re
 import {parseFredRateCsv,parseTreasury} from "../collectors/official-sources.ts";
 test("long FRED CSV fallback validates full identity and retains bounded recent observations",()=>{const spec=FRED_SERIES.find(s=>s[0]==="DFII5")!;const rows=Array.from({length:601},(_,i)=>new Date(+now-(601-i)*86400000).toISOString().slice(0,10)+",2.5");const result=parseFredRateCsv(spec,"DATE,DFII5\n"+rows.join("\n"),now);assert.equal(result.length,100);assert.equal(result.at(-1)?.value,2.5);assert.throws(()=>parseFredRateCsv(spec,"DATE,DFII5\n"+rows.join("\n")+"\n"+rows[0],now));});
 test("Treasury nominal parser preserves 5Y without breaking legacy three-tenor fixture",()=>{const xml="<m:properties><d:NEW_DATE>2026-12-03</d:NEW_DATE><d:BC_2YEAR>4.5</d:BC_2YEAR><d:BC_5YEAR>4.6</d:BC_5YEAR><d:BC_10YEAR>4.7</d:BC_10YEAR><d:BC_30YEAR>5</d:BC_30YEAR></m:properties>";assert.equal(parseTreasury(xml,now).payload[0].year5,4.6);assert.equal(parseTreasury(xml.replace("<d:BC_5YEAR>4.6</d:BC_5YEAR>",""),now).payload[0].year5,undefined);});
+
+test("regional demand surveys preserve source, monthly observation and separate PMI identity",async()=>{
+ const spec=FRED_SERIES.find(s=>s[0]==="NOFDFSA066MSFRBPHI")!;
+ assert.equal(spec[5],168);
+ const transport=(async(u:URL)=>{assert.equal(u.searchParams.get("series_id"),spec[0]);assert.equal(u.searchParams.get("units"),"lin");return new Response(JSON.stringify({units:"lin",observations:[{date:"2026-11-01",value:"-12.5"}]}));}) as typeof fetch;
+ const rows=await fetchFred(spec,"fixture",transport,now);
+ const merged=mergeOfficial({}, {}, {}, {version:1,entries:{[spec[0]]:{checkedAt:now.toISOString(),value:rows}}},now);
+ const m=macroConditions(merged.macro,now);
+ assert.equal(m.metrics.find(x=>x.id==="US_PHILLY_FUTURE_ORDERS")?.value,-12.5);
+ assert.equal(m.metrics.find(x=>x.id==="US_PHILLY_FUTURE_ORDERS")?.change5,null);
+ assert.equal(m.metrics.find(x=>x.id==="US_ISM_MFG")?.value,null);
+});
