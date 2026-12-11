@@ -157,6 +157,13 @@ export function planHostedMarket(cache:unknown,now:Date){
   const replace=i>=0?i:fallback;
   if(replace>=0)plan[replace]=j;
  }
+ // Ensure the unreserved daily slot actually serves a non-core instrument
+ // when such an eligible history exists; otherwise it may serve another core.
+ if(preferred.length&&plan.filter(j=>j.lane==="history").length>preferred.length&&!plan.some(j=>j.lane==="history"&&!nativeCoreSet.has(j.symbol))){
+  const background=h.find(j=>!nativeCoreSet.has(j.symbol)&&!plan.includes(j));
+  const i=plan.findLastIndex(j=>j.lane==="history"&&!preferred.includes(j));
+  if(background&&i>=0)plan[i]=background;
+ }
  // A native repair selected by the decision-first reservation cannot be
  // displaced by optional weekly acquisition or duplicate queue entries.
  for(const j of preferred)if(plan.includes(j))selectedNative.add(j);
