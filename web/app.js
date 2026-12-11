@@ -1308,11 +1308,28 @@ function bursaValuationComparison(s,id,quote,now=Date.now()){
  if(!gaps.every(Number.isFinite))return {state:"INVALID_VALUATION"};
  return {state:"COMPARABLE",gaps,levels:[v.low,v.base,v.high],observedAt:o.observedAt,assessedAt:v.asOf,reviewBy:v.reviewBy};
 }
+// Separate from the retiring iSaham quote path. A dated raw EOD close is
+// a comparison anchor, not a verified current/executable price or action.
+function bursaEodComparison(s,id,now=Date.now()){
+ if(s?.bursaPersonalAccess!=="OWNER"||!/^MY:(5347|6742|5141)$/.test(id))return {state:"NOT_CONNECTED"};
+ const matches=(s.bursaValuations??[]).filter(v=>v.instrumentId===id);
+ if(matches.length!==1)return {state:"NO_VALUATION"};
+ const v=matches[0],a=Date.parse(v.asOf),deadline=Date.parse(v.reviewBy);
+ if(v.status!=="CURRENT"||!Number.isFinite(deadline)||deadline<=now)return {state:"REVIEW_DUE"};
+ if(v.currency!=="MYR"||!Number.isFinite(a)||a>now||deadline<=a||![v.low,v.base,v.high].every(x=>Number.isFinite(x)&&x>0)||v.low>v.base||v.base>v.high)return {state:"INVALID_VALUATION"};
+ const rows=s.bursaPersonal?.status==="CONNECTED"?s.bursaPersonal.rows.filter(r=>r.instrumentId===id):[];
+ const p=rows.length===1?rows[0]:null,at=Date.parse(p?.asOf),retrieved=Date.parse(p?.retrievedAt),today=Date.parse(new Date(now+8*3600000).toISOString().slice(0,10));
+ if(!p||p.source!=="EODHD"||p.currency!=="MYR"||!Number.isFinite(p.rawClose)||p.rawClose<=0||!Number.isFinite(at)||!Number.isFinite(retrieved)||retrieved>now||at>=Date.parse(new Date(retrieved+8*3600000).toISOString().slice(0,10)))return {state:"QUOTE_REQUIRED",valuation:v};
+ if(today-at>4*86400000)return {state:"QUOTE_AGED",valuation:v,priceAsOf:p.asOf};
+ const levels=[v.low,v.base,v.high],gaps=levels.map(x=>(x/p.rawClose-1)*100);
+ if(!gaps.every(Number.isFinite))return {state:"INVALID_VALUATION"};
+ return {state:"COMPARABLE",levels,gaps,price:p.rawClose,priceAsOf:p.asOf,valuation:v};
+}
 function bursaValuationCell(s,id){
- if(s.publicResearch||!window.paretoIsSignedIn?.())return '<span class="small">Private valuation</span>';
- const c=bursaValuationComparison(s,id,bursaQuoteState.get(id.slice(3)));
- if(c.state!=="COMPARABLE")return '<span class="small">'+esc(({NOT_CONNECTED:"Not connected",NO_VALUATION:"No sourced valuation",REVIEW_DUE:"Valuation review due",INVALID_VALUATION:"Valuation not qualified",QUOTE_REQUIRED:"Successful exact MYR quote required",QUOTE_AGED:"Batch observation older than 24 hours",PROVIDER_RETIRED:"iSaham price endpoint retired"})[c.state]??"Unavailable")+'</span>';
- return ["Low","Base","High"].map((label,i)=>'<div class="small">'+label+' RM '+fmt(c.levels[i])+' · <span class="'+tone(c.gaps[i])+'">'+pct(c.gaps[i])+'</span></div>').join("")+'<div class="small">Versus observed batch price · not live<br>Valuation '+esc(c.assessedAt.slice(0,10))+' · review by '+esc(c.reviewBy.slice(0,10))+'</div>';
+ if(s.bursaPersonalAccess!=="OWNER")return '<span class="small">Sign in for private valuation</span>';
+ const c=bursaEodComparison(s,id),v=c.valuation;
+ if(c.state!=="COMPARABLE")return '<span class="small">'+esc(({NOT_CONNECTED:"Not connected",NO_VALUATION:"No sourced valuation",REVIEW_DUE:"Valuation review due",INVALID_VALUATION:"Valuation not qualified",QUOTE_REQUIRED:"Dated EOD close required",QUOTE_AGED:"Close older than 4 calendar days"})[c.state]??"Unavailable")+'</span>';
+ return ["Low","Base","High"].map((label,i)=>'<div class="small">'+label+' RM '+fmt(c.levels[i])+' · <span class="'+tone(c.gaps[i])+'">'+pct(c.gaps[i])+'</span></div>').join("")+'<div class="small">Versus raw EOD close · '+esc(c.priceAsOf)+' · not live<br>Valuation '+esc(v.asOf.slice(0,10))+' · review by '+esc(v.reviewBy.slice(0,10))+'</div><details><summary>Method &amp; assumptions</summary><p>'+esc(v.method)+'</p><p>'+esc(v.assumptions)+'</p><a href="'+esc(v.sourceUrl)+'" target="_blank" rel="noopener noreferrer">Source</a></details>';
 }
 function bursaDecisionReadiness(s,now=Date.now()){
  const roster=[["MY:5347","TENAGA","https://www.tnb.com.my/suppliers-investors-media-relations/financial-info/"],["MY:6742","YTLPOWR","https://www.ytlpowerinternational.com/press-releases-archive/"],["MY:5141","DAYANG","https://dayang.listedcompany.com/financial_calendar.html"]];
@@ -1349,7 +1366,7 @@ function bursaPersonalCell(s,id){
 function bursaDecisionPanel(s){
  const rows=bursaDecisionReadiness(s).filter(r=>!search||(r.name+" "+r.id).toLowerCase().includes(search.toLowerCase()));
  if(!rows.length)return "";
- return card("Bursa · valuation readiness",table(["Issuer / code","Research status","Exact MYR quote","Valuation range / observed gap","Personal EOD & technical context"],rows.map(r=>['<a href="'+esc(r.url)+'" target="_blank" rel="noopener noreferrer">'+esc(r.name)+'</a><div class="small">'+esc(r.id.slice(3))+'</div>',esc(r.state)+(r.current?' · '+r.current+" horizon(s)":""),bursaQuoteCell(s,r.id.slice(3)),bursaValuationCell(s,r.id),bursaPersonalCell(s,r.id)])), "Fixed research scope, not holdings. Missing evidence is not a buy or sell decision. Use exact MYR listing prices and issuer-specific cash economics before any valuation-gap decision. Personal EODHD observations are available only to the signed-in owner; adjusted indicators and unverified exchange-calendar continuity do not establish trading signals. iSaham raw prices retire 6 Jan 2027 (MYT).");
+ return card("Bursa · valuation readiness",table(["Issuer / code","Research status","Personal EOD & technical context","Valuation range / dated gap"],rows.map(r=>['<a href="'+esc(r.url)+'" target="_blank" rel="noopener noreferrer">'+esc(r.name)+'</a><div class="small">'+esc(r.id.slice(3))+'</div>',esc(r.state)+(r.current?' · '+r.current+" horizon(s)":""),bursaPersonalCell(s,r.id),bursaValuationCell(s,r.id)])), "Fixed research scope, not holdings. Missing evidence is not a buy or sell decision. Use exact MYR listing prices and issuer-specific cash economics before any valuation-gap decision. Personal EODHD observations are available only to the signed-in owner; adjusted indicators and unverified exchange-calendar continuity do not establish trading signals. Valuation gaps use the dated raw close only, not adjusted prices or live quotes. Comparisons older than four calendar days are suppressed.");
 }
 function powerEvidenceDrawer(label,body){return '<details class="card"><summary><b>'+esc(label)+'</b></summary>'+body+'</details>';}
 function psPage(){
