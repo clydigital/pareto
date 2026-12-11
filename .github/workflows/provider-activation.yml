@@ -8,7 +8,7 @@ on:
       mode:
         description: "Inventory only, or a bounded provider test"
         type: choice
-        options: [inventory, market-probe, gemini-probe, ai-probe]
+        options: [inventory, market-probe, gemini-probe, ai-probe, eodhd-probe]
         default: inventory
         required: true
       approve_provider_usage:
@@ -61,4 +61,5 @@ jobs:
           GetXAPI_KEY: ${{ secrets.GetXAPI_KEY }}
           TweetAPI_KEY: ${{ secrets.TweetAPI_KEY }}
           SOCIALDATA_API_KEY: ${{ secrets.SOCIALDATA_API_KEY }}
+          EODHD_API_KEY: ${{ secrets.EODHD_API_KEY }}
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
