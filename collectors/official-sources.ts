@@ -14,7 +14,8 @@ export const FRED_SERIES=[
  ["PAYEMS","US_PAYROLLS","thousands","chg",1,24],["UNRATE","US_UNEMPLOYMENT","percent","lin",1,24],["DFEDTARU","FED_UPPER","percent","lin",1,12],
  ["ECBDFR","ECB_DEPOSIT","percent","lin",1,12],["CP0000EZCCM086NEST","EU_HICP_YOY","percent","pc1",1,24],
  ["CPIAUCSL_MOM","US_CPI_MOM","percent","pch",1,24],["CPILFESL_MOM","US_CORE_CPI_MOM","percent","pch",1,24],["PCEPI_MOM","US_PCE_MOM","percent","pch",1,24],["PCEPILFE_MOM","US_CORE_PCE_MOM","percent","pch",1,24],["JTSJOL","US_JOB_OPENINGS","thousands","lin",1,24],["JTSHIL","US_HIRES","thousands","lin",1,24],["JTSTSL","US_SEPARATIONS","thousands","lin",1,24],["DCOILWTICO","WTI_SPOT","usd_barrel","lin",1,12],["DCOILBRENTEU","BRENT_SPOT","usd_barrel","lin",1,12],
- ["INDPRO","US_IPI_YOY","percent","pc1",1,168],["TCU","US_CAPACITY_UTIL","percent","lin",1,168],["RRSFS","US_REAL_RETAIL_YOY","percent","pc1",1,168],["NEWORDER","US_CORE_CAPGOODS_YOY","percent","pc1",1,168],["M2SL","US_M2_YOY","percent","pc1",1,168],["BUSLOANS","US_CI_LOANS_YOY","percent","pc1",1,168],["HOUST","US_HOUSING_STARTS_YOY","percent","pc1",1,168]
+ ["INDPRO","US_IPI_YOY","percent","pc1",1,168],["TCU","US_CAPACITY_UTIL","percent","lin",1,168],["RRSFS","US_REAL_RETAIL_YOY","percent","pc1",1,168],["NEWORDER","US_CORE_CAPGOODS_YOY","percent","pc1",1,168],["M2SL","US_M2_YOY","percent","pc1",1,168],["BUSLOANS","US_CI_LOANS_YOY","percent","pc1",1,168],["HOUST","US_HOUSING_STARTS_YOY","percent","pc1",1,168],
+ ["NOCDFSA066MSFRBPHI","US_PHILLY_ORDERS","index","lin",1,168],["NOFDFSA066MSFRBPHI","US_PHILLY_FUTURE_ORDERS","index","lin",1,168],["TSSOSREVSAMFRBDAL","US_DALLAS_SERVICES_REVENUE","index","lin",1,168],["TSSOSFREVSAMFRBDAL","US_DALLAS_SERVICES_FUTURE_REVENUE","index","lin",1,168]
 ] as const;
 type FredSpec=typeof FRED_SERIES[number];
 export const PUBLIC_RATE_SERIES=new Set<string>(["DFII5","DFII7","DFII10","DFII20","DFII30","T5YIE","T10YIE","T5YIFR","DGS5","GS2","EXPINF2YR","DFEDTARU"]);
@@ -34,7 +35,7 @@ export function parseFred(spec:FredSpec,payload:unknown,now:Date):Observation[]{
  const [key,id,unit,units,scale]=spec,p=obj(payload),series=key.replace(/_MOM$/,"");
  if(p.units!==units||!Array.isArray(p.observations)||p.observations.length>500||p.error_code)throw Error("Invalid FRED envelope");
  const out:Observation[]=[],seen=new Set<string>();
- for(const raw of p.observations){const r=obj(raw);if(!day(r.date)||Date.parse(r.date)>+now||seen.has(r.date))throw Error("Invalid FRED date");seen.add(r.date);if(r.value===".")continue;const v=finite(r.value)*scale;if(!Number.isFinite(v)||Math.abs(v)>1e12||PUBLIC_RATE_SERIES.has(key)&&(v< -5||v>30))throw Error("Invalid FRED value");
+ for(const raw of p.observations){const r=obj(raw);if(!day(r.date)||Date.parse(r.date)>+now||seen.has(r.date))throw Error("Invalid FRED date");seen.add(r.date);if(r.value===".")continue;const v=finite(r.value)*scale;if(!Number.isFinite(v)||Math.abs(v)>1e12||PUBLIC_RATE_SERIES.has(key)&&(v< -5||v>30)||unit==="index"&&(v< -100||v>100))throw Error("Invalid FRED value");
  // FRED current-vintage responses are not release timestamps or point-in-time backtest data.
  out.push({id,value:v,date:r.date,publishedAt:now.toISOString(),source:"FRED "+series+" (observed by)",url:"https://fred.stlouisfed.org/series/"+series,unit,timeBasis:"OBSERVED_BY_NOT_RELEASE_TIME"});}
  if(!out.length)throw Error("No FRED observations");return out.sort((a,b)=>a.date.localeCompare(b.date));
