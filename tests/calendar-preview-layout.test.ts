@@ -21,7 +21,7 @@ test("decision overview price strip renders matched returns and distinguishes ac
  const code=app.slice(app.indexOf("function overviewMarketStrip("),app.indexOf("function v05Overview("));
  const render=(s:unknown,rows:unknown[])=>runInNewContext(code+"overviewMarketStrip(input)",{input:s,marketTapeModel:()=>({session:"2026-12-10",rows}),fmt:(v:number)=>Number.isFinite(v)?String(v):"—",pct:(v:number)=>Number.isFinite(v)?v+"%":"—",tone:()=>"",btn:(t:string)=>t,card:(t:string,b:string,f:string)=>t+b+f,table:(h:string[],r:string[][])=>h.join(" ")+r.flat().join(" "),empty:String,pageLink:()=>""});
  const html=render({},[{symbol:"DIA",close:420,returns:{1:-3,3:-4,5:-5}}]);
- assert.match(html,/DIA420/);assert.match(html,/-3%/);assert.match(html,/not live index quotes/);
+ assert.match(html,/DIA\s+420/);assert.match(html,/-3%/);assert.match(html,/not live index quotes/);
  assert.match(render({publicResearch:true},[]),/requires authorized access/);
  assert.match(render({},[]),/No matched completed-session price tape/);
 });
