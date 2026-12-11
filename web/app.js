@@ -1332,6 +1332,7 @@ function bursaDraftScenario(s,id,now=Date.now()){
  const c=s.powerStackCoverage,all=[...(c?.rows??[]).flatMap(r=>r.reviews??[]),...(c?.other??[])];
  const candidates=all.filter(r=>r.instrument===id&&r.kind==="EQUITY"&&r.horizon==="3–6 months").sort((a,b)=>Date.parse(b.asOf)-Date.parse(a.asOf));
  const r=candidates[0];
+ if((s.researchVault?.reviewConflicts??[]).some(x=>x.kind==="EQUITY"&&x.instrument===id&&x.horizon==="3–6 months"&&(!r||Date.parse(x.asOf)>=Date.parse(r.asOf))))return {state:"CONFLICT"};
  if(!r)return {state:"NO_RESEARCH"};
  if(r.status==="REVIEW_DUE"||!(Date.parse(r.reviewBy)>now))return {state:"REVIEW_DUE",reviewBy:r.reviewBy};
  if(r.bursaSensitivityState!=="VALID"||!r.bursaSensitivity)return {state:r.bursaSensitivityState==="INVALID"?"INVALID":"NO_QUALIFIED_SCENARIO"};
@@ -1344,7 +1345,7 @@ function bursaDraftScenario(s,id,now=Date.now()){
 function bursaDraftCell(s,id){
  if(s.bursaPersonalAccess!=="OWNER")return "";
  const d=bursaDraftScenario(s,id);
- if(d.state!=="CURRENT_DRAFT")return '<div class="small">'+esc(({NO_RESEARCH:"Awaiting scheduled valuation research",REVIEW_DUE:"Draft review overdue",INVALID:"Draft failed validation",NO_QUALIFIED_SCENARIO:"Latest review has no qualified scenario"})[d.state]??"Unavailable")+'</div>';
+ if(d.state!=="CURRENT_DRAFT")return '<div class="small">'+esc(({NO_RESEARCH:"Awaiting scheduled valuation research",CONFLICT:"Conflicting research records · review required",REVIEW_DUE:"Draft review overdue",INVALID:"Draft failed validation",NO_QUALIFIED_SCENARIO:"Latest review has no qualified scenario"})[d.state]??"Unavailable")+'</div>';
  const details=d.cases.map((c,i)=>["Low","Base","High"][i]+": EPS RM"+c.eps.toFixed(3)+(c.pe!==undefined?" × "+c.pe+"x P/E":" × "+(c.payout*100).toFixed(0)+"% payout ÷ "+(c.yield*100).toFixed(2)+"% yield")).join("; ");
  return '<details><summary>Research sensitivity · not approved</summary><div class="small">'+esc(d.fiscalYear)+' · '+esc(d.method==="EPS_PE"?"EPS × P/E":"Dividend yield")+'<br>Approx. trailing EPS RM '+d.ttm.toFixed(4)+' · '+esc(d.filingPeriod)+' · filing '+esc(d.filingDate)+'</div>'+d.levels.map((x,i)=>'<div class="small">'+["Low","Base","High"][i]+' RM '+fmt(x)+(d.gaps?' · '+pct(d.gaps[i]):'')+'</div>').join("")+(d.priceAsOf?'<div class="small">Illustrative gap vs raw EOD '+esc(d.priceAsOf)+' · not live</div>':"")+'<p class="small">'+esc(details)+'</p><p class="small"><b>Thesis:</b> '+esc(d.thesis)+'</p><p class="small"><b>Cash and financing:</b> '+esc(d.cashEvidence)+'</p><p class="small"><b>Next test:</b> '+esc(d.trigger)+'</p><p class="small"><b>Countercase:</b> '+esc(d.countercase)+'</p><p class="small">'+esc(d.limitations)+'</p><p class="small">Forecast '+esc(d.forecastDate)+' · <a href="'+esc(d.forecastSource)+'" target="_blank" rel="noopener noreferrer">Forecast source</a> · <a href="'+esc(d.filingSource)+'" target="_blank" rel="noopener noreferrer">Filing</a><br>Review by '+esc(d.reviewBy.slice(0,10))+' · '+esc(d.marker??"")+'</p></details>';
 }
