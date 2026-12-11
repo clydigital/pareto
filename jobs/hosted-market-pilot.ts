@@ -143,10 +143,28 @@ export function planHostedMarket(cache:unknown,now:Date){
  }
  for(const j of other){const i=q.indexOf(j);if(i>=0)q.splice(i,1);}
  const plan=[...chosen,...[...queue,...q].filter(j=>!chosen.includes(j)).sort(order)].slice(0,6);
+ // Recovery is decision-first: reserve up to three existing daily-history
+ // slots for validated, stale core histories (including frozen-universe names).
+ // Prioritize oldest attempts; an explicit failed overlap gets a tie break.
+ // Preserve at least one non-core history slot and all existing quote slots.
+ const coreDue=h.filter(j=>nativeRepairs.has(j.symbol)&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000)).sort((a,b)=>order(a,b)||Number(obj(p.history[b.symbol]).reconciliationRequired===true)-Number(obj(p.history[a.symbol]).reconciliationRequired===true));
+ const coreBudget=Math.min(3,Math.max(0,plan.filter(j=>j.lane==="history").length-1));
+ const preferred=coreDue.slice(0,coreBudget);
+ for(const j of preferred){
+  if(plan.includes(j))continue;
+  const i=plan.findLastIndex(x=>x.lane==="history"&&!preferred.includes(x)&&!nativeRepairs.has(x.symbol)&&!studyRepairs.has(x.symbol)&&!moodRepairs.has(x.symbol));
+  const fallback=plan.findLastIndex(x=>x.lane==="history"&&!preferred.includes(x));
+  const replace=i>=0?i:fallback;
+  if(replace>=0)plan[replace]=j;
+ }
+ // A native repair selected by the decision-first reservation cannot be
+ // displaced by optional weekly acquisition or duplicate queue entries.
+ for(const j of preferred)if(plan.includes(j))selectedNative.add(j);
+
  // At most one direct weekly request, within the same six-request cap.
  // Only current daily baselines can independently validate the weekly seed.
  // No displacement of core, frozen/mood study, or missing daily baselines.
- if(established&&expected&&Buffer.byteLength(JSON.stringify(cache??{}))<=6700000){
+ if(established&&expected&&coreDue.length===0&&Buffer.byteLength(JSON.stringify(cache??{}))<=6700000){
   const stored=obj(obj(cache).higherPeriodHistory);
   const candidates:Job[]=[];
   for(const s of new Set(WEEKLY_PRIORITY)){
