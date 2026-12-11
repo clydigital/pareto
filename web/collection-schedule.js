@@ -76,8 +76,10 @@ export function collectionRecoveryDecision(check,target,now,expectedSession){
   if(typeof expectedSession!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(expectedSession))return "UNVERIFIED";
   const h=r.technicalRefresh;
   if(h==null)return "RECOVER";
-  if(h.version!==1||!Number.isFinite(Date.parse(h.asOf))||Date.parse(h.asOf)>now||![h.prices,h.total,h.stored,h.native,h.coreReady,h.coreTotal].every(v=>Number.isSafeInteger(v)&&v>=0)||h.total<1||h.coreTotal!==4||h.prices>h.total||h.stored>h.total||h.native>h.total||h.coreReady>h.coreTotal)return "UNVERIFIED";
-  return h.session===expectedSession&&h.prices===h.total&&h.native===h.total&&h.coreReady===h.coreTotal?"ACQUISITION_ALREADY_RECORDED":"RECOVER";
+  if(![1,2].includes(h.version)||!Number.isFinite(Date.parse(h.asOf))||Date.parse(h.asOf)>now||![h.prices,h.total,h.stored,h.native,h.coreReady,h.coreTotal].every(v=>Number.isSafeInteger(v)&&v>=0)||h.total<1||h.coreTotal!==(h.version===2?10:4)||h.prices>h.total||h.stored>h.total||h.native>h.total||h.coreReady>h.coreTotal||h.coreReady>h.native)return "UNVERIFIED";
+  // v2 explicitly certifies all ten native core D20/D50 pairs. Broader
+  // coverage remains visible, but is not the target of bounded daily repair.
+  return h.session===expectedSession&&h.prices===h.total&&(h.version===2||h.native===h.total)&&h.coreReady===h.coreTotal?"ACQUISITION_ALREADY_RECORDED":"RECOVER";
  }
  if(dates.slice(0,3).some(x=>typeof x==="string"&&Date.parse(x)>=t))return "ACQUISITION_ALREADY_RECORDED";
  return "RECOVER";
