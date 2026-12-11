@@ -33,6 +33,7 @@ export async function handleQuote(req:Request,env:(name:string)=>string|undefine
   const body=obj(await read(new Response(req.body),1024)),symbol=body.symbol,provider=body.market==="US"?"TWELVE":body.market==="MY"?"ISAHAM":null;
   if(!provider||typeof symbol!=="string"||(provider==="TWELVE"?!US.has(symbol):!/^\d{4}$/.test(symbol)))return reply(400,{status:"INVALID"});
   if(env("PARETO_ON_DEMAND_QUOTES")==="no")return reply(200,{status:"NOT_ENABLED"});
+  if(provider==="ISAHAM"&&+clock()>=Date.parse("2027-01-06T00:00:00+08:00"))return reply(200,{status:"ENDPOINT_RETIRED"});
   const a=(env("TWELVE_DATA_API_KEY")??"").trim(),b=(env("TWELVEDATA_API_KEY")??"").trim();
   const i=(env("ISAHAM_API_KEY")??"").trim(),j=(env("iSaham_API_KEY")??"").trim();
   const key=provider==="TWELVE"?(a&&b&&a!==b?"":a||b):(i&&j&&i!==j?"":i||j);
@@ -48,7 +49,8 @@ export async function handleQuote(req:Request,env:(name:string)=>string|undefine
    if(usage?.status!=="success"||typeof remaining!=="number"||!Number.isFinite(remaining)||remaining<=50)return reply(200,{status:"PROVIDER_QUOTA_OR_UNAVAILABLE"});
    const q=await get("https://api.isaham.my/v1/stocks/quote?symbol="+encodeURIComponent(symbol),"Bearer "+key),d=obj(q?.data);
    const p=d.last_price,at=d.last_updated_timestamp,now=clock();
-   if(q?.status!=="success"||d.symbol!==symbol||typeof p!=="number"||!Number.isFinite(p)||p<=0||typeof at!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?\+08:00$/.test(at)||!Number.isFinite(Date.parse(at))||Date.parse(at)>+now+60000)return reply(200,{status:"PROVIDER_UNAVAILABLE"});
+   const alias=({ "5347":"TENAGA","6742":"YTLPOWR","5141":"DAYANG"} as Record<string,string>)[symbol];
+   if(q?.status!=="success"||(d.symbol!==symbol&&(!alias||d.symbol!==alias))||d.currency!=="MYR"||typeof p!=="number"||!Number.isFinite(p)||p<=0||typeof at!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?\+08:00$/.test(at)||!Number.isFinite(Date.parse(at))||Date.parse(at)>+now+60000)return reply(200,{status:"PROVIDER_UNAVAILABLE"});
    return reply(200,{status:"OBSERVATION",symbol,currency:"MYR",price:p,observedAt:at,retrievedAt:now.toISOString(),source:"iSaham",timeBasis:"Provider batch start (not a trade timestamp)",remaining:lease.remaining});
   }
   const url=new URL("https://api.twelvedata.com/quote");url.searchParams.set("symbol",symbol);url.searchParams.set("country","US");url.searchParams.set("interval","1day");url.searchParams.set("prepost","false");
