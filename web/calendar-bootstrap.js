@@ -24,9 +24,17 @@ const seeds=[
 ["us-pce-2026-11","Personal income and outlays (PCE)","November 2026","US","HIGH","percent","2026-12-23T08:30:00-05:00",bea],
 ["us-fed-minutes-2026-12","FOMC minutes","December 2026 meeting","US","HIGH","decision","2026-12-30T14:00:00-05:00",fed]
 ];
+// Individually rechecked 11 December; issuer call times are not release times.
+const catalystChecked="2026-12-11T09:00:00.000Z";
+const catalystSeeds=[
+ ["us-orcl-fy27q2-call","Oracle Q2 FY2027 earnings webcast","Fiscal Q2 FY2027 · call, results after close","US","HIGH","decision","2026-12-14T16:00:00-06:00","https://investor.oracle.com/events-and-presentations/event-details/2026/Q2-FY27-Earnings/default.aspx","exact"],
+ ["us-mu-fy27q1-call","Micron Q1 FY2027 earnings webcast","Fiscal Q1 FY2027 · call","US","HIGH","decision","2026-12-17T14:30:00-07:00","https://investors.micron.com/news/press-release/2026/Micron-Technology-to-Report-Fiscal-First-Quarter-Results-on-December-17-2026/default.aspx","exact"],
+ ["jp-boj-2026-12-meeting","BOJ monetary policy meeting (Dec 17–18)","December 2026 · final meeting day; decision time unconfirmed","JP","HIGH","decision","2026-12-18T00:00:00Z","https://www.boj.or.jp/en/mopo/mpmsche_minu/","date_only"],
+ ["us-export-controls-2026-12-17","Senate export-control hearing — Howard Lutnick","9 AM ET listed; legacy 10 AM listing conflicts; recheck","US","HIGH","decision","2026-12-17T00:00:00Z","https://www.banking.senate.gov/hearings/oversight-of-u-s-export-controls/","date_only"]
+];
 export function scheduleBootstrap(now=Date.now()){
  if(now<Date.parse(checked)||now>Date.parse("2027-01-07T00:00:00Z"))return [];
- return seeds.map(([id,title,period,region,importance,unit,at,scheduleUrl])=>({id,title,period,region,importance,unit,scheduledAt:new Date(at).toISOString(),scheduleCheckedAt:checked,scheduleUrl,forecasts:[],releases:[],forecast:null,firstActual:null,latestActual:null,previous:null,surprise:null,status:Date.parse(at)>now?"UPCOMING":"AWAITING_ACTUAL",scheduleBasis:"DATED_OFFICIAL_BOOTSTRAP"})).filter(e=>Date.parse(e.scheduledAt)>=now-14*86400000&&Date.parse(e.scheduledAt)<=now+45*86400000);
+ return [...seeds.map(s=>[...s,"exact",checked]),...(now>=Date.parse(catalystChecked)?catalystSeeds.map(s=>[...s,catalystChecked]):[])].map(([id,title,period,region,importance,unit,at,scheduleUrl,timeMode,scheduleCheckedAt])=>({id,title,period,region,importance,unit,scheduledAt:new Date(at).toISOString(),scheduleCheckedAt,scheduleUrl,timeMode,forecasts:[],releases:[],forecast:null,firstActual:null,latestActual:null,previous:null,surprise:null,status:Date.parse(at)>now?"UPCOMING":"AWAITING_ACTUAL",scheduleBasis:"DATED_OFFICIAL_BOOTSTRAP"})).filter(e=>Date.parse(e.scheduledAt)>=now-14*86400000&&Date.parse(e.scheduledAt)<=now+45*86400000);
 }
 function category(e){
  const t=typeof e.title==="string"?e.title.toLowerCase():"";
