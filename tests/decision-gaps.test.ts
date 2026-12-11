@@ -26,6 +26,8 @@ test("overnight report age, sign-in and no setups do not create urgent repair wo
 test("critical macro gaps and pending creators are targeted without a blanket repair mandate",()=>{
  const r=gaps({expectedSession:"2026-12-07",macro:{metrics:[{id:"US_HY_OAS",value:null,status:"UNAVAILABLE"},{id:"US10Y_REAL",value:2,status:"CURRENT"}]},intelligence:{records:[{kind:"CREATOR",publishedAt:"2026-12-08T10:00:00Z",transcriptStatus:"UNAVAILABLE"}]}});
  assert.ok(r.some((x:any)=>x.area==="Recovery confirmation"&&x.priority==="P1"&&x.evidence.includes("US_HY_OAS")));
+ assert.ok(r.some((x:any)=>x.area==="Recovery confirmation"&&x.cause==="QUALIFICATION"));
+ assert.ok(r.some((x:any)=>x.area==="Official rates freshness"&&x.cause==="ACQUISITION"));
  assert.ok(r.some((x:any)=>x.area==="Macro metric breadth"&&x.priority==="P2"));
  assert.ok(r.some((x:any)=>x.area==="Creator transcript backlog"&&x.priority==="P2"));
 });
