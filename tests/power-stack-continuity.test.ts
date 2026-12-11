@@ -61,3 +61,28 @@ test("Bursa quote rendering is owner-only and requests are not automatic",()=>{
  assert.equal(cell({publicResearch:false},"5347"),"BUTTON");assert.equal(calls,0);
  assert.match(source,/\+\+bursaQuoteEpoch;bursaQuoteState\.clear\(\)/);
 });
+
+test("Bursa valuation comparison uses only qualified recent exact MYR quote and private current valuation",()=>{
+ const source=readFileSync(new URL("../web/app.js",import.meta.url),"utf8");
+ const start=source.indexOf("function bursaValuationComparison("),end=source.indexOf("function bursaValuationCell(",start);
+ assert.ok(start>=0&&end>start);
+ const compare=vm.runInNewContext(source.slice(start,end)+";bursaValuationComparison");
+ const now=Date.parse("2026-12-11T16:00:00Z"),id="MY:5347";
+ const v={instrumentId:id,currency:"MYR",status:"CURRENT",low:8,base:10,high:12,asOf:"2026-12-10T00:00:00Z",reviewBy:"2026-12-14T00:00:00Z"};
+ const item={id,market:"MY",currency:"MYR",valuation:v,price:null};
+ const s={publicResearch:false,portfolio:{status:"READY",items:[item]}};
+ const o={symbol:"5347",source:"iSaham",price:10,observedAt:"2026-12-11T17:00:00+08:00",retrievedAt:"2026-12-11T09:01:00Z"};
+ const q={status:"OBSERVATION",pending:false,observation:o};
+ const x=compare(s,id,q,now);assert.equal(x.state,"COMPARABLE");assert.ok(Math.abs(x.gaps[0]+20)<1e-9);assert.equal(x.gaps[1],0);assert.ok(Math.abs(x.gaps[2]-20)<1e-9);
+ assert.equal(item.price,null);
+ assert.equal(compare({...s,publicResearch:true},id,q,now).state,"NOT_CONNECTED");
+ assert.equal(compare(s,id,{...q,status:"QUOTA_LIMIT"},now).state,"QUOTE_REQUIRED");
+ assert.equal(compare(s,id,{...q,pending:true},now).state,"QUOTE_REQUIRED");
+ assert.equal(compare(s,id,{...q,observation:{...o,symbol:"6742"}},now).state,"QUOTE_REQUIRED");
+ assert.equal(compare(s,id,{...q,observation:{...o,observedAt:"2026-12-10T17:00:00+08:00"}},now).state,"QUOTE_AGED");
+ const withValuation=(valuation:unknown)=>({...s,portfolio:{...s.portfolio,items:[{...item,valuation}]}});
+ assert.equal(compare(withValuation(null),id,q,now).state,"NO_VALUATION");
+ assert.equal(compare(withValuation({...v,reviewBy:"2026-12-11T12:00:00Z"}),id,q,now).state,"REVIEW_DUE");
+ assert.equal(compare(withValuation({...v,currency:"USD"}),id,q,now).state,"INVALID_VALUATION");
+ assert.equal(compare(withValuation({...v,low:15}),id,q,now).state,"INVALID_VALUATION");
+});
