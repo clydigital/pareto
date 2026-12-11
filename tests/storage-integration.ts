@@ -287,3 +287,30 @@ sql("set role authenticated;update public.pareto_adanos_personal set payload='{}
 assert.equal(sql("select revision||':'||md5(snapshot::text) from public.pareto_dashboard_snapshot;"),adBefore);
 assert.equal(sql("select count(*) from public.pareto_research_display where payload ? 'adanosSentiment';"),"0");
 console.log("Adanos handoff: owner-only visibility, validation, idempotency and independent snapshot passed");
+
+
+// Bursa personal lane: synthetic fixture only; no provider or production calls.
+sql(readFileSync(new URL("../storage/bursa-personal.sql",import.meta.url),"utf8"));
+const {bursaPersonalHistory,bursaWindow}=await import("../collectors/eodhd-bursa-personal.ts");
+const bpNow=new Date(Date.now()-60000),bpWindow=bursaWindow(bpNow);
+const bpBars=Array.from({length:365},(_,i)=>new Date(Date.parse(bpWindow.from)+i*86400000)).filter(d=>d.getUTCDay()>0&&d.getUTCDay()<6).map((d,i)=>({date:d.toISOString().slice(0,10),open:10+i*.01,high:11+i*.01,low:9+i*.01,close:10+i*.01,adjusted_close:8+i*.008,volume:1000}));
+const bpRows=["5347.KLSE","6742.KLSE","5141.KLSE"].map(symbol=>bursaPersonalHistory(symbol,bpBars,bpNow)!);
+const bpBefore=sql("select revision||':'||md5(snapshot::text) from public.pareto_dashboard_snapshot;");
+sql("set role anon;select public.pareto_cache_bursa_reserve();",admin,false);
+sql("set role authenticated;select public.pareto_cache_bursa_reserve();",admin,false);
+const bpLease=JSON.parse(sql("set role service_role;select public.pareto_cache_bursa_reserve();"));
+assert.equal(bpLease.status,"RESERVED");
+assert.equal(JSON.parse(sql("set role service_role;select public.pareto_cache_bursa_reserve();")).status,"ALREADY_ATTEMPTED");
+const bpCommit=(rows:unknown,lease=bpLease.lease)=>"select public.pareto_cache_bursa_commit("+lit(lease)+"::uuid,"+lit(JSON.stringify(rows))+"::jsonb);";
+sql("set role authenticated;"+bpCommit(bpRows),admin,false);
+sql("set role service_role;"+bpCommit([{...bpRows[0],currency:"USD"}]),admin,false);
+sql("set role service_role;"+bpCommit([bpRows[0],bpRows[0]]),admin,false);
+assert.equal(JSON.parse(sql("set role service_role;"+bpCommit(bpRows))).status,"STORED");
+assert.equal(JSON.parse(sql("set role service_role;select public.pareto_cache_bursa_check();")).stored,3);
+sql("set role service_role;"+bpCommit(bpRows),admin,false);
+assert.equal(sql("set role authenticated;set request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';select count(payload) from public.pareto_bursa_personal;"),"3");
+assert.equal(sql("set role authenticated;set request.jwt.claim.sub='22222222-2222-4222-8222-222222222222';select count(payload) from public.pareto_bursa_personal;"),"0");
+sql("set role anon;select payload from public.pareto_bursa_personal;",admin,false);
+sql("set role authenticated;update public.pareto_bursa_personal set payload='{}';",admin,false);
+assert.equal(sql("select revision||':'||md5(snapshot::text) from public.pareto_dashboard_snapshot;"),bpBefore);
+console.log("Bursa personal store: daily reservation, private visibility, invalid packet rollback and independent snapshot passed");
