@@ -63,3 +63,15 @@ import {parseMalaysiaMacro} from "../collectors/malaysia-macro.ts";
 test("official Malaysia observations keep exact units and reference dates",()=>{const now=new Date("2026-12-06T00:00:00Z"),fx=parseMalaysiaMacro("fx",[{date:"2026-12-02",rate_type:"middle",usd:4.1635,sgd:3.217}],now),cpi=parseMalaysiaMacro("cpi",[{date:"2026-10-01",division:"overall",inflation_mom:0.1,inflation_yoy:1.9}],now);assert.equal(fx[0].unit,"myr_per_usd");assert.equal(fx[0].date,"2026-12-02");assert.equal(cpi[1].value,1.9);assert.throws(()=>parseMalaysiaMacro("fx",[{date:"2026-12-02",rate_type:"buying",usd:4.1635}],now));assert.throws(()=>parseMalaysiaMacro("fx",[{date:"2026-12-06",rate_type:"middle",usd:4.1635}],now));const cache={version:1,entries:{"my-fx":cacheEntry(fx,now),"my-cpi":cacheEntry(cpi,now)}};const official=mergeOfficial({},{},{},cache,now);assert.equal(macroConditions(official.macro,now).metrics.find(x=>x.id==="MY_USDMYR_BNM")?.value,4.1635);assert.equal(macroConditions(official.macro,now).metrics.find(x=>x.id==="MY_CPI_YOY")?.value,1.9);});
 
 test("public FRED rate fallback preserves identity and missing values",()=>{const t=new Date("2026-12-10T00:00:00Z"),spec=FRED_SERIES.find(x=>x[0]==="T10YIE")!;const o=parseFredRateCsv(spec,"observation_date,T10YIE\n2026-12-07,2.30\n2026-12-08,\n2026-12-09,2.60",t);assert.equal(o.length,2);assert.equal(o[1].id,"US10Y_BREAKEVEN");assert.equal(o[1].value,2.6);assert.equal(o[1].source,"FRED T10YIE (observed by)");assert.throws(()=>parseFredRateCsv(spec,"DATE,DFII10\n2026-12-09,2.60",t));assert.throws(()=>parseFredRateCsv(spec,"DATE,T10YIE\n2026-12-09,2.60\n2026-12-09,2.30",t));assert.throws(()=>parseFredRateCsv(spec,"DATE,T10YIE\n2026-12-11,2.60",t));});
+
+
+test("December catalyst bootstrap uses verified call clocks and keeps uncertain event times date-only",()=>{
+ const now=Date.parse("2026-12-11T09:01:00Z"),rows=scheduleBootstrap(now),get=(id:string)=>rows.find(e=>e.id===id)!;
+ assert.equal(get("us-orcl-fy27q2-call").scheduledAt,"2026-12-14T22:00:00.000Z");
+ assert.equal(get("us-mu-fy27q1-call").scheduledAt,"2026-12-17T21:30:00.000Z");
+ assert.equal(get("jp-boj-2026-12-meeting").timeMode,"date_only");
+ assert.equal(get("us-export-controls-2026-12-17").timeMode,"date_only");
+ assert.ok(rows.every(e=>e.forecast===null&&e.firstActual===null));
+ assert.ok(!scheduleBootstrap(Date.parse("2026-12-06T02:00:00Z")).some(e=>e.id==="us-orcl-fy27q2-call"));
+ assert.equal(mergeCalendarBootstrap({events:rows},now).events.length,rows.length);
+});
