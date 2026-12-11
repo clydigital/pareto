@@ -48,7 +48,7 @@ test("official feed supports subsequent decisions beyond static bootstrap withou
  const t=new Date("2027-01-28T04:00:00Z"),d="2027-01-27",p="2027-01-27T19:00:00Z";
  const row={title:"Federal Reserve issues FOMC statement",url:fedStatementUrl(d),publishedAt:p};
  const cache={keylessMacro:{version:1,sources:{fedPolicy:{successAt:t.toISOString(),value:[row]}}}};
- assert.equal(fedDecisionCandidates([],cache,t)[0].scheduledAt,p);
+ assert.equal(fedDecisionCandidates([],cache,t)[0].scheduledAt,new Date(p).toISOString());
  assert.deepEqual(fedDecisionCandidates([],{keylessMacro:{version:1,sources:{fedPolicy:{successAt:t.toISOString(),value:[{...row,url:"https://example.com"}]}}}},t),[]);
 });
 test("existing official release pass persists the validated decision, does not repeatedly fetch it",async()=>{
