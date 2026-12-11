@@ -1,3 +1,4 @@
+import {MY_EQUITY_CODES,equityReviewIdentity} from "./research-report-index.js";
 // Historical qualitative decision records only, no canonical position or trade fields.
 const str=(x,n)=>typeof x==="string"&&x.trim()&&x.length<=n?x:null;
 const dated=(x,limit)=>str(x,40)&&/^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(x)&&Number.isFinite(Date.parse(x))&&Date.parse(x)<=limit?x:null;
@@ -18,14 +19,15 @@ export function readPowerStackReview(rows,now=Date.now()){
  return {status:"HISTORICAL",asOf,decisionWatch,history,rejected:r.decision_watch.length+r.decision_history.length-decisionWatch.length-history.length};
 }
 
-// Historical group labels never become current decisions. Only exact known US
-// ticker identities match research candidates; MY and non-equity gaps stay explicit.
+// Historical labels never become current decisions. Verified Bursa aliases map
+// only to their exact numeric exchange identifiers. Other markets remain explicit.
 export function powerResearchCoverage(archive,reviews,now=Date.now()){
  const watch=archive?.status==="HISTORICAL"?archive.decisionWatch:[];
- const excluded=new Set(["YTLPOWR","YTLPOWER","DAYANG","TNB","TENAGA","XAUUSD"]);
+ const localAliases=Object.freeze({TNB:"MY:5347",TENAGA:"MY:5347",YTLPOWR:"MY:6742",YTLPOWER:"MY:6742",DAYANG:"MY:5141","5347":"MY:5347","6742":"MY:6742","5141":"MY:5141"});
+ const identity=t=>Object.hasOwn(localAliases,t)?localAliases[t]:Object.hasOwn(MY_EQUITY_CODES,t)?t:equityReviewIdentity("US:"+t)?"US:"+t:null;
  const latest=new Map();
  for(const x of Array.isArray(reviews)?reviews:[]){
-  if(x.kind!=="EQUITY"||!/^US:[A-Z][A-Z0-9.-]{0,15}$/.test(x.instrument)||excluded.has(x.instrument.slice(3)))continue;
+  if(x.kind!=="EQUITY"||!equityReviewIdentity(x.instrument))continue;
   const as=Date.parse(x.asOf),by=Date.parse(x.reviewBy);
   if(!Number.isFinite(as)||!Number.isFinite(by)||as>now||by<=as)continue;
   const key=x.instrument+"|"+(x.horizon??""),old=latest.get(key);
@@ -33,11 +35,11 @@ export function powerResearchCoverage(archive,reviews,now=Date.now()){
  }
  const equity=[...latest.values()];
  const rows=watch.map(w=>{
-  const supported=!excluded.has(w.ticker)&&/^[A-Z][A-Z0-9.-]{0,15}$/.test(w.ticker);
-  const matches=supported?equity.filter(x=>x.instrument==="US:"+w.ticker):[];
+  const instrument=identity(w.ticker);
+  const matches=instrument?equity.filter(x=>x.instrument===instrument):[];
   const current=matches.filter(x=>x.status!=="REVIEW_DUE"&&Date.parse(x.asOf)>Date.parse(w.asOf)&&Date.parse(x.reviewBy)>now);
-  return {...w,reviews:matches,scope:supported?"US_REVIEW":"OUTSIDE_REVIEW_CONTRACT",state:current.length?"CURRENT REVIEW":matches.length?"REVIEW DUE / OLDER":"NO NEW REVIEW"};
+  return {...w,instrument,reviews:matches,scope:instrument?(instrument.startsWith("MY:")?"MY_REVIEW":"US_REVIEW"):"OUTSIDE_REVIEW_CONTRACT",state:current.length?"CURRENT REVIEW":matches.length?"REVIEW DUE / OLDER":"NO NEW REVIEW"};
  });
- const watched=new Set(rows.filter(x=>x.scope==="US_REVIEW").map(x=>"US:"+x.ticker));
+ const watched=new Set(rows.map(x=>x.instrument).filter(Boolean));
  return {rows,current:rows.filter(x=>x.state==="CURRENT REVIEW").length,due:rows.filter(x=>x.state==="REVIEW DUE / OLDER").length,missing:rows.filter(x=>x.state==="NO NEW REVIEW").length,outside:rows.filter(x=>x.scope==="OUTSIDE_REVIEW_CONTRACT").length,other:equity.filter(x=>!watched.has(x.instrument))};
 }
