@@ -33,7 +33,7 @@ export function releasePriorityPlan(events:readonly any[],now:Date,entries:Recor
   const at=Date.parse(e?.scheduledAt??"");
   if(e?.region!=="US"||!Number.isFinite(at)||at>+now||+now-at>72*3600000)continue;
   const t=String(e.title??"").toLowerCase();
-  const ids=/fomc.*(?:rate decision|policy decision)/.test(t)?["DFEDTARU"]:/consumer price index|\\bcpi\\b/.test(t)?["bls-direct-CUSR0000SA0","bls-direct-CUSR0000SA0L1E","CPIAUCSL_MOM","CPILFESL_MOM","CPIAUCSL","CPILFESL"]:/employment situation|nonfarm payroll/.test(t)?["bls-direct-CES0000000001","bls-direct-LNS14000000","PAYEMS","UNRATE"]:/personal income and outlays|\\bpce\\b/.test(t)?["PCEPI_MOM","PCEPILFE_MOM","PCEPI","PCEPILFE"]:/job openings|jolts/.test(t)?["JTSJOL","JTSHIL","JTSTSL"]:/producer price index|\\bppi\\b/.test(t)?["bls-direct-WPSFD4"]:[];
+  const ids=/fomc.*(?:rate decision|policy decision)/.test(t)?["DFEDTARU"]:/consumer price index|\bcpi\b/.test(t)?["bls-direct-CUSR0000SA0","bls-direct-CUSR0000SA0L1E","CPIAUCSL_MOM","CPILFESL_MOM","CPIAUCSL","CPILFESL"]:/employment situation|nonfarm payroll/.test(t)?["bls-direct-CES0000000001","bls-direct-LNS14000000","PAYEMS","UNRATE"]:/personal income and outlays|\bpce\b/.test(t)?["PCEPI_MOM","PCEPILFE_MOM","PCEPI","PCEPILFE"]:/job openings|jolts/.test(t)?["JTSJOL","JTSHIL","JTSTSL"]:/producer price index|\bppi\b/.test(t)?["bls-direct-WPSFD4"]:[];
   for(const id of ids)targets.set(id,Math.max(targets.get(id)??-Infinity,at));
  }
  return [...targets].filter(([id,at])=>Math.max(Date.parse(entries[id]?.checkedAt??"")||0,Date.parse(retry[id]??"")||0)<at).sort((a,b)=>Number(b[0]==="DFEDTARU")-Number(a[0]==="DFEDTARU")||b[1]-a[1]).slice(0,6).map(([id])=>id);
