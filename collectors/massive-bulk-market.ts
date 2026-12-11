@@ -1,3 +1,4 @@
+import {priceStructure} from "../core/price-structure.ts";
 import {QUOTE_SYMBOLS} from "./twelve-data-quote.ts";
 import {SHARED_US_SYMBOLS} from "../web/shared-market.js";
 import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
@@ -58,19 +59,40 @@ export function retainedBulkSessions(now:Date){
  }
  return days;
 }
-type Day={session:string;retrievedAt:string;closes:Record<string,number>};
+// Compact source-specific OHLCV; acquisition clock is per candle, not the
+// newest partial response. Never mix native adjusted history into this lane.
+type Candle=[number,number,number,number,number|null,string];
+type Day={session:string;retrievedAt:string;closes:Record<string,number>;ohlc?:Record<string,Candle>};
+function validCandle(x:unknown,close:number,session:string,now:Date):x is Candle{
+ if(!Array.isArray(x)||x.length!==6)return false;
+ const [o,h,l,c,v,at]=x,t=typeof at==="string"?Date.parse(at):NaN;
+ return positive(o)&&positive(h)&&positive(l)&&positive(c)&&c===close&&l<=Math.min(o,c)&&h>=Math.max(o,c)&&(v===null||typeof v==="number"&&Number.isFinite(v)&&v>=0)&&Number.isFinite(t)&&t<=+now&&localDay(t)>=session;
+}
+function mergeDay(old:Day|undefined,next:Day,now:Date,admitNew=true):Day{
+ const newer=!old||Date.parse(next.retrievedAt)>=Date.parse(old.retrievedAt);
+ const closes=newer?{...old?.closes,...next.closes}:{...next.closes,...old?.closes};
+ const ohlc:Record<string,Candle>={};
+ for(const [s,close] of Object.entries(closes)){
+  const candidates=[old?.ohlc?.[s],admitNew?next.ohlc?.[s]:undefined].filter((x):x is Candle=>validCandle(x,close,next.session,now));
+  candidates.sort((a,b)=>Date.parse(b[5])-Date.parse(a[5]));
+  if(candidates[0])ohlc[s]=candidates[0];
+ }
+ return {session:next.session,retrievedAt:newer?next.retrievedAt:old!.retrievedAt,closes,...(Object.keys(ohlc).length?{ohlc}:{})};
+}
 export function parseGroupedDay(raw:unknown,session:string,now:Date):Day{
  const p=obj(raw);
  if(!bulkSessions(now).includes(session)||p.adjusted!==false||!["OK","DELAYED"].includes(p.status)||!Array.isArray(p.results)||p.results.length>50000)throw Error("Invalid grouped daily response");
- const closes:Record<string,number>={},seen=new Set<string>();
+ const closes:Record<string,number>={},ohlc:Record<string,Candle>={},seen=new Set<string>();
  for(const x of p.results){
   const r=obj(x),s=r.T;
   if(typeof s!=="string"||!symbols.has(s))continue;
   if(seen.has(s)||!positive(r.c)||!Number.isSafeInteger(r.t)||r.t>+now||localDay(r.t)!==session)throw Error("Invalid tracked grouped observation");
   seen.add(s);closes[s]=r.c;
+  const candle=[r.o,r.h,r.l,r.c,typeof r.v==="number"&&Number.isFinite(r.v)&&r.v>=0?r.v:null,now.toISOString()];
+  if(validCandle(candle,r.c,session,now))ohlc[s]=candle;
  }
  if(!Object.keys(closes).length)throw Error("No tracked observations");
- return {session,retrievedAt:now.toISOString(),closes};
+ return {session,retrievedAt:now.toISOString(),closes,...(Object.keys(ohlc).length?{ohlc}:{})};
 }
 function readDays(cache:unknown,now:Date){
  const p=obj(obj(obj(obj(cache).entries)["bulk-market"]).value),days:Record<string,Day>={},attempts:Record<string,string>={};
@@ -78,7 +100,8 @@ function readDays(cache:unknown,now:Date){
   const d=obj(obj(p.days)[s]),c=obj(d.closes),t=Date.parse(d.retrievedAt);
   if(d.session===s&&Number.isFinite(t)&&t<=+now&&localDay(t)>=s){
    const closes=Object.fromEntries(Object.entries(c).filter(([k,v])=>symbols.has(k)&&positive(v))) as Record<string,number>;
-   if(Object.keys(closes).length)days[s]={session:s,retrievedAt:d.retrievedAt,closes};
+   const ohlc=Object.fromEntries(Object.entries(obj(d.ohlc)).filter(([k,v])=>positive(closes[k])&&validCandle(v,closes[k],s,now))) as Record<string,Candle>;
+   if(Object.keys(closes).length)days[s]={session:s,retrievedAt:d.retrievedAt,closes,...(Object.keys(ohlc).length?{ohlc}:{})};
   }
   const a=obj(p.attempts)[s];if(typeof a==="string"&&Number.isFinite(Date.parse(a))&&Date.parse(a)<=+now)attempts[s]=a;
  }
@@ -100,10 +123,16 @@ export function readBulkMarket(cache:unknown,now:Date){
    const valid=retainedSessions.length>n&&retainedSessions.slice(0,n+1).every(d=>positive(days[d]?.closes[symbol]));
    return [n,valid?(close!/days[retainedSessions[n]].closes[symbol]-1)*100:null];
   }));
-  return {symbol,session,close,closeHistory,bridgeCloses,returns,longReturns,status:close===null?"UNAVAILABLE":"COMPLETED_CLOSE",source:SOURCE};
+  const candles=retainedSessions.filter(d=>positive(days[d]?.closes[symbol])).reverse().map(date=>{
+   const v=days[date].ohlc?.[symbol],c=days[date].closes[symbol];
+   return {time:Date.parse(date+"T00:00:00Z")/1000,close:c,...(v?{open:v[0],high:v[1],low:v[2],...(v[4]===null?{}:{volume:v[4]})}:{})};
+  });
+  const ohlcSessions=candles.filter(b=>positive(b.open)).length;
+  const groupedStructure=session&&close!==null&&ohlcSessions?priceStructure({source:"massive-grouped-unadjusted",sourceUrl:"https://massive.com/docs/rest/stocks/aggregates/daily-market-summary",status:"CURRENT",asOf:session,retrievedAt:days[session].retrievedAt,bars:candles},now):null;
+  return {symbol,session,close,closeHistory,bridgeCloses,returns,longReturns,ohlcSessions,groupedStructure,status:close===null?"UNAVAILABLE":"COMPLETED_CLOSE",source:SOURCE};
  });
  const sectors=rows.filter(r=>r.symbol.startsWith("XL"));
- return {source:SOURCE,sourceUrl:"https://massive.com/docs/rest/stocks/aggregates/daily-market-summary",session,sessions,bridgeSessions,retainedSessions:retainedSessions.filter(s=>!!days[s]).length,retentionLimit:BULK_RETAIN_SESSIONS,coveredSessions:sessions.filter(s=>days[s]).length,rows,sectorCells:sectors.reduce((n,r)=>n+Object.values(r.returns).filter(Number.isFinite).length,0),limitation:"Unadjusted closes, not total return; splits and distributions can distort moves. Separate from EMA history and intraday quotes."};
+ return {source:SOURCE,sourceUrl:"https://massive.com/docs/rest/stocks/aggregates/daily-market-summary",session,sessions,bridgeSessions,retainedSessions:retainedSessions.filter(s=>!!days[s]).length,retentionLimit:BULK_RETAIN_SESSIONS,ohlcLatest:session?Object.keys(days[session]?.ohlc??{}).length:0,coveredSessions:sessions.filter(s=>days[s]).length,rows,sectorCells:sectors.reduce((n,r)=>n+Object.values(r.returns).filter(Number.isFinite).length,0),limitation:"Unadjusted closes, not total return; splits and distributions can distort moves. Separate from EMA history and intraday quotes."};
 }
 export async function collectBulkMarket(cache:unknown,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()):Promise<BulkResult>{
  const c=obj(cache),key=env.MASSIVE_API_KEY?.trim();
@@ -134,7 +163,12 @@ export async function collectBulkMarket(cache:unknown,env:NodeJS.ProcessEnv,tran
    try{
     const next=parseGroupedDay(decoded,session,clock());
     // Do not delete retained valid symbols on a partial response or merge providers.
-    p.days[session]={...next,closes:{...p.days[session]?.closes,...next.closes}};status="ACQUIRED";
+    const old=p.days[session];p.days[session]=mergeDay(old,next,clock());
+    // Price/official storage comes first; omit only newly received optional
+    // candles when headroom is insufficient, not already retained data.
+    const candidate={...c,entries:{...c.entries,"bulk-market":cacheEntry(p,clock(),c.entries["bulk-market"])}};
+    if(Buffer.byteLength(JSON.stringify(candidate))>6700000)p.days[session]=mergeDay(old,next,clock(),false);
+    status="ACQUIRED";
    }catch{reason="INVALID_GROUPED_RESPONSE";}
   }
  }catch(e){reason=safeBulkFailure(e);}
@@ -160,7 +194,9 @@ export function importBulkMarketSeed(cache:unknown,raw:unknown,now:Date){
   const parsed=parseGroupedDay({status:"OK",adjusted:false,results:d.results},session,retrieved);
   if(!active.includes(session)){results.push({id:session,status:"EXPIRED"});continue;}
   const old=p.days[session];
-  p.days[session]=old&&Date.parse(old.retrievedAt)>+retrieved?{...old,closes:{...parsed.closes,...old.closes}}:{...parsed,closes:{...old?.closes,...parsed.closes}};
+  p.days[session]=mergeDay(old,parsed,now);
+  const candidate={...c,entries:{...c.entries,"bulk-market":cacheEntry(p,now,c.entries["bulk-market"])}};
+  if(Buffer.byteLength(JSON.stringify(candidate))>6700000)p.days[session]=mergeDay(old,parsed,now,false);
   results.push({id:session,status:"ACQUIRED"});
   // Preserve actual acquisition time and prevent immediate duplicate requests.
   if(s.days.length===1&&Date.parse(p.attempts[session]??"")<+retrieved||s.days.length===1&&!p.attempts[session])p.attempts[session]=retrieved.toISOString();
