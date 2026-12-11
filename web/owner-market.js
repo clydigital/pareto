@@ -240,6 +240,19 @@ export function readBursaPersonal(rows,now=Date.now()){
  }
  return {status:out.length?"CONNECTED":"NO_DATA",rows:out};
 }
+// Only already-admitted valuation assumptions; never copy holdings or cash.
+export function ownerBursaValuations(portfolio,now=Date.now()){
+ if(portfolio?.status!=="READY"||!Array.isArray(portfolio.items)||portfolio.items.length>200)return [];
+ const result=[];
+ for(const id of ["MY:5347","MY:6742","MY:5141"]){
+  const matches=portfolio.items.filter(i=>i?.id===id&&i.market==="MY"&&i.currency==="MYR");
+  const v=matches.length===1?matches[0].valuation:null,a=Date.parse(v?.asOf),b=Date.parse(v?.reviewBy);
+  if(!v||v.instrumentId!==id||v.currency!=="MYR"||![v.low,v.base,v.high].every(x=>Number.isFinite(x)&&x>0&&x<=1e12)||v.low>v.base||v.base>v.high||!Number.isFinite(a)||a>now||!Number.isFinite(b)||b<=a||!["CURRENT","REVIEW_DUE"].includes(v.status)||typeof v.method!=="string"||!v.method.trim()||v.method.length>200||typeof v.assumptions!=="string"||!v.assumptions.trim()||v.assumptions.length>400)continue;
+  try{const u=new URL(v.sourceUrl);if(u.protocol!=="https:"||u.username||u.password||u.href.length>1000)continue;}catch{continue;}
+  result.push({instrumentId:id,currency:"MYR",low:v.low,base:v.base,high:v.high,asOf:v.asOf,reviewBy:v.reviewBy,status:v.status==="CURRENT"&&b>now?"CURRENT":"REVIEW_DUE",method:v.method,assumptions:v.assumptions,sourceUrl:v.sourceUrl});
+ }
+ return result;
+}
 async function readPersonalBursa(t){
  try{return readBursaPersonal(await request("/rest/v1/pareto_bursa_personal?select=payload&limit=4",t));}
  catch{return {status:"UNAVAILABLE",rows:[]};}
@@ -251,7 +264,7 @@ export async function readOptionalOwnerMarket(base){
  let next=overlayOwnerMarket(base,row);accessState=next.privateMarket?"CONNECTED":"SESSION_MISMATCH";
  if(next.privateMarket){next={...next,sharedMarket:sharedMarket(next)};if(personalAdanos)next.adanosSentiment=personalAdanos;}
  status("Sign out",next.privateMarket?"Owner-only snapshot "+next.privateMarket.asOf:"Owner snapshot session mismatch; awaiting refreshed data");
- return {...next,marketAccess:accessState,quantVaultAccess:"OWNER",quantVault,bursaPersonalAccess:"OWNER",bursaPersonal};
+ return {...next,marketAccess:accessState,quantVaultAccess:"OWNER",quantVault,bursaPersonalAccess:"OWNER",bursaPersonal,bursaValuations:ownerBursaValuations(row.snapshot?.portfolio)};
  }catch{if(e===epoch){accessState="READ_FAILED";status("Sign out","Owner read unavailable; refresh to retry.");}return {...base,marketAccess:e===epoch?accessState:"SIGNED_OUT"};}
 }
 export function initOwnerMarket(){
