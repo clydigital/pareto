@@ -98,7 +98,17 @@ function compassTechnicalVisual(b,r){
  return '<div class="small">Separate '+esc(t.symbol)+(b.id==="SEMIS"?" ETF":" ETF proxy")+' technical context · not direct quote levels</div>'+renderTechnicalCandidate(t,"D",50);
 }
 function powerDailyVisual(ticker){
- if(!/^[A-Z][A-Z0-9.-]{0,14}$/.test(ticker)||["YTLPOWR","DAYANG","XAUUSD"].includes(ticker))return "";
+ const bursa={YTLPOWR:"MY:6742",DAYANG:"MY:5141",TENAGA:"MY:5347"};
+ if(Object.hasOwn(bursa,ticker))return snapshot.bursaPersonalAccess==="OWNER"?bursaPersonalCell(snapshot,bursa[ticker]):"";
+ if(ticker==="XAUUSD"){
+  const entry=brokerEntry(ticker),q=entry?.result,d=q?.frames?.find(f=>f.frame==="D"),date=q?.asOf?.slice(0,10);
+  if(entry?.status!=="READABLE"||q?.symbol!==ticker||q.status!=="INDICATIVE"||!date||date<snapshot.expectedSession||!Number.isFinite(q.close)||q.close<=0)return "";
+  return '<div class="small">Gold / USD OTC · broker candles, not exchange settlement</div>'+[20,50].map(n=>{
+   const b=d?.bands?.find(x=>x.period===n);
+   return displayBandValid(b)?renderTechnicalCandidate({symbol:ticker,session:date,band:b,price:q.close,momentum:d.momentum,basis:"Biquote broker indicative · calendar unverified",ready:b.status==="READY"},"D",n,v=>brokerValue(v,ticker)):'<div class="small">'+n+'D EMA unavailable</div>';
+  }).join("");
+ }
+ if(!/^[A-Z][A-Z0-9.-]{0,14}$/.test(ticker))return "";
  const r=rowFor(ticker)??{symbol:ticker};
  const bands=[20,50].map(n=>({n,t:displayTechnicalCandidates(r,"D",n)[0]}));
  if(!bands.some(x=>x.t))return "";
