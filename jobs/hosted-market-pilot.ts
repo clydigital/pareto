@@ -183,6 +183,21 @@ export function planHostedMarket(cache:unknown,now:Date){
  // histories and frozen study inputs; spare capacity stays with daily prices/quotes.
  return plan;
 }
+// Explicit maintenance only: bounded selection within the existing admitted market lane.
+export function targetedHistoryPlan(cache:unknown,raw:string,now:Date):Job[]{
+ const targets=raw.split(",").map(s=>s.trim().toUpperCase());
+ if(!targets.length||targets.length>6||new Set(targets).size!==targets.length||targets.some(s=>!HISTORY.includes(s as HistorySymbol)))throw Error("Invalid targeted daily history list");
+ const p=marketInput(cache);
+ return targets.flatMap(s=>{
+  const key="history|"+s,attempt=Date.parse(String(p.lastTried[key]??""));
+  if(Number.isFinite(attempt)&&+now-attempt<30*60000)return [];
+  try{
+   const h=parseTwelveHistory(s as HistorySymbol,p.history[s],now);
+   if(h.status==="CURRENT"&&obj(p.history[s]).reconciliationRequired!==true&&verifiedSplitProvenance(obj(p.history[s]),now))return [];
+  }catch{}
+  return [{lane:"history" as const,symbol:s,key}];
+ });
+}
 export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()){
  if(env.PARETO_MARKET_APPROVED!=="yes")return {cache,receipt:{status:"NOT_APPROVED",attempts:0,results:[]}};
  const c=obj(cache);if(c.version!==1||!c.entries||typeof c.entries!=="object")throw Error("Invalid official cache");
@@ -199,7 +214,8 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  // Convert retained valid histories losslessly at the next authorized collection.
  // Invalid old observations remain untouched, never fabricated.
  for(const s of HISTORY){if(p.history[s]){try{p.history[s]=packTwelveHistory(s,p.history[s],clock());}catch{}}}
- const plan=planHostedMarket(c,clock());
+ const target=env.GITHUB_EVENT_NAME==="workflow_dispatch"&&env.PARETO_PERSIST_MODE==="collect"?(env.PARETO_HISTORY_TARGETS??"").trim():"";
+ const plan=target?targetedHistoryPlan(c,target,clock()):planHostedMarket(c,clock());
  for(const {lane,symbol:s,key:jobKey} of plan){
  if(blocked){results.push({id:s,status:"DEFERRED_QUOTA"});continue;}
  if(!key){results.push({id:s,status:"NO_CREDENTIAL"});continue;}
@@ -220,7 +236,7 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  const sym=s as HistorySymbol;
  let prior;try{prior=parseTwelveHistory(sym,p.history[s],clock());}catch{}
  const priorRaw=p.history[s],studyRepair=((QUANT_UNIVERSE as readonly string[]).includes(sym)||(MOOD_SYMBOLS as readonly string[]).includes(sym)&&!!prior)&&(!prior||prior.bars.length<1002||!verifiedSplitProvenance(obj(priorRaw),now));
- const requested=studyRepair?studyRepairDepth(sym,prior?.bars.length??0):historyRequestDepth(sym,priorRaw,historyDepth(sym),now);
+ const requested=target||studyRepair?studyRepairDepth(sym,prior?.bars.length??0):historyRequestDepth(sym,priorRaw,historyDepth(sym),now);
  // Full reconciliation must retain existing validated depth, not continually
  // reject a shallower default request. The cap matches canonical storage.
  const size=requested===INCREMENTAL_DEPTH?requested:Math.max(requested,studyRepairDepth(sym,prior?.bars.length??0));

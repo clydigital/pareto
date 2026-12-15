@@ -15,6 +15,10 @@ on:
         description: "Include up to six Twelve Data requests and one grouped Massive request; confirm provider quota and private data rights"
         type: boolean
         default: false
+      history_targets:
+        description: "Optional daily-history repair: 1-6 registered symbols, comma-separated (collect + market only)"
+        type: string
+        default: ""
       probe_source:
         description: "Select keyless diagnostic source (probe mode only)"
         type: choice
@@ -82,6 +86,7 @@ jobs:
           PARETO_PERSIST_MODE: ${{ github.event_name == 'schedule' && 'collect' || github.event_name == 'workflow_dispatch' && inputs.mode || 'check' }}
           PARETO_OFFICIAL_APPROVED: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.approve)) && 'yes' || 'no' }}
           PARETO_AUTO_MARKET: ${{ vars.PARETO_AUTO_MARKET != 'no' && 'yes' || 'no' }}
+          PARETO_HISTORY_TARGETS: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'collect' && inputs.approve && inputs.market && inputs.history_targets || '' }}
           PARETO_MARKET_APPROVED: ${{ (github.event_name == 'schedule' && vars.PARETO_AUTO_MARKET != 'no' || github.event_name == 'workflow_dispatch' && inputs.market) && 'yes' || 'no' }}
           PARETO_BULK_MARKET: ${{ vars.PARETO_AUTO_BULK != 'no' && 'yes' || 'no' }}
           PARETO_X_AUTO: ${{ vars.PARETO_AUTO_X != 'no' && 'yes' || 'no' }}

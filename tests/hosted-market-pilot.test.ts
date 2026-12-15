@@ -89,3 +89,28 @@ test("ordinary history seeds cover one year while retaining frozen depth and lon
  assert.equal(studyRepairDepth("XLB",1400),1405);
  assert.equal(studyRepairDepth("XLB",0),STANDARD_HISTORY_BARS);
 });
+
+import {targetedHistoryPlan} from "../jobs/hosted-market-pilot.ts";
+test("explicit repair is allowlisted, bounded, daily-only and respects per-symbol cooldown",()=>{
+ assert.deepEqual(targetedHistoryPlan(cache,"SPY, QQQ, GLD",now).map(j=>j.symbol),["SPY","QQQ","GLD"]);
+ assert.throws(()=>targetedHistoryPlan(cache,"SPY,SPY",now));
+ assert.throws(()=>targetedHistoryPlan(cache,"SPY,UNKNOWN",now));
+ assert.throws(()=>targetedHistoryPlan(cache,"SPY,QQQ,GLD,SMH,IWM,RSP,TLT",now));
+ const recent={version:1,entries:{"market-pilot":{value:{lastTried:{"history|SPY":now.toISOString()}}}}};
+ assert.deepEqual(targetedHistoryPlan(recent,"SPY,QQQ",now).map(j=>j.symbol),["QQQ"]);
+});
+test("manual targeted collection requests full-depth split-adjusted exact daily history; scheduled collection ignores targets",async()=>{
+ const calls:URL[]=[];
+ const f=(async(url:URL|string)=>{calls.push(new URL(String(url)));return new Response("",{status:429});}) as typeof fetch;
+ const env={PARETO_MARKET_APPROVED:"yes",TWELVEDATA_API_KEY:"fixture",GITHUB_EVENT_NAME:"workflow_dispatch",PARETO_PERSIST_MODE:"collect",PARETO_HISTORY_TARGETS:"GLD,QQQ"};
+ const x=await collectHostedMarket(cache,env,f,()=>now);
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].searchParams.get("symbol"),"GLD");
+ assert.equal(calls[0].searchParams.get("adjust"),"splits");
+ assert.equal(calls[0].searchParams.get("interval"),"1day");
+ assert.equal(calls[0].searchParams.get("outputsize"),String(DEEP_HISTORY_BARS));
+ assert.deepEqual(x.receipt.results.map(r=>r.id),["GLD","QQQ"]);
+ calls.length=0;
+ await collectHostedMarket(cache,{...env,GITHUB_EVENT_NAME:"schedule"},f,()=>now);
+ assert.equal(calls[0].searchParams.get("symbol"),"SPY");
+});
