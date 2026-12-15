@@ -44,9 +44,9 @@ test("bulk projection emits exact four closes only when every session exists",()
 
 import {BULK_SYMBOLS,PUBLIC_RESEARCH_US} from "../collectors/massive-bulk-market.ts";
 test("public research universe excludes non-US aliases, crypto and unresolved warrants",()=>{
- assert.equal(PUBLIC_RESEARCH_US.length,92);
+ assert.equal(PUBLIC_RESEARCH_US.length,107);
  assert.equal(BULK_SYMBOLS.length,new Set(BULK_SYMBOLS).size);
- for(const s of ["AAPL","ADBE","GDX","TSM","ZROZ"])assert.ok(BULK_SYMBOLS.includes(s));
+ for(const s of ["AAPL","ADBE","GDX","TSM","ZROZ","AKAM","ALAB","APLD","DHI","DKNG","F","HPE","HUT","LEN","MOS","MRVL","PEP","QUBT","RCL","SCHW"])assert.ok(BULK_SYMBOLS.includes(s));
  for(const s of ["BTC","DAYANG","6742UW","ASML.AS","1164.HK","PRIVATE"])assert.ok(!BULK_SYMBOLS.includes(s));
  const result=parseGroupedDay({status:"OK",adjusted:false,results:[{T:"ADBE",c:100,t:Date.parse(sessions[0]+"T21:00:00Z")},{T:"PRIVATE",c:99,t:Date.parse(sessions[0]+"T21:00:00Z")}]},sessions[0],now);
  assert.deepEqual(result.closes,{ADBE:100});
