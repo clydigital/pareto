@@ -1741,6 +1741,8 @@ function readDisclosures(root){return new Map(disclosureEntries(root).map(([key,
 function restoreDisclosures(root,state){for(const [key,node] of disclosureEntries(root)){if(state.has(key))node.open=state.get(key);}}
 function render(){
  const content=$("content"),nav=$("nav");
+ // Markup-only readers do not expose interactive DOM state.
+ if(!content.dataset||typeof content.querySelectorAll!=="function"||typeof nav.querySelector!=="function")return renderPage();
  const samePage=content.dataset.renderedPage===page;
  const state=samePage?readDisclosures(content):new Map();
  const adminOpen=nav.querySelector("details")?.open===true;
