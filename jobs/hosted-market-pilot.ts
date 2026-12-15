@@ -37,7 +37,7 @@ export function marketInput(cache:unknown){
  const select=(v:unknown,keys:readonly string[])=>Object.fromEntries(keys.filter(k=>Object.hasOwn(obj(v),k)).map(k=>[k,obj(v)[k]]));
  return {history:select(p.history,HISTORY),compass:select(p.compass,[...COMPASS,"SPX","NDX"]),quotes:select(p.quotes,[...QUOTES,"SMH"]),fourHour:select(p.fourHour,FOUR_H_CORE),lastTried:select(p.lastTried,KEYS)};
 }
-// A bounded native core repair policy; 116 independent histories cannot all
+// A bounded native core repair policy; 131 independent histories cannot all
 // refresh daily under 24 requests/day. Other symbols retain explicit provisional status.
 export const NATIVE_CORE=["SPY","QQQ","SMH","GLD","RSP","IWM","HYG","LQD","UUP","TLT"] as const;
 const nativeCoreSet=new Set<string>(NATIVE_CORE);
