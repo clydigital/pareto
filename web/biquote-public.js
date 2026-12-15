@@ -184,6 +184,10 @@ const techReaders=Object.fromEntries(Object.keys(quoteSymbols).map(symbol=>[symb
  const u=new URL("https://biquote.io/api/"+symbol+"/ohlc");u.searchParams.set("interval","1d");u.searchParams.set("limit","500");
  return {result:parseBiquoteTechnical(await boundedJson(u.href,transport,350000),symbol,clock())};
 },30*60000,{result:null,status:"UNAVAILABLE"})]));
+// Shared single-instrument reader for the owner PowerStack gold card.
+export async function readBiquoteGold(transport=fetch,clock=()=>Date.now()){
+ return {symbol:"XAUUSD",label:quoteSymbols.XAUUSD,...await techReaders.XAUUSD(transport,clock)};
+}
 export async function readBiquoteTechnical(transport=fetch,clock=()=>Date.now()){
  const entries=await Promise.all(Object.entries(techReaders).map(async([symbol,read])=>({symbol,label:quoteSymbols[symbol],...await read(transport,clock)})));
  return {entries,expected:entries.length,readable:entries.filter(x=>x.result&&x.status==="READABLE").length,asOf:new Date(clock()).toISOString()};
