@@ -70,17 +70,21 @@ export function collectionRecoveryDecision(check,target,now,expectedSession){
  const dates=[r.marketAcquiredAt,r.bulkAcquiredAt,r.lastAcquiredMarketAt,r.lastRecoveryTarget];
  // Invalid or future provenance must fail closed; null means no receipt.
  if(dates.some(x=>x!==null&&x!==undefined&&(typeof x!=="string"||!Number.isFinite(Date.parse(x))||Date.parse(x)>now)))return "UNVERIFIED";
- if(typeof r.lastRecoveryTarget==="string"&&Date.parse(r.lastRecoveryTarget)>=t)return "RECOVERY_ALREADY_COMMITTED";
+ // A recovery receipt proves an attempt, not completeness. The existing DB lease and
+ // provider cooldowns gate further attempts; a verified complete session stops them.
+ const attempted=typeof r.lastRecoveryTarget==="string"&&Date.parse(r.lastRecoveryTarget)>=t;
  // A quote or grouped-close acquisition does not establish EMA readiness.
  if(expectedSession!==undefined){
   if(typeof expectedSession!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(expectedSession))return "UNVERIFIED";
   const h=r.technicalRefresh;
   if(h==null)return "RECOVER";
-  if(![1,2].includes(h.version)||!Number.isFinite(Date.parse(h.asOf))||Date.parse(h.asOf)>now||![h.prices,h.total,h.stored,h.native,h.coreReady,h.coreTotal].every(v=>Number.isSafeInteger(v)&&v>=0)||h.total<1||h.coreTotal!==(h.version===2?10:4)||h.prices>h.total||h.stored>h.total||h.native>h.total||h.coreReady>h.coreTotal||h.coreReady>h.native)return "UNVERIFIED";
+  if(![1,2,3].includes(h.version)||!Number.isFinite(Date.parse(h.asOf))||Date.parse(h.asOf)>now||![h.prices,h.total,h.stored,h.native,h.coreReady,h.coreTotal].every(v=>Number.isSafeInteger(v)&&v>=0)||h.total<1||h.coreTotal!==(h.version>=2?10:4)||h.prices>h.total||h.stored>h.total||h.native>h.total||h.coreReady>h.coreTotal||h.coreReady>h.native)return "UNVERIFIED";
   // v2 explicitly certifies all ten native core D20/D50 pairs. Broader
   // coverage remains visible, but is not the target of bounded daily repair.
-  return h.session===expectedSession&&h.prices===h.total&&(h.version===2||h.native===h.total)&&h.coreReady===h.coreTotal?"ACQUISITION_ALREADY_RECORDED":"RECOVER";
+  if(h.version===3&&(!Number.isSafeInteger(h.requiredGaps)||h.requiredGaps<0||h.requiredGaps>h.total))return "UNVERIFIED";
+  return h.session===expectedSession&&h.prices===h.total&&(h.version>=2||h.native===h.total)&&h.coreReady===h.coreTotal&&(h.version!==3||h.requiredGaps===0&&h.stored===h.total)?"ACQUISITION_ALREADY_RECORDED":"RECOVER";
  }
+ if(attempted)return "RECOVERY_ALREADY_COMMITTED"; // legacy callers without a session
  if(dates.slice(0,3).some(x=>typeof x==="string"&&Date.parse(x)>=t))return "ACQUISITION_ALREADY_RECORDED";
  return "RECOVER";
 }
