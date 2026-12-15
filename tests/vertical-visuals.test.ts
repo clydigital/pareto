@@ -41,3 +41,13 @@ test("Compass uses actual current technical source rather than price-only ETF ro
  vm.runInContext('snapshot.privateMarket=null',c);
  assert.match(render(),/unavailable/);assert.doesNotMatch(render(),/590.00/);
 });
+
+test("PowerStack uses current universe-only daily bands, including provisional coverage, and keeps owner scope",()=>{
+ const session="2026-12-14",b={frame:"D",anchorDay:session,warmup:"READY",lower:90,ema:100,upper:110};
+ const c=vm.createContext({fmt:(n:number)=>n.toFixed(2),esc:String,rowFor:()=>null,band:()=>undefined,snapshot:{expectedSession:session,publicResearch:true,privateMarket:{},universeDaily:{session,rows:[{symbol:"CEG",session,basis:"PROVISIONAL_CLOSE_BRIDGE",technicalClose:95,bands:[{...b,period:20},{...b,period:50}],stochRsiD:42}]}}});
+ vm.runInContext(source,c);
+ const render=()=>vm.runInContext('powerDailyVisual("CEG")',c);
+ assert.match(render(),/20 EMA/);assert.match(render(),/50 EMA/);assert.match(render(),/Provisional close bridge/);
+ vm.runInContext('snapshot.privateMarket=null',c);assert.equal(render(),"");
+ vm.runInContext('snapshot.privateMarket={};snapshot.universeDaily.rows[0].session="2026-12-11"',c);assert.equal(render(),"");
+});
