@@ -9,6 +9,7 @@ import {collectOfficialExtensions} from "../collectors/official-extensions.ts";
 import {collectPublicOpportunities} from "../collectors/public-opportunities.ts";
 import {collectEcbReference} from "../collectors/ecb-reference-fx.ts";
 import {collectIndexBreadth} from "../collectors/index-breadth.ts";
+import {technicalBacklog} from "../research/technical-backlog.ts";
 import {recordScheduledCollection,recordRecoveryCollection} from "../research/collection-watchdog.ts";
 import {COLLECTION_SCHEDULE_MYT,COLLECTION_RECOVERY_MYT,isRecoveryCron,recoveryTargetSlot,delayedRecoveryTarget,latePrimaryRecoveryTarget,collectionRecoveryDecision} from "../web/collection-schedule.js";
 import {repackPrivateMarketCache} from "./private-cache-repack.ts";
@@ -51,10 +52,13 @@ async function call(op:string,args:Record<string,unknown>={}){
 }
 async function publish(l:any,payload:any,now:Date){
  const snapshot=officialDashboard(payload,now);
- const u=snapshot.universeDaily,core=new Set<string>(NATIVE_CORE),coreReady=u.rows.filter(r=>core.has(r.symbol)&&r.basis==="NATIVE_HISTORY"&&r.session===u.session&&r.historySession===u.session&&[20,50].every(n=>r.bands.some(b=>b.frame==="D"&&b.period===n&&b.warmup==="READY"))).length;
- // Service-only receipt, atomically committed with the dashboard.
- payload.technicalRefresh={version:2,session:u.session,asOf:now.toISOString(),prices:u.coverage.prices,total:u.coverage.total,stored:u.coverage.stored,native:u.coverage.native,coreReady,coreTotal:core.size};
- await stage("TECHNICAL_COVERAGE",coreReady===core.size&&u.coverage.prices===u.coverage.total?"CORE_READY":"PARTIAL","native core D20/D50 "+coreReady+"/"+core.size+" · stored histories "+u.coverage.stored+"/"+u.coverage.total+" · session "+u.session);
+ const u=snapshot.universeDaily;
+ // Persist the exact unresolved symbols alongside the receipt and expose a bounded
+ // diagnostic on the dashboard. Schedule health and data readiness remain separate.
+ const backlog=technicalBacklog(u,NATIVE_CORE,payload.technicalRefresh,now);
+ payload.technicalRefresh=backlog;
+ Object.assign(snapshot,{collectionWatchdog:{...snapshot.collectionWatchdog,dataStatus:backlog.status,session:backlog.session,requiredGaps:backlog.requiredGaps,coreReady:backlog.coreReady,coreTotal:backlog.coreTotal,gaps:backlog.gaps}});
+ await stage("TECHNICAL_COVERAGE",backlog.status,"native core D20/D50 "+backlog.coreReady+"/"+backlog.coreTotal+" · stored histories "+u.coverage.stored+"/"+u.coverage.total+" · gaps "+backlog.requiredGaps+" · session "+u.session);
  const native=sharedMarket(snapshot,[],null,+now);Object.assign(snapshot,{sharedMarket:native});
  let preparation:any={status:"UNAVAILABLE"};
  try{
