@@ -1,5 +1,5 @@
 import {parsePizzinoBtc} from "../core/pizzino-signal-watch.ts";
-// Private history maintenance: connector-powerstack-daily-20261215-a (six exact US listing histories; existing seed validation and cache limit unchanged).
+// Private history maintenance: connector-powerstack-daily-20261215-b (six exact US listing histories; existing seed validation and cache limit unchanged).
 import {extendedPeriodBands} from "../core/universe-daily.ts";
 import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
 import {repackPrivateMarketCache} from "./private-cache-repack.ts";
