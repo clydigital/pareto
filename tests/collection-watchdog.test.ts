@@ -105,7 +105,7 @@ test("technical recovery cannot be skipped by unrelated quote acquisition",()=>{
  const r={version:1,marketAcquiredAt:h.asOf,bulkAcquiredAt:h.asOf,lastAcquiredMarketAt:h.asOf,lastRecoveryTarget:null,technicalRefresh:h};
  const decision=(v:any)=>collectionRecoveryDecision({status:"CONNECTED",recovery:v},target,now,"2026-12-08");
  assert.equal(decision(r),"RECOVER");assert.equal(decision({...r,technicalRefresh:null}),"RECOVER");
- assert.equal(decision({...r,lastRecoveryTarget:target}),"RECOVERY_ALREADY_COMMITTED");
+ assert.equal(decision({...r,lastRecoveryTarget:target}),"RECOVER");
  assert.equal(decision({...r,technicalRefresh:{...h,stored:113,native:113,coreReady:4}}),"ACQUISITION_ALREADY_RECORDED");
  const v2={...h,version:2,coreTotal:10,coreReady:10,native:10};
  assert.equal(decision({...r,technicalRefresh:v2}),"ACQUISITION_ALREADY_RECORDED");
@@ -153,5 +153,14 @@ test("official-only recovery cannot suppress later eligible market repair",()=>{
  assert.equal(collectionRecoveryDecision({status:"CONNECTED",recovery:{version:1,lastRecoveryTarget:checked.lastRecoveryTarget,technicalRefresh:null}},target,+now,"2026-12-10"),"RECOVER");
  const actual=recordRecoveryCollection(checked,target,new Date(+now+60000),{status:"NO_NEW_DATA",attempts:4},"NOT_DUE","124",true);
  assert.equal(actual.lastRecoveryTarget,target);assert.equal(actual.lastRecoveryCheckOutcome,"MARKET_ATTEMPTED");assert.equal(actual.lastRecoveryMarketOutcome,"NO_NEW_DATA");
- assert.equal(collectionRecoveryDecision({status:"CONNECTED",recovery:{version:1,lastRecoveryTarget:actual.lastRecoveryTarget,technicalRefresh:null}},target,+now+60000,"2026-12-10"),"RECOVERY_ALREADY_COMMITTED");
+ assert.equal(collectionRecoveryDecision({status:"CONNECTED",recovery:{version:1,lastRecoveryTarget:actual.lastRecoveryTarget,technicalRefresh:null}},target,+now+60000,"2026-12-10"),"RECOVER");
 });
+
+ test("v3 recovery remains open for unresolved symbol gaps, not completed attempts",()=>{
+ const target="2026-12-15T10:30:00.000Z",now=Date.parse("2026-12-15T12:13:00Z");
+ const h={version:3,session:"2026-12-14",asOf:"2026-12-15T11:00:00Z",prices:131,total:131,stored:131,native:10,coreReady:10,coreTotal:10,requiredGaps:1};
+ const r={status:"CONNECTED",recovery:{version:1,lastRecoveryTarget:target,technicalRefresh:h}};
+ const decision=(patch:any)=>collectionRecoveryDecision({...r,recovery:{...r.recovery,technicalRefresh:{...h,...patch}}},target,now,"2026-12-14");
+ assert.equal(decision({}),"RECOVER");assert.equal(decision({requiredGaps:0}),"ACQUISITION_ALREADY_RECORDED");
+ assert.equal(decision({requiredGaps:0,stored:130}),"RECOVER");assert.equal(decision({requiredGaps:0,session:"2026-12-11"}),"RECOVER");assert.equal(decision({requiredGaps:-1}),"UNVERIFIED");
+ });
