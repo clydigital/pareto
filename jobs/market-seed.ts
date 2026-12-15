@@ -1,5 +1,5 @@
 import {parsePizzinoBtc} from "../core/pizzino-signal-watch.ts";
-// Private history maintenance: connector-ema-backfill-20261209-batch-f
+// Private history maintenance: connector-bulk-20261214-repair
 import {extendedPeriodBands} from "../core/universe-daily.ts";
 import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
 import {repackPrivateMarketCache} from "./private-cache-repack.ts";
