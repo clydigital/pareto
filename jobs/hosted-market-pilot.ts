@@ -9,6 +9,7 @@ import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
 import {EXTRA_HISTORY_SYMBOLS,PRIORITY_HISTORY_SYMBOLS,BULK_HISTORY_ADDITIONS,PILOT_ETFS,type HistorySymbol} from "../collectors/us-etf-history.ts";
 import {cacheEntry} from "../collectors/official-sources.ts";
 import {readBulkMarket} from "../collectors/massive-bulk-market.ts";
+import {historyBacklog} from "../research/technical-backlog.ts";
 import {extendedPeriodBands} from "../core/universe-daily.ts";
 // Keep the existing priority order, but admit every registered ETF into the hosted cache.
 const priority=["SPY","QQQ","SMH","RSP","IWM","GLD","HYG","LQD","XLK","XLP","XLY","XLF","UUP","TLT","IEF","XLE","XLRE",...EXTRA_HISTORY_SYMBOLS] as const;
@@ -179,6 +180,16 @@ export function planHostedMarket(cache:unknown,now:Date){
  const first=preferred.filter(j=>plan.includes(j));
  plan.splice(0,plan.length,...first,...plan.filter(j=>!first.includes(j)));
 
+ // Reserve one existing background history slot for persisted unresolved gaps.
+ // Keep core, frozen-study, mood and quote reservations and at least one other
+ // background slot; the usual per-symbol cooldown and global quota still apply.
+ const backlog=historyBacklog(obj(cache).technicalRefresh);
+ const backgroundSlots=plan.filter(j=>j.lane==="history"&&!nativeCoreSet.has(j.symbol)&&!studyRepairs.has(j.symbol)&&!moodRepairs.has(j.symbol));
+ const dueBacklog=h.filter(j=>backlog.has(j.symbol)&&!plan.includes(j)&&!nativeCoreSet.has(j.symbol)&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000)).sort((a,b)=>(backlog.get(a.symbol)!-backlog.get(b.symbol)!)||order(a,b));
+ if(backgroundSlots.length>=2&&dueBacklog.length){
+  const replace=backgroundSlots.findLast(j=>!backlog.has(j.symbol)||(backlog.get(j.symbol)!>backlog.get(dueBacklog[0].symbol)!));
+  if(replace)plan[plan.indexOf(replace)]=dueBacklog[0];
+ }
  // Weekly/monthly EMA depth is retired from routine acquisition. Preserve stored
  // histories and frozen study inputs; spare capacity stays with daily prices/quotes.
  return plan;
