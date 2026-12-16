@@ -14,7 +14,7 @@ begin
   'local_day',day,'registered_this_check',n,
   'schedule_verified_at',(select min(verified_at) from pareto_research_private.delivery_schedule_contract where enabled),
   'schedule_review_due',coalesce((select min(verified_at)<now()-interval '7 days' from pareto_research_private.delivery_schedule_contract where enabled),true),
-  'checkpoint_health',coalesce((select jsonb_object_agg(s,n) from (select checkpoint_status s,count(*) n from pareto_research_private.delivery_checkpoint_health where report_day>=day-1 group by checkpoint_status)x),'{}'::jsonb),
+  'checkpoint_health',coalesce((select jsonb_object_agg(x.s,x.n) from (select checkpoint_status s,count(*) n from pareto_research_private.delivery_checkpoint_health where report_day>=day-1 group by checkpoint_status)x),'{}'::jsonb),
   'late_checkpoints',coalesce((select jsonb_agg(to_jsonb(x)) from (select marker,lane,scheduled_for,checkpoint_target,archive_error_code from pareto_research_private.delivery_checkpoint_health where checkpoint_status='CHECKPOINT_LATE' and report_day>=day-1 order by checkpoint_target limit 25)x),'[]'::jsonb),
   'archive_quota_health',(select to_jsonb(q) from pareto_research_private.archive_quota_health q),
   'delivery_health',coalesce((select jsonb_object_agg(h,c) from (select health h,count(*) c from pareto_research_private.delivery_health group by health) x),'{}'::jsonb),
