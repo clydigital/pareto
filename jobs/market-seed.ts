@@ -1,5 +1,5 @@
 import {parsePizzinoBtc} from "../core/pizzino-signal-watch.ts";
-// Private history maintenance: connector-technicards-20261216-manual-a (three validated exact-listing histories; existing publication contract).
+// Private history maintenance: connector-technicards-20261216-manual-b (three exact-listing daily histories; existing validation).
 import {extendedPeriodBands} from "../core/universe-daily.ts";
 import {expectedHomeEtfSession} from "../core/bluebelly-home-etf-history.ts";
 import {repackPrivateMarketCache} from "./private-cache-repack.ts";
