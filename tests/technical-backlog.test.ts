@@ -26,3 +26,19 @@ test("valid non-core bridges need not be native, but core and missing prices sta
  assert.equal(historyBacklog(partial).has("QQQ"),false);
  assert.equal(historyBacklog(partial).has("SPY"),true);
 });
+
+test("full-depth short history and source-basis mismatch stay visible without repeated same-session history repairs",()=>{
+ const symbol="SPCX",short={...native,symbol,technicalClose:100,bands:[pair[0],{...pair[1],warmup:"SHORT_WARMUP",sampleCount:130}]};
+ const raw={provider:"Twelve Data",provenance:"DIRECT_TIME_SERIES_EXPLICIT_ADJUST",adjustmentRequested:"splits",payload:{meta:{symbol}},depthRequested:265,fullReconciledAt:now.toISOString(),retrievedAt:now.toISOString()};
+ const mismatch={...native,symbol:"QQQ",technicalClose:99.9},iwm={...projected,symbol:"IWM"};
+ const result=technicalBacklog(universe([short,mismatch,iwm]),["QQQ","IWM"],null,now,{SPCX:raw});
+ assert.equal(result.status,"PARTIAL");assert.equal(result.requiredGaps,3);
+ assert.deepEqual(result.gaps.find(g=>g.symbol===symbol)?.reasons,["D50_SHORT_AFTER_FULL_REQUEST"]);
+ assert.deepEqual(result.gaps.find(g=>g.symbol==="QQQ")?.reasons,["CLOSE_BASIS_MISMATCH"]);
+ assert.deepEqual([...historyBacklog(result).keys()],["IWM"]);
+ for(const invalid of [{...raw,depthRequested:100},{...raw,reconciliationRequired:true},{...raw,fullReconciledAt:"2026-12-14T00:00:00Z"},{...raw,payload:{meta:{symbol:"OTHER"}}}]){
+  const gap=technicalBacklog(universe([short]),[],null,now,{SPCX:invalid});assert.equal(historyBacklog(gap).has(symbol),true);
+ }
+ assert.equal(technicalBacklog(universe([{...native,technicalClose:100.00001}]),[],null,now).requiredGaps,0);
+ assert.equal(historyBacklog(technicalBacklog(universe([{...short,dailyStochRsi:null}]),[],null,now,{SPCX:raw})).has(symbol),true);
+});

@@ -164,3 +164,16 @@ test("official-only recovery cannot suppress later eligible market repair",()=>{
  assert.equal(decision({}),"RECOVER");assert.equal(decision({requiredGaps:0}),"ACQUISITION_ALREADY_RECORDED");
  assert.equal(decision({requiredGaps:0,stored:130}),"RECOVER");assert.equal(decision({requiredGaps:0,session:"2026-12-11"}),"RECOVER");assert.equal(decision({requiredGaps:-1}),"UNVERIFIED");
  });
+
+test("recovery admission distinguishes non-actionable current gaps from completed coverage",()=>{
+ const target="2026-12-15T10:30:00.000Z",now=Date.parse("2026-12-15T12:13:00Z");
+ const h={version:3,session:"2026-12-14",asOf:"2026-12-15T11:00:00Z",prices:131,total:131,stored:131,native:29,coreReady:10,coreTotal:10,requiredGaps:2,gaps:[{symbol:"SPCX",reasons:["D50_SHORT_AFTER_FULL_REQUEST"]},{symbol:"QQQ",reasons:["CLOSE_BASIS_MISMATCH"]}]};
+ const decision=(patch:any)=>collectionRecoveryDecision({status:"CONNECTED",recovery:{version:1,technicalRefresh:{...h,...patch}}},target,now,"2026-12-14");
+ assert.equal(decision({}),"NO_ACTIONABLE_HISTORY_GAPS");
+ assert.equal(decision({gaps:[...h.gaps.slice(0,1),{symbol:"IWM",reasons:["CORE_NATIVE_REQUIRED"]}]}),"RECOVER");
+ assert.equal(decision({gaps:[h.gaps[0],h.gaps[0]]}),"RECOVER");
+ assert.equal(decision({prices:130}),"RECOVER");
+ assert.equal(decision({coreReady:9}),"RECOVER");
+ assert.equal(decision({session:"2026-12-11"}),"RECOVER");
+ assert.equal(decision({gaps:undefined}),"RECOVER");
+});

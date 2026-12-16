@@ -82,6 +82,10 @@ export function collectionRecoveryDecision(check,target,now,expectedSession){
   // v2 explicitly certifies all ten native core D20/D50 pairs. Broader
   // coverage remains visible, but is not the target of bounded daily repair.
   if(h.version===3&&(!Number.isSafeInteger(h.requiredGaps)||h.requiredGaps<0||h.requiredGaps>h.total))return "UNVERIFIED";
+  // A documented non-retryable gap is still PARTIAL, not complete. Only
+  // suppress a recovery reservation when every gap is explicitly classified,
+  // and the current session, full price/storage and core coverage checks pass.
+  if(h.version===3&&h.session===expectedSession&&h.prices===h.total&&h.stored===h.total&&h.coreReady===h.coreTotal&&h.requiredGaps>0&&Array.isArray(h.gaps)&&h.gaps.length===h.requiredGaps&&new Set(h.gaps.map(g=>g?.symbol)).size===h.requiredGaps&&h.gaps.every(g=>typeof g?.symbol==="string"&&/^[A-Z][A-Z0-9.-]{0,15}$/.test(g.symbol)&&Array.isArray(g.reasons)&&g.reasons.length>0&&g.reasons.every(reason=>["D50_SHORT_AFTER_FULL_REQUEST","CLOSE_BASIS_MISMATCH"].includes(reason))))return "NO_ACTIONABLE_HISTORY_GAPS";
   return h.session===expectedSession&&h.prices===h.total&&(h.version>=2||h.native===h.total)&&h.coreReady===h.coreTotal&&(h.version!==3||h.requiredGaps===0&&h.stored===h.total)?"ACQUISITION_ALREADY_RECORDED":"RECOVER";
  }
  if(attempted)return "RECOVERY_ALREADY_COMMITTED"; // legacy callers without a session

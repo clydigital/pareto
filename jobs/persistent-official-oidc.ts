@@ -55,7 +55,7 @@ async function publish(l:any,payload:any,now:Date){
  const u=snapshot.universeDaily;
  // Persist the exact unresolved symbols alongside the receipt and expose a bounded
  // diagnostic on the dashboard. Schedule health and data readiness remain separate.
- const backlog=technicalBacklog(u,NATIVE_CORE,payload.technicalRefresh,now);
+ const backlog=technicalBacklog(u,NATIVE_CORE,payload.technicalRefresh,now,payload.entries?.["market-pilot"]?.value?.history??{});
  payload.technicalRefresh=backlog;
  Object.assign(snapshot,{collectionWatchdog:{...snapshot.collectionWatchdog,dataStatus:backlog.status,session:backlog.session,requiredGaps:backlog.requiredGaps,coreReady:backlog.coreReady,coreTotal:backlog.coreTotal,gaps:backlog.gaps}});
  await stage("TECHNICAL_COVERAGE",backlog.status,"native core D20/D50 "+backlog.coreReady+"/"+backlog.coreTotal+" · stored histories "+u.coverage.stored+"/"+u.coverage.total+" · gaps "+backlog.requiredGaps+" · session "+u.session);
