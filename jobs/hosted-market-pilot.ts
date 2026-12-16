@@ -194,6 +194,17 @@ export function planHostedMarket(cache:unknown,now:Date){
  // histories and frozen study inputs; spare capacity stays with daily prices/quotes.
  return plan;
 }
+// Conditional recovery consumes the existing six-call reservation only for
+// eligible persisted history gaps. Routine acquisition keeps its own planner.
+export function planRecoveryMarket(cache:unknown,now:Date):Job[]{
+ const refresh=obj(obj(cache).technicalRefresh);
+ if(refresh.version!==3||refresh.session!==expectedHomeEtfSession(now))return planHostedMarket(cache,now);
+ const gaps=historyBacklog(refresh),p=marketInput(cache);
+ const last=(s:string)=>{const t=Date.parse(String(p.lastTried["history|"+s]??""));return Number.isFinite(t)?t:-Infinity;};
+ return HISTORY.filter(s=>gaps.has(s)&&last(s)<=+now-12*3600000)
+  .sort((a,b)=>gaps.get(a)!-gaps.get(b)!||(last(a)===last(b)?HISTORY.indexOf(a)-HISTORY.indexOf(b):last(a)<last(b)?-1:1))
+  .slice(0,6).map(symbol=>({lane:"history",symbol,key:"history|"+symbol}));
+}
 // Explicit maintenance only: bounded selection within the existing admitted market lane.
 export function targetedHistoryPlan(cache:unknown,raw:string,now:Date):Job[]{
  const targets=raw.split(",").map(s=>s.trim().toUpperCase());
@@ -209,7 +220,7 @@ export function targetedHistoryPlan(cache:unknown,raw:string,now:Date):Job[]{
   return [{lane:"history" as const,symbol:s,key}];
  });
 }
-export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()){
+export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date(),recovery=false){
  if(env.PARETO_MARKET_APPROVED!=="yes")return {cache,receipt:{status:"NOT_APPROVED",attempts:0,results:[]}};
  const c=obj(cache);if(c.version!==1||!c.entries||typeof c.entries!=="object")throw Error("Invalid official cache");
  const p=marketInput(c),key=twelveKey(env),results:{id:string;status:string}[]=[];let attempts=0,blocked=false;
@@ -226,7 +237,7 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  // Invalid old observations remain untouched, never fabricated.
  for(const s of HISTORY){if(p.history[s]){try{p.history[s]=packTwelveHistory(s,p.history[s],clock());}catch{}}}
  const target=env.GITHUB_EVENT_NAME==="workflow_dispatch"&&env.PARETO_PERSIST_MODE==="collect"?(env.PARETO_HISTORY_TARGETS??"").trim():"";
- const plan=target?targetedHistoryPlan(c,target,clock()):planHostedMarket(c,clock());
+ const plan=target?targetedHistoryPlan(c,target,clock()):recovery?planRecoveryMarket(c,clock()):planHostedMarket(c,clock());
  for(const {lane,symbol:s,key:jobKey} of plan){
  if(blocked){results.push({id:s,status:"DEFERRED_QUOTA"});continue;}
  if(!key){results.push({id:s,status:"NO_CREDENTIAL"});continue;}
