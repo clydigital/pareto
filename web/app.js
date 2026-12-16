@@ -59,9 +59,35 @@ function readyVisualRow(r){return !!r&&r.status==="INDICATIVE"&&typeof r.session
 function visualBandLevels(b,close){return [{label:"Upper band",value:b.upper,kind:"upper"},{label:"Latest close",value:close,kind:"mark"},{label:"EMA",value:b.ema,kind:"anchor"},{label:"Lower band",value:b.lower,kind:"lower"}];}
 // One display-only source resolver: never promote projections or short warmup to research signals.
 function displayBandValid(b){return !!b&&["READY","SHORT_WARMUP"].includes(b.warmup??b.status)&&[b.upper,b.ema,b.lower].every(v=>Number.isFinite(v)&&v>0)&&b.lower<=b.ema&&b.ema<=b.upper;}
+// Client-side qualification of the same owner snapshot used by the private daily contract.
+// Cache revision alignment is checked server-side, not inferred here.
+function sharedDailyQualification(s,symbol){
+ if(!s||s.publicResearch&&!s.privateMarket)return "OWNER_SCOPE";
+ const session=s.expectedSession,u=s.universeDaily,bulk=s.bulkMarket;
+ if(!session||u?.session!==session)return "SESSION_MISMATCH";
+ const rows=(u.rows??[]).filter(x=>x.symbol===symbol);
+ if(rows.length!==1)return rows.length?"IDENTITY_CONFLICT":"NO_SHARED_COVERAGE";
+ const x=rows[0];
+ if(x.session!==session)return "SESSION_MISMATCH";
+ if(!bulk||bulk.session!==session)return "GROUPED_CLOSE_UNVERIFIED";
+ const b=(bulk.rows??[]).filter(y=>y.symbol===symbol&&y.session===session);
+ if(b.length!==1||b[0].status!=="COMPLETED_CLOSE"||b[0].source!=="Massive grouped daily · unadjusted price"||!Number.isFinite(x.close)||x.close<=0||b[0].close!==x.close)return "GROUPED_CLOSE_UNVERIFIED";
+ if(!Number.isFinite(x.technicalClose)||x.technicalClose<=0)return "TECHNICAL_CLOSE_UNAVAILABLE";
+ if(Math.abs(x.close-x.technicalClose)>0.0001)return "CLOSE_BASIS_MISMATCH";
+ if(x.basis==="PROVISIONAL_CLOSE_BRIDGE")return "PROVISIONAL_ONLY";
+ if(x.basis!=="NATIVE_HISTORY"||x.historySession!==session)return "NATIVE_HISTORY_UNVERIFIED";
+ for(const n of [20,50]){
+  const a=(x.bands??[]).filter(y=>y.frame==="D"&&y.period===n);
+  if(a.length!==1||!displayBandValid(a[0])||a[0].warmup!=="READY"||a[0].anchorDay!==session||!Number.isFinite(a[0].sampleCount)||a[0].sampleCount<5*n)return "WARMUP_OR_BAND_GAP";
+ }
+ return "NATIVE_READY";
+}
+function sharedDailyLabel(q){
+ return ({NATIVE_READY:"Shared D20/D50 snapshot checks passed",PROVISIONAL_ONLY:"Provisional only · not native-qualified",CLOSE_BASIS_MISMATCH:"Close-basis mismatch · not shared-qualified",WARMUP_OR_BAND_GAP:"D20/D50 coverage incomplete",GROUPED_CLOSE_UNVERIFIED:"Grouped close not verified",NATIVE_HISTORY_UNVERIFIED:"Native history not verified",SESSION_MISMATCH:"Session mismatch",IDENTITY_CONFLICT:"Duplicate instrument identity",TECHNICAL_CLOSE_UNAVAILABLE:"Technical close unavailable"})[q]??"Shared qualification unavailable";
+}
 function displayTechnicalCandidates(r,frame="D",n=50){
  const result=[],session=snapshot.expectedSession;
- const add=(b,price,momentum,basis)=>{if(displayBandValid(b)&&Number.isFinite(price)&&price>0)result.push({band:b,price,momentum,basis,ready:(b.warmup??b.status)==="READY",session,symbol:r.symbol});};
+ const add=(b,price,momentum,basis,qualification=null)=>{if(displayBandValid(b)&&Number.isFinite(price)&&price>0)result.push({band:b,price,momentum,basis,qualification,ready:(b.warmup??b.status)==="READY",session,symbol:r.symbol});};
  if(!r||!session)return result;
  if(readyVisualRow(r)){const b=band(r,frame,n);if(!b?.asOf||b.asOf===session)add(b,r.price,r.momentum?.find(m=>m.frame===frame&&m.asOf===session),"Core history");}
  const u=snapshot.universeDaily;
@@ -74,14 +100,14 @@ function displayTechnicalCandidates(r,frame="D",n=50){
    if(b&&(frame==="D"?b.anchorDay===session:typeof b.anchorDay==="string"&&b.anchorDay<session)){
     const m=frame==="D"?x.dailyStochRsi:null;
     const momentum=m?.asOf===session?m:frame==="D"&&Number.isFinite(x.stochRsiD)?{status:"INDICATIVE",d:x.stochRsiD,asOf:session}:null;
-    add(b,x.technicalClose,momentum,x.basis==="NATIVE_HISTORY"?"Native history":"Provisional close bridge · adjustment parity unverified");
+    add(b,x.technicalClose,momentum,x.basis==="NATIVE_HISTORY"?"Native history":"Provisional close bridge · adjustment parity unverified",frame==="D"&&[20,50].includes(n)?sharedDailyQualification(snapshot,r.symbol):null);
    }
   }
  }
- return result.sort((a,b)=>Number(b.ready)-Number(a.ready)||Number(a.basis.startsWith("Provisional"))-Number(b.basis.startsWith("Provisional")));
+ return result.sort((a,b)=>Number(b.qualification==="NATIVE_READY")-Number(a.qualification==="NATIVE_READY")||Number(b.ready)-Number(a.ready)||Number(a.basis.startsWith("Provisional"))-Number(b.basis.startsWith("Provisional")));
 }
 function renderTechnicalCandidate(t,frame,n,format=fmt){
- const b=t.band,kind=t.ready?t.basis:t.basis+" · short warmup / indicative only";
+ const b=t.band,kind=(t.ready?t.basis:t.basis+" · short warmup / indicative only")+(t.qualification?" · "+sharedDailyLabel(t.qualification):"");
  return '<div class="vertical-context"><div class="small"><b>'+esc(t.symbol)+' · '+esc(frame)+' '+n+' EMA</b> · completed '+esc(t.session)+'</div><div class="small">'+esc(kind)+(snapshot.privateMarket?.stale?' · retained snapshot':'')+(!t.ready&&Number.isFinite(b.sampleCount)&&Number.isFinite(b.requiredReadySamples)?' · '+b.sampleCount+'/'+b.requiredReadySamples+' bars':'')+'</div><div class="vertical-pair"><div class="vertical-price">'+verticalLevels(visualBandLevels(b,t.price),format)+'</div>'+verticalMomentum(t.momentum,frame)+'</div><div class="small">Completed close vs EMA band'+(b.anchorDay?' · anchor '+esc(b.anchorDay):"")+'</div></div>';
 }
 function technicalVisual(r,frame="D",n=50){
@@ -114,7 +140,7 @@ function powerDailyVisual(ticker){
  const r=rowFor(ticker)??{symbol:ticker};
  const bands=[20,50].map(n=>({n,t:displayTechnicalCandidates(r,"D",n)[0]}));
  if(!bands.some(x=>x.t))return "";
- return '<div class="small">Separate daily technical context · not archived decision or entry levels</div>'+bands.map(({n,t})=>t?renderTechnicalCandidate(t,"D",n):'<div class="small">'+n+'D EMA unavailable</div>').join("");
+ return '<div class="small">Shared daily technical context · '+esc(sharedDailyLabel(sharedDailyQualification(snapshot,ticker)))+' · not archived decision or entry levels</div>'+bands.map(({n,t})=>t?renderTechnicalCandidate(t,"D",n):'<div class="small">'+n+'D EMA unavailable</div>').join("");
 }
 function archivedWatchVisual(ticker){return powerDailyVisual(ticker);}
 
