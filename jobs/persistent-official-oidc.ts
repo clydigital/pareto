@@ -215,7 +215,7 @@ try{
  // Native history is a primary acquisition, not optional enrichment.
  // Run once under the same market reservation, immediately after release
  // priority and before SEC, social, breadth and industry discovery.
- if(l.marketDue&&activation.eligible){try{market=await collectHostedMarket(market.cache,process.env,fetch);}catch{market={cache:market.cache,receipt:{status:"FAILED",attempts:null,results:[]}};}}
+ if(l.marketDue&&activation.eligible){try{market=await collectHostedMarket(market.cache,process.env,fetch,()=>new Date(),recovery);}catch{market={cache:market.cache,receipt:{status:"FAILED",attempts:null,results:[]}};}}
  await stage("INDIVIDUAL_MARKET",market.receipt.status,"attempts "+(market.receipt.attempts??"unknown"));
  // One bounded SEC batch after admitted market acquisition; no duplicate batch in full refresh.
  let fundamentalsAttempted=false;
@@ -268,7 +268,7 @@ try{
 
   // X Wire has its own two-hour lease-backed lane; macro does not duplicate it.
  const now=new Date(),health=collectionHealth(receipt,market.receipt,now);
- if(recovery)await stage("RECOVERY_OUTCOME",l.marketDue&&typeof market.receipt.attempts==="number"&&market.receipt.attempts>0?"MARKET_ATTEMPTED":"MARKET_NOT_ATTEMPTED",l.officialDue?"Official lane separately admitted":"Official lane not due");
+ if(recovery)await stage("RECOVERY_OUTCOME",l.marketDue&&typeof market.receipt.attempts==="number"&&market.receipt.attempts>0?"MARKET_ATTEMPTED":"MARKET_NOT_ATTEMPTED",!requestMarket?"PROVIDER_WINDOW_OR_APPROVAL":!l.marketDue?"MARKET_ADMISSION_DEFERRED_QUOTA_OR_COOLDOWN":market.receipt.attempts===0?"NO_ELIGIBLE_HISTORY_REQUESTS":"Individual history attempts recorded");
  const payload={...market.cache,scheduledCollection:recovery&&recoveryTarget?recordRecoveryCollection(l.payload.scheduledCollection,recoveryTarget,now,market.receipt,bulkStatus,runId,l.marketDue&&typeof market.receipt.attempts==="number"&&market.receipt.attempts>0):recordScheduledCollection(l.payload.scheduledCollection,process.env.GITHUB_EVENT_NAME??"",now,l.officialDue,l.marketDue,receipt,market.receipt,bulkStatus,{startedAt:runStart,attempt:runAttempt,runId,cron:process.env.PARETO_SCHEDULE_CRON}),bulkReceipt:l.marketDue?{status:bulkStatus,asOf:now.toISOString()}:l.payload.bulkReceipt??null,collectionHealth:health,officialReceipt:l.officialDue?receipt:l.payload.officialReceipt??l.payload.receipt??null,marketReceipt:l.marketDue?{...market.receipt,asOf:now.toISOString()}:l.payload.marketReceipt??null,automation:{asOf:now.toISOString(),marketScheduled:activation.scheduledOptIn,marketCredential:activation.credential,bulkConfigured:bulkActivation.configured,bulkRequested:bulkActivation.requested,bulkRequestCap24h:4,marketRequestCap24h:24,officialCooldownHours:6,marketMinimumMinutes:30,scheduledChecksPerDay:3,scheduleTimesMYT:COLLECTION_SCHEDULE_MYT,recoveryChecksPerDay:3,recoveryCheckTimesMYT:COLLECTION_RECOVERY_MYT,scheduleDays:"DAILY_INCLUDING_WEEKENDS",scope:"DAILY_WEEKLY_RESEARCH"}};
  const r=await publish(l,payload,now);
  console.log(JSON.stringify({status:r.status,revision:r.revision,coverage:health.status,receipt,market:market.receipt,bulkStatus}));
