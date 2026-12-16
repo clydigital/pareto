@@ -1,7 +1,7 @@
 import test from "node:test";
 import {readFileSync} from "node:fs";
 import assert from "node:assert/strict";
-import {collectHostedMarket,planHostedMarket,HISTORY,NATIVE_CORE,COMPASS,QUOTES} from "../jobs/hosted-market-pilot.ts";
+import {collectHostedMarket,planHostedMarket,planRecoveryMarket,HISTORY,NATIVE_CORE,COMPASS,QUOTES} from "../jobs/hosted-market-pilot.ts";
 import {packTwelveHistory,parseTwelveHistory,historyAssetType} from "../collectors/twelve-data-history.ts";
 import {scheduledUsEquityCloseHourET} from "../core/bluebelly-us-equity-trading-calendar.ts";
 const now=new Date("2026-12-11T03:35:00Z"),priorTime=new Date("2026-12-10T03:35:00Z");
@@ -59,4 +59,20 @@ test("populated decision desk prioritizes three due native core repairs includin
  assert.ok(p.some(j=>j.lane==="history"&&!NATIVE_CORE.includes(j.symbol as any)));
  assert.equal(p.filter(j=>j.lane==="compass"||j.lane==="quote").length,2);
  assert.ok(p.every(j=>j.lane!=="weekly"));
+});
+
+
+test("conditional recovery prioritizes persisted history gaps, respects the existing cooldown and six-call cap",()=>{
+ const symbols=["XLRE","PWR","SPY","QQQ","SMH","GLD","HYG","LQD","TLT","RSP","UUP","IWM"];
+ const gaps=symbols.map(symbol=>({symbol,priority:NATIVE_CORE.includes(symbol as any)?1:symbol==="XLRE"?2:3,reasons:["D20_D50_UNAVAILABLE"]}));
+ gaps.push({symbol:"DIA",priority:2,reasons:["GROUPED_CLOSE_MISSING"]});
+ gaps.push({symbol:"UNKNOWN_SYMBOL",priority:1,reasons:["HISTORY_MISSING"]});
+ const cache={version:1,technicalRefresh:{version:3,session:"2026-12-10",gaps},entries:{"market-pilot":{value:{history:{},lastTried:{"history|SPY":now.toISOString(),"history|QQQ":"2026-12-10T22:35:00Z"}}}}};
+ const plan=planRecoveryMarket(cache,now);
+ assert.equal(plan.length,6);assert.equal(new Set(plan.map(j=>j.key)).size,6);
+ assert.ok(plan.every(j=>j.lane==="history"&&NATIVE_CORE.includes(j.symbol as any)&&!["SPY","QQQ"].includes(j.symbol)));
+ cache.technicalRefresh.gaps=gaps.filter(g=>["SPY","QQQ","XLRE","DIA","UNKNOWN_SYMBOL"].includes(g.symbol));
+ assert.deepEqual(planRecoveryMarket(cache,now).map(j=>j.symbol),["XLRE"]);
+ cache.technicalRefresh.gaps=[];
+ assert.deepEqual(planRecoveryMarket(cache,now),[]);
 });
