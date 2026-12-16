@@ -51,3 +51,20 @@ test("PowerStack uses current universe-only daily bands, including provisional c
  vm.runInContext('snapshot.privateMarket=null',c);assert.equal(render(),"");
  vm.runInContext('snapshot.privateMarket={};snapshot.universeDaily.rows[0].session="2026-12-11"',c);assert.equal(render(),"");
 });
+
+test("shared daily contract keeps price basis, warmup and identity failures explicit on both surfaces",()=>{
+ const session="2026-12-15",base={frame:"D",anchorDay:session,warmup:"READY",lower:90,ema:100,upper:110,sampleCount:300};
+ const row={symbol:"AKAM",session,historySession:session,basis:"NATIVE_HISTORY",close:105,technicalClose:105,bands:[{...base,period:20},{...base,period:50}]};
+ const s={expectedSession:session,publicResearch:true,privateMarket:{},universeDaily:{session,rows:[row]},bulkMarket:{session,rows:[{symbol:"AKAM",session,close:105,status:"COMPLETED_CLOSE",source:"Massive grouped daily · unadjusted price"}]}};
+ const c=vm.createContext({fmt:(n:number)=>n.toFixed(2),esc:String,rowFor:()=>null,band:()=>undefined,snapshot:s});
+ vm.runInContext(source,c);
+ const state=()=>vm.runInContext('sharedDailyQualification(snapshot,"AKAM")',c);
+ const p=()=>vm.runInContext('powerDailyVisual("AKAM")',c);
+ const t=()=>vm.runInContext('technicalVisual({symbol:"AKAM"},"D",50)',c);
+ assert.equal(state(),"NATIVE_READY");assert.match(p(),/snapshot checks passed/);assert.match(t(),/snapshot checks passed/);
+ row.technicalClose=104.97;assert.equal(state(),"CLOSE_BASIS_MISMATCH");assert.match(p(),/Close-basis mismatch/);assert.match(t(),/Close-basis mismatch/);
+ row.technicalClose=105;row.basis="PROVISIONAL_CLOSE_BRIDGE";assert.equal(state(),"PROVISIONAL_ONLY");assert.match(p(),/Provisional only/);
+ row.basis="NATIVE_HISTORY";row.bands[1].sampleCount=130;assert.equal(state(),"WARMUP_OR_BAND_GAP");
+ row.bands[1].sampleCount=300;s.universeDaily.rows.push({...row});assert.equal(state(),"IDENTITY_CONFLICT");
+ s.universeDaily.rows.pop();s.privateMarket=null as any;assert.equal(state(),"OWNER_SCOPE");assert.equal(p(),"");
+});
