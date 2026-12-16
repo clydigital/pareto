@@ -173,12 +173,12 @@ try{
  else if(mode==="collect"&&process.env.PARETO_OFFICIAL_APPROVED==="yes"){
  // A delayed/retired cron may execute after the exchange close but before
  // grouped EOD is released. Do not spend a shared market reservation then.
- // Official collection remains eligible; manual requests retain existing behavior.
+ // Official collection remains eligible; manual dispatches must also respect grouped release timing.
  const admissionNow=new Date(),completed=expectedHomeEtfSession(admissionNow);
- const waitingForGrouped=process.env.GITHUB_EVENT_NAME==="schedule"&&bulkActivation.eligible&&!!completed&&!groupedReleaseDue(completed,admissionNow);
+ const waitingForGrouped=bulkActivation.eligible&&!!completed&&!groupedReleaseDue(completed,admissionNow);
  // Preserve the next post-close market reservation: GitHub may deliver an old
  // afternoon/evening trigger overnight MYT, when the next US grouped close is
- // not yet due. Official-only work remains eligible; manual admission is unchanged.
+ // not yet due. Official-only work remains eligible; manual collection also waits for grouped release.
  const mytMinute=(admissionNow.getUTCHours()*60+admissionNow.getUTCMinutes()+480)%1440;
  const overnightScheduled=scheduled&&mytMinute<9*60+35;
  const requestMarket=(activation.eligible||bulkActivation.eligible)&&!waitingForGrouped&&!overnightScheduled;
