@@ -176,8 +176,14 @@ try{
  // Official collection remains eligible; manual requests retain existing behavior.
  const admissionNow=new Date(),completed=expectedHomeEtfSession(admissionNow);
  const waitingForGrouped=process.env.GITHUB_EVENT_NAME==="schedule"&&bulkActivation.eligible&&!!completed&&!groupedReleaseDue(completed,admissionNow);
- const requestMarket=(activation.eligible||bulkActivation.eligible)&&!waitingForGrouped;
- if(waitingForGrouped)await stage("MARKET_ADMISSION","WAITING_PROVIDER_EOD",completed??"");
+ // Preserve the next post-close market reservation: GitHub may deliver an old
+ // afternoon/evening trigger overnight MYT, when the next US grouped close is
+ // not yet due. Official-only work remains eligible; manual admission is unchanged.
+ const mytMinute=(admissionNow.getUTCHours()*60+admissionNow.getUTCMinutes()+480)%1440;
+ const overnightScheduled=scheduled&&mytMinute<9*60+35;
+ const requestMarket=(activation.eligible||bulkActivation.eligible)&&!waitingForGrouped&&!overnightScheduled;
+ if(overnightScheduled)await stage("MARKET_ADMISSION","DEFERRED","PRESERVE_POST_CLOSE_RESERVATION");
+ else if(waitingForGrouped)await stage("MARKET_ADMISSION","WAITING_PROVIDER_EOD",completed??"");
  let l=await call("acquire_lanes",{market:requestMarket});
  // One bounded retry for an active maintenance lease; no provider calls before admission.
  if(l.status==="DEFERRED"&&l.reason==="LEASE"){await stage("LEASE","RETRY_ONCE");await new Promise(r=>setTimeout(r,30000));l=await call("acquire_lanes",{market:requestMarket});}
