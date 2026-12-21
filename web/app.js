@@ -1013,7 +1013,7 @@ function watchDesk(){
  const assessment=card("Macro drivers · 5 observations",'<div class="ps-grid">'+signal("Dollar",["US_DE_2Y","US_JP_2Y"],[1,1],"Relative US short-rate advantage versus Germany and Japan.")+signal("Gold",["US10Y_REAL","US02Y"],[-1,-1],"Falling real and short yields reduce holding costs.")+signal("S&P 500",["US_HY_OAS","US10Y_REAL"],[-1,-1],"Tighter credit spreads and lower real yields ease financing pressure.")+'</div>',"Partial macro signals only. Review growth, jobs and inflation below before forming a directional bias.");
  const feed=selectedCalendar("Auto");
  const events=(feed?.events??snapshot.calendar?.events??[]).filter(e=>Math.abs(Date.parse(e.scheduledAt)-Date.now())<604800000).sort((a,b)=>Date.parse(a.scheduledAt)-Date.parse(b.scheduledAt));
- return assessment+\n card("Economic releases · ±7 days",events.length?calendarRows(events):'<div class="inside">No dated events available</div>',esc(feed?.provider??"Official releases")+" · Provider surprises are indicative until matched to a frozen forecast.")+
+ return assessment+ card("Economic releases · ±7 days",events.length?calendarRows(events):'<div class="inside">No dated events available</div>',esc(feed?.provider??"Official releases")+" · Provider surprises are indicative until matched to a frozen forecast.")+
  regimeDimensionsPanel(snapshot)+deskBrief([["MACRO","MacroPulse"]],"Economic trends and confirmation");
 }
 const macroTabs=["Conditions","Regime Watch","System liquidity","Financial stress","Asset impact","Expectations","Regime timeline"];
