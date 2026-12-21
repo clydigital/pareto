@@ -1009,11 +1009,22 @@ function rateWatch(){
  card("US nominal and real yields",table(["Series","Yield","1D bp","5D bp","As of","Coverage"],["US02Y","US05Y_NOMINAL","US10Y","US20Y","US30Y","US10Y_REAL"].map(id=>{const m=get(id);return valid(m)?[esc(m.label),m.value.toFixed(2)+"%",signed(m.change1),signed(m.change5),esc(m.date),esc(m.status)]:[id,"—","—","—","—","Unavailable"]})))+
  card("Dollar confirmation",table(["Instrument","20D","50D","20W","50W"],["DXY","UUP"].map(id=>[id,...["D","W"].flatMap(f=>[20,50].map(n=>watchPosition(snapshot.rows?.find(r=>r.symbol===id),f,n)))])),"UUP is a proxy. Weekly bands use the latest close.");
 }
+function usEconomicWatch(){
+ const metrics=snapshot.macro?.metrics??[], groups=[
+ ["Employment",["US_PAYROLLS","US_UNEMPLOYMENT","US_JOB_OPENINGS","US_HIRES","US_SEPARATIONS","US_INITIAL_CLAIMS","US_CONTINUING_CLAIMS","US_WAGE_GROWTH"]],
+ ["Inflation",["US_CPI_YOY","US_CORE_CPI_YOY","US_PCE_YOY","US_CORE_PCE_YOY","US_PPI_MOM","US10Y_BREAKEVEN"]],
+ ["Growth",["US_ISM_MFG","US_ISM_SERVICES","US_PHILLY_ORDERS","US_REAL_RETAIL_YOY","US_IPI_YOY","US_HOUSING_STARTS_YOY","US_REAL_GDP","US_BUILDING_PERMITS"]],
+ ["Corporate health",["US_CORE_CAPGOODS_YOY","US_DALLAS_SERVICES_REVENUE","US_CORPORATE_PROFITS","US_EARNINGS_REVISIONS","US_PROFIT_MARGIN"]],
+ ["Financial conditions",["US_HY_OAS","US_IG_OAS","US10Y_REAL","US_CI_LOANS_YOY","US_LENDING_STANDARDS","US_SOFR_IORB"]]];
+ const labels={US_INITIAL_CLAIMS:"Initial claims",US_CONTINUING_CLAIMS:"Continuing claims",US_WAGE_GROWTH:"Wage growth",US_REAL_GDP:"Real GDP growth",US_BUILDING_PERMITS:"Building permits",US_CORPORATE_PROFITS:"Corporate profits",US_EARNINGS_REVISIONS:"Earnings revisions",US_PROFIT_MARGIN:"Profit margins",US_IG_OAS:"Investment-grade OAS",US_LENDING_STANDARDS:"Bank lending standards",US_SOFR_IORB:"SOFR minus IORB"};
+ const body=groups.map(([name,ids])=>{const rows=ids.map(id=>{const m=metrics.find(x=>x.id===id);return [esc(m?.label??labels[id]??id),Number.isFinite(m?.value)?esc(m.value.toLocaleString("en-US",{maximumFractionDigits:3})+" "+(m.unit==="percent"?"%":m.unit??"")):"—",esc(m?.date??"—"),esc(m?.status??"NOT CONNECTED")];});const count=ids.filter(id=>{const m=metrics.find(x=>x.id===id);return Number.isFinite(m?.value)&&!String(m.status).includes("STALE");}).length;return '<details class="inside"><summary>'+esc(name)+' · '+count+'/'+ids.length+' available and not flagged stale</summary>'+table(["Indicator","Latest","Observation date","Coverage"],rows)+'</details>';}).join("");
+ return card("US Economic Watch",body,"Five-pillar evidence from existing stored metrics. Observation dates are not release dates. Missing series are explicit; no new requests on page load. Corporate capex and services revenue are proxies, not earnings revisions.");
+}
 function watchDesk(){
  const feed=selectedCalendar("Auto");
  const events=(feed?.events??snapshot.calendar?.events??[]).filter(e=>Math.abs(Date.parse(e.scheduledAt)-Date.now())<604800000).sort((a,b)=>Date.parse(a.scheduledAt)-Date.parse(b.scheduledAt));
  return card("Economic releases · ±7 days",events.length?calendarRows(events):'<div class="inside">No dated events available</div>',esc(feed?.provider??"Official releases")+" · Provider surprises are indicative until matched to a frozen forecast.")+
- regimeDimensionsPanel(snapshot)+macroAssetImpact()+overviewEvidenceGroup("Economic release and trend evidence",officialReleasePanel(snapshot)+macroReleaseGroups(snapshot.macro.metrics))+deskBrief([["MACRO","MacroPulse"]],"Economic trends and confirmation");
+ usEconomicWatch()+regimeDimensionsPanel(snapshot)+macroAssetImpact()+overviewEvidenceGroup("Economic release and trend evidence",officialReleasePanel(snapshot)+macroReleaseGroups(snapshot.macro.metrics))+deskBrief([["MACRO","MacroPulse"]],"Economic trends and confirmation");
 }
 const macroTabs=["Conditions","Economic Watch","System liquidity","Financial stress","Asset impact","Expectations","Regime timeline"];
 let macroView="Conditions";
