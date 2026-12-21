@@ -53,5 +53,8 @@ test("expired conflicting Hotpicks remains a conflict, not merely a due review",
 test("health leads with decision triage and preserves expandable diagnostics",()=>{
  const code=app.slice(app.indexOf("function health(){"),app.indexOf("const descriptions="));
  assert.ok(code.includes("return decisionGapPanel(snapshot,true)+counts"));
- for(const title of ["Scheduled execution and source receipts","Research delivery and qualification","Instrument and provider diagnostics","Supporting source diagnostics"])assert.ok(code.includes('overviewEvidenceGroup("'+title+'"'));
+ for(const title of ["Scheduled execution and source receipts","Instrument and provider diagnostics","Supporting source diagnostics"])assert.ok(code.includes('overviewEvidenceGroup("'+title+'"'));
+ assert.match(code,/data-health|research-delivery/);
+ const delivery=app.slice(app.indexOf("function deliveryPage(){"),app.indexOf("function health(){"));
+ for(const name of ["scheduledResearchDeliveryPanel", "researchDelivery", "reviewConflictPanel", "gapResolutionPanel", "creatorQuality"])assert.ok(delivery.includes(name+"("),name);
 });
