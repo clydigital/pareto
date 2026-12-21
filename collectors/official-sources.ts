@@ -43,7 +43,7 @@ export function parseFred(spec:FredSpec,payload:unknown,now:Date):Observation[]{
 }
 export async function fetchFred(spec:FredSpec,key:string,transport:typeof fetch,now:Date){
  if(!key.trim())throw Error("FRED credential missing");
- const u=new URL("https://api.stlouisfed.org/fred/series/observations");for(const [k,v] of Object.entries({series_id:spec[0].replace(/_MOM$/,""),api_key:key,file_type:"json",units:spec[3],sort_order:"desc",limit:"100"}))u.searchParams.set(k,v);
+ const u=new URL("https://api.stlouisfed.org/fred/series/observations");for(const [k,v] of Object.entries({series_id:spec[0].replace(/_MOM$/,""),api_key:key,file_type:"json",units:spec[3],sort_order:"desc",limit:["ICSA","CCSA","WALCL","WTREGEN","WRESBAL"].includes(spec[0])?"270":"100"}))u.searchParams.set(k,v);
  const p=JSON.parse(await boundedText(u,transport,{accept:"application/json"},400000));return parseFred(spec,p,now);
 }
 // Public FRED chart CSV fallback for the two public Treasury-derived rate series only.
