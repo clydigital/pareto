@@ -1,10 +1,10 @@
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const groups=[["Decisions",["Overview","Hotpicks","Power Stack","Thesis Monitor","Changes"]],["Market evidence",["Regime Watch","XL ETFs","Market Conditions","Markets","EMA Scanner","Divergences","Screener","Calendar"]],["Research",["Intelligence","Creator Intelligence","Fundamentals","Quant Lab"]],["Tools & diagnostics",["Research Tools","Data Health"]]];
+const groups=[["Decisions",["Overview","Hotpicks","Power Stack","Thesis Monitor","Changes"]],["Market evidence",["TechniCards Watch","Regime Watch","XL ETFs","Market Conditions","Markets","EMA Scanner","Divergences","Screener","Calendar"]],["Research",["Intelligence","Creator Intelligence","Fundamentals","Quant Lab"]],["Tools & diagnostics",["Research Tools","Data Health"]]];
 const key=s=>s.toLowerCase().replaceAll(" ","-");
 const pages=groups.flatMap(([group,p])=>p.map(label=>({group,label,id:key(label)})));
  // Seven primary destinations; retain every legacy route and its existing renderer.
-const primaryGroups=[["Decisions",["Overview","Power Stack"]],["Market evidence",["Markets","Market Conditions","Regime Watch","Calendar"]],["Research",["Intelligence","Quant Lab"]]];
+const primaryGroups=[["Decisions",["Overview","Power Stack"]],["Market evidence",["Markets","Market Conditions","Regime Watch","TechniCards Watch","Calendar"]],["Research",["Intelligence","Quant Lab"]]];
 const pageFamilies={"overview":["overview","hotpicks","changes"],"power-stack":["power-stack","thesis-monitor","fundamentals"],"markets":["markets","ema-scanner","divergences","screener"],"market-conditions":["market-conditions"],"calendar":["calendar"],"intelligence":["intelligence","creator-intelligence"],"quant-lab":["quant-lab"],"administration":["research-tools","data-health"]};
 const primaryPage=id=>Object.keys(pageFamilies).find(k=>pageFamilies[k].includes(id))??id;
 function navigationMarkup(id){
@@ -986,20 +986,34 @@ function watchPosition(r,f,n){
  const label=(z>0?"+":"")+z.toFixed(2)+"σ";
  return '<button class="button" data-band="'+esc(r.symbol+"|"+f+"|"+n)+'">'+label+'</button><div class="small">'+(Math.abs(z)>1?(z>0?"Above":"Below")+" band":'<meter min="-1" max="1" value="'+z+'" aria-label="Position within band"></meter>')+'</div>';
 }
+function rateWatch(){
+ const metrics=snapshot.macro?.metrics??[],get=id=>metrics.find(x=>x.id===id);
+ const valid=m=>Number.isFinite(m?.value)&&m.unit==="percent"&&m.date&&m.date<=snapshot.expectedSession;
+ const signed=x=>Number.isFinite(x)?(x>0?"+":"")+x.toFixed(1):"—";
+ const missing=[],cards=[];
+ for(const [country,fx] of [["DE","EURUSD"],["JP","USDJPY"],["UK","GBPUSD"],["CH","USDCHF"],["CA","USDCAD"],["AU","AUDUSD"],["NZ","NZDUSD"],["CN","USDCNH"]]){
+ const cells=[2,10].map(n=>{
+ const term=n===2?"02Y":"10Y",u=get("US"+term),v=get(country+term),m=get("US_"+country+"_"+n+"Y");
+ const matched=valid(u)&&valid(v)&&u.date===v.date;
+ if(!valid(m)&&!matched)return null;
+ const x=valid(m)?m:{value:u.value-v.value,date:u.date,status:u.status===v.status?u.status:"LAGGED"};
+ const d=x.change5;
+ return '<div class="inside"><div class="eyebrow">US'+term+' − '+country+term+'</div><div class="condition-number">'+signed(100*x.value)+' bp</div><b>'+(!Number.isFinite(d)?"Change unavailable":d>0?"US advantage rising":d<0?"US advantage falling":"Unchanged")+'</b><p>1D '+signed(x.change1)+' · 5D '+signed(d)+' bp</p><div class="small">'+esc(x.date)+(x.status==="LATEST_AVAILABLE"&&x.date===snapshot.expectedSession?"":" · Lagged")+'</div></div>';
+ });
+ if(!cells.some(Boolean)){missing.push(fx);continue;}
+ cards.push('<article class="ps-card"><h3>'+fx+'</h3>'+cells.map((c,i)=>c||'<p class="small">'+(i?10:2)+'y · No matched history</p>').join("")+'</article>');
+ }
+ return card("International yield differentials",'<div class="inside"><p>US minus local sovereign yield · Germany represents EUR. Positive values mean US yields are higher.</p><div class="ps-grid">'+cards.join("")+'</div>'+(missing.length?'<p>Awaiting matched dates · '+missing.join(" · ")+'</p>':'')+'</div>',"Changes use matched observations. A widening spread alone does not confirm an FX move.")+
+ card("US nominal and real yields",table(["Series","Yield","1D bp","5D bp","As of","Coverage"],["US02Y","US05Y_NOMINAL","US10Y","US20Y","US30Y","US10Y_REAL"].map(id=>{const m=get(id);return valid(m)?[esc(m.label),m.value.toFixed(2)+"%",signed(m.change1),signed(m.change5),esc(m.date),esc(m.status)]:[id,"—","—","—","—","Unavailable"]})))+
+ card("Dollar confirmation",table(["Instrument","20D","50D","20W","50W"],["DXY","UUP"].map(id=>[id,...["D","W"].flatMap(f=>[20,50].map(n=>watchPosition(snapshot.rows?.find(r=>r.symbol===id),f,n)))])),"UUP is a proxy. Weekly bands use the latest close.");
+}
 function watchDesk(){
- const symbols="UUP GLD SPY QQQ RSP IWM SMH HYG LQD TLT XLC XLK XLY XLP XLI XLF XLB XLE XLU XLV XLRE".split(" ");
- const rows=symbols.map(s=>snapshot.rows?.find(r=>r.symbol===s));
- const direction=r=>readyVisualRow(r)?band(r,"D",20):null;
- const up=i=>direction(rows[i])?.warmup==="READY"&&direction(rows[i]).band==="above_upper";
- const down=i=>direction(rows[i])?.warmup==="READY"&&direction(rows[i]).band==="below_lower";
- const flags=[];
- if((up(2)||up(3))&&down(7))flags.push("Equity momentum diverges from high-yield bond prices. Check credit spreads before upgrading risk appetite.");
- if(up(0)&&up(1))flags.push("Gold and the dollar are both extended higher. Check real yields and haven demand.");
- if(up(3)&&direction(rows[4])?.warmup==="READY"&&!up(4))flags.push("Nasdaq strength lacks an equal-weight breakout.");
+ const change=id=>{const m=snapshot.macro?.metrics?.find(x=>x.id===id);return m?.status==="LATEST_AVAILABLE"&&m.date===snapshot.expectedSession&&Number.isFinite(m.change5)?m.change5:null};
+ const signal=(label,ids,signs,rule)=>{const v=ids.map(change),votes=v.map((x,i)=>x*signs[i]);return '<article class="ps-card"><h3>'+label+'</h3><b>'+(v.includes(null)?"Insufficient current evidence":votes.every(x=>x>0)?"Supportive":votes.every(x=>x<0)?"Adverse":"Mixed")+'</b><p>'+rule+'</p><div class="small">'+ids.map((id,i)=>id+" "+(v[i]===null?"—":v[i].toFixed(1)+" bp")).join(" · ")+'</div></article>'};
+ const assessment=card("Macro drivers · 5 observations",'<div class="ps-grid">'+signal("Dollar",["US_DE_2Y","US_JP_2Y"],[1,1],"Relative US short-rate advantage versus Germany and Japan.")+signal("Gold",["US10Y_REAL","US02Y"],[-1,-1],"Falling real and short yields reduce holding costs.")+signal("S&P 500",["US_HY_OAS","US10Y_REAL"],[-1,-1],"Tighter credit spreads and lower real yields ease financing pressure.")+'</div>',"Partial macro signals only. Review growth, jobs and inflation below before forming a directional bias.");
  const feed=selectedCalendar("Auto");
  const events=(feed?.events??snapshot.calendar?.events??[]).filter(e=>Math.abs(Date.parse(e.scheduledAt)-Date.now())<604800000).sort((a,b)=>Date.parse(a.scheduledAt)-Date.parse(b.scheduledAt));
- return card("Regime Watch · "+esc(snapshot.expectedSession),'<div class="inside">'+(flags.length?flags.map(x=>"<p>"+x+"</p>").join(""):"No verified divergence in the available 20D checks. Missing data limits coverage.")+'</div>'+table(["Proxy","Close","20D","50D","20W","50W"],rows.map((r,i)=>[symbols[i],readyVisualRow(r)?fmt(r.price):"—",...["D","W"].flatMap(f=>[20,50].map(n=>watchPosition(r,f,n)))])),"Latest session price relative to each completed EMA band. Select a reading for levels. Weekly readings use the latest price against weekly bands.")+
- card("Economic releases · ±7 days",events.length?calendarRows(events):'<div class="inside">No dated events available</div>',esc(feed?.provider??"Official releases")+" · Provider surprises are indicative until matched to a frozen forecast.")+
+ return assessment+\n card("Economic releases · ±7 days",events.length?calendarRows(events):'<div class="inside">No dated events available</div>',esc(feed?.provider??"Official releases")+" · Provider surprises are indicative until matched to a frozen forecast.")+
  regimeDimensionsPanel(snapshot)+deskBrief([["MACRO","MacroPulse"]],"Economic trends and confirmation");
 }
 const macroTabs=["Conditions","Regime Watch","System liquidity","Financial stress","Asset impact","Expectations","Regime timeline"];
@@ -1807,7 +1821,7 @@ function render(){
  if(adminOpen){const admin=nav.querySelector("details");if(admin)admin.open=true;}
  if(focusedData){const button=Array.from(content.querySelectorAll("button")).find(b=>JSON.stringify(b.dataset)===focusedData&&b.getClientRects().length);button?.focus({preventScroll:true});}
 }
-function renderPage(){const p=pages.find(p=>p.id===page);$("crumb").textContent=p.group+" / "+p.label;$("nav").innerHTML=navigationMarkup(page);const head='<div class="head"><div class="eyebrow">Pareto / '+p.group+'</div><div class="page-heading-row"><h1>'+esc(page==="overview"?"Market overview":p.label)+'</h1>'+(snapshot&&page==="overview"?'<div class="overview-shortcuts">'+financialStressShortcut(snapshot)+decisionGapPanel(snapshot)+'</div>':"")+'</div><p>'+esc(({"regime-watch":"Dollar, gold and equity signals across daily and weekly bands.","xl-etfs":"Compare all 11 US sector ETFs by time frame and benchmark."})[page]??descriptions[page]??"Independent research and decision records.")+'</p></div>'+familyNavigation(page);if(!snapshot&&page==="hotpicks"){$("content").innerHTML=head+hotpicksPage();return;}if(!snapshot){$("content").innerHTML=head+empty(failure?"Data reader unavailable. Refresh to retry.":"Loading snapshot…");return;}$("content").innerHTML=head+(retainedRefreshAt?'<div class="note">'+(page==="data-health"?'<b>RETAINED SNAPSHOT · refresh unsuccessful</b> · '+esc(retainedRefreshAt):'<b>Previous observations</b> · A newer market assessment is unavailable.')+'</div>':"")+marketAccessLine(snapshot,page)+(["markets","screener","ema-scanner","changes","divergences"].includes(page)?dailyClosePanel(snapshot):"")+(page==="data-health"?'<div class="note">'+esc(snapshot.hostedNotice??"Local source-dated reader")+'</div>':'<p class="small">Latest expected completed session: '+esc(snapshot.expectedSession??"Not established")+'. Quotes and research may have different observation dates.</p>')+({"regime-watch":watchDesk,"xl-etfs":()=>sectorComparison(false),overview:v05Overview,hotpicks:hotpicksPage,markets,screener:screenerPage,"ema-scanner":v05Ema,divergences,"changes":changesPage,"thesis-monitor":thesisPage,"creator-intelligence":creatorPage,"quant-lab":quantPage,"research-tools":toolsPage,"data-health":health}[page]??deferred)();}
+function renderPage(){const p=pages.find(p=>p.id===page);$("crumb").textContent=p.group+" / "+p.label;$("nav").innerHTML=navigationMarkup(page);const head='<div class="head"><div class="eyebrow">Pareto / '+p.group+'</div><div class="page-heading-row"><h1>'+esc(page==="overview"?"Market overview":p.label)+'</h1>'+(snapshot&&page==="overview"?'<div class="overview-shortcuts">'+financialStressShortcut(snapshot)+decisionGapPanel(snapshot)+'</div>':"")+'</div><p>'+esc(({"technicards-watch":"International rates and dollar confirmation.","regime-watch":"Fundamental drivers for the dollar, gold and S&P 500.","xl-etfs":"Compare all 11 US sector ETFs by time frame and benchmark."})[page]??descriptions[page]??"Independent research and decision records.")+'</p></div>'+familyNavigation(page);if(!snapshot&&page==="hotpicks"){$("content").innerHTML=head+hotpicksPage();return;}if(!snapshot){$("content").innerHTML=head+empty(failure?"Data reader unavailable. Refresh to retry.":"Loading snapshot…");return;}$("content").innerHTML=head+(retainedRefreshAt?'<div class="note">'+(page==="data-health"?'<b>RETAINED SNAPSHOT · refresh unsuccessful</b> · '+esc(retainedRefreshAt):'<b>Previous observations</b> · A newer market assessment is unavailable.')+'</div>':"")+marketAccessLine(snapshot,page)+(["markets","screener","ema-scanner","changes","divergences"].includes(page)?dailyClosePanel(snapshot):"")+(page==="data-health"?'<div class="note">'+esc(snapshot.hostedNotice??"Local source-dated reader")+'</div>':'<p class="small">Latest expected completed session: '+esc(snapshot.expectedSession??"Not established")+'. Quotes and research may have different observation dates.</p>')+({"technicards-watch":rateWatch,"regime-watch":watchDesk,"xl-etfs":()=>sectorComparison(false),overview:v05Overview,hotpicks:hotpicksPage,markets,screener:screenerPage,"ema-scanner":v05Ema,divergences,"changes":changesPage,"thesis-monitor":thesisPage,"creator-intelligence":creatorPage,"quant-lab":quantPage,"research-tools":toolsPage,"data-health":health}[page]??deferred)();}
 function navigate(p){if(p==="live-markets")p="markets";if(p==="ideas-today")p="hotpicks";if(!pages.some(x=>x.id===p))return;page=p;location.hash=p;search="";creatorDay=null;$("search").value="";$("sidebar").classList.remove("open");if($("drawer").open)$("drawer").close();render();}
 function detail(title,body,layout="default"){$("drawer").classList.toggle("creator-source-drawer",layout==="creator");$("detail").innerHTML='<div class="detail-head"><h2>'+esc(title)+'</h2>'+btn("Close","close","yes")+'</div>'+body;if(!$("drawer").open)$("drawer").showModal();}
 function retainedClosePerformance(symbol){
