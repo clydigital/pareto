@@ -139,11 +139,15 @@ export function expectedResearchDeliveries(now=Date.now()){
  const slots=[];
  for(const delta of [-2,-1,0]){
   const local=new Date(today+delta*researchDay),day=local.toISOString().slice(0,10),weekday=local.getUTCDay();
-  for(const {lane,label,prefix,times} of RESEARCH_DELIVERY_CADENCE)for(const time of times){
+  for(const {lane,label,prefix,times} of RESEARCH_DELIVERY_CADENCE)for(const time of (day<"2026-12-17"?times:({
+    CREATOR:["08:25"],
+    MACRO:weekday===0?[]:weekday===6?["09:40"]:["09:40","20:55"],
+    INVESTIGATION:weekday===6?["09:45"]:weekday<=1?["21:25"]:["09:45","21:25"]
+   }[lane]??times))){
    // Events has Mon-Fri both, Sat AM and Sun PM (saved weekly BYSETPOS).
    if(lane==="EVENTS"&&(weekday===6&&time==="19:35"||weekday===0&&time==="07:35"))continue;
    // Balanced Work cadence effective 12 Dec MYT; do not erase earlier misses.
-   if(day>="2026-12-12"){
+   if(day>="2026-12-12"&&day<"2026-12-17"){
     if(lane==="MACRO"&&(time==="14:55"||weekday===0||weekday===6&&time!=="11:35"))continue;
     if(lane==="INVESTIGATION"&&(time==="15:25"||weekday===6||weekday===0&&time!=="21:25"))continue;
    }
