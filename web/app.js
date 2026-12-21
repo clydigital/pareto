@@ -1750,6 +1750,7 @@ function stressRail(v){
  return '<span class="stress-rail'+(position===null?' stress-rail-empty':'')+'" aria-hidden="true"><i class="stress-zero"></i>'+(position===null?'':'<i class="stress-marker" style="left:'+position+'%"></i>')+'</span>';
 }
 function financialStressShortcut(s){
+ if(!financialStressModel(s).available)return "";
  const m=financialStressModel(s);
  return '<button type="button" data-page="market-conditions" data-macroview="Financial stress" class="stress-shortcut" aria-label="Open Financial stress in Market Conditions"><span class="small">US financial stress</span><b>'+esc(m.available?m.label+" · "+stressNumber(m.main.value):m.label)+'</b>'+stressRail(m.main.value)+'<span class="small">'+esc(m.available?m.trend+" · "+m.main.date+(m.main.behindRelease?" · prior release":""):m.reason)+'</span></button>';
 }
@@ -1761,6 +1762,7 @@ function financialStressChart(r){
  return '<svg class="stress-spark" viewBox="0 0 160 54" role="img" aria-label="Last '+h.length+' weekly observations for '+esc(r.id)+' with zero reference"><line x1="4" x2="156" y1="'+y(0)+'" y2="'+y(0)+'" stroke="currentColor" opacity=".35" stroke-dasharray="3 3"/><polyline points="'+points+'" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
 }
 function financialStressPanel(s){
+ if(!financialStressModel(s).available)return "";
  const m=financialStressModel(s),labels={STLFSI4:"Market stress",NFCI:"Financial conditions",ANFCI:"Conditions adjusted for economy"},reading=r=>r.value===null?"Unavailable":r.id==="STLFSI4"?(r.value<0?"Below average stress":r.value>0?"Above average stress":"At average stress"):(r.value<0?"Looser than benchmark":r.value>0?"Tighter than benchmark":"At benchmark");
  const top='<div class="stress-detail-top"><div><div class="small">St. Louis Fed Financial Stress Index</div><strong>'+esc(m.available?stressNumber(m.main.value):"Unavailable")+'</strong><p>'+esc(m.available?m.label+" stress · "+m.trend:m.reason)+'</p></div><div>'+stressRail(m.main.value)+'<div class="stress-scale"><span>−2</span><span>0 · average</span><span>+2</span></div><p class="small">Visual scale only; values outside ±2 stay at the edge. Actual index value is shown above.</p></div></div>';
  const tiles='<div class="stress-detail-grid">'+m.rows.map(r=>'<article class="stress-detail-tile"><div class="small">'+esc(labels[r.id])+' · '+esc(r.id)+'</div><b>'+stressNumber(r.value)+'</b><div>'+esc(reading(r))+'</div>'+financialStressChart(r)+'<p class="small">Week ending '+esc(r.date??"—")+(r.behindRelease?' · prior release window':"")+' · weekly change '+stressNumber(r.delta)+'</p><a href="https://fred.stlouisfed.org/series/'+r.id+'" target="_blank" rel="noopener noreferrer">Source series</a></article>').join("")+'</div>';
