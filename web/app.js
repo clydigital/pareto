@@ -978,7 +978,31 @@ function researchSignalPanel(kind,compact=false){
  return card(title,data.length?'<div class="ps-grid">'+cards+'</div>':empty("No qualified source-dated observations in the loaded research reports. Unavailable is not zero or unchanged."),foot+(rejected||conflicts?" Reader withheld "+rejected+" invalid observations / packets and "+conflicts+" conflicting latest records.":""));
 }
 
-const macroTabs=["Conditions","System liquidity","Financial stress","Asset impact","Expectations","Regime timeline"];
+function watchPosition(r,f,n){
+ if(!readyVisualRow(r))return "Unavailable";
+ const b=band(r,f,n);
+ if(!displayBandValid(b)||b.warmup!=="READY"||b.upper<=b.ema)return "Short history";
+ const z=(r.price-b.ema)/(b.upper-b.ema);
+ const label=(z>0?"+":"")+z.toFixed(2)+"σ";
+ return '<button class="button" data-band="'+esc(r.symbol+"|"+f+"|"+n)+'">'+label+'</button><div class="small">'+(Math.abs(z)>1?(z>0?"Above":"Below")+" band":'<meter min="-1" max="1" value="'+z+'" aria-label="Position within band"></meter>')+'</div>';
+}
+function watchDesk(){
+ const symbols="UUP GLD SPY QQQ RSP IWM SMH HYG LQD TLT XLC XLK XLY XLP XLI XLF XLB XLE XLU XLV XLRE".split(" ");
+ const rows=symbols.map(s=>snapshot.rows?.find(r=>r.symbol===s));
+ const direction=r=>readyVisualRow(r)?band(r,"D",20):null;
+ const up=i=>direction(rows[i])?.warmup==="READY"&&direction(rows[i]).band==="above_upper";
+ const down=i=>direction(rows[i])?.warmup==="READY"&&direction(rows[i]).band==="below_lower";
+ const flags=[];
+ if((up(2)||up(3))&&down(7))flags.push("Equity momentum diverges from high-yield bond prices. Check credit spreads before upgrading risk appetite.");
+ if(up(0)&&up(1))flags.push("Gold and the dollar are both extended higher. Check real yields and haven demand.");
+ if(up(3)&&direction(rows[4])?.warmup==="READY"&&!up(4))flags.push("Nasdaq strength lacks an equal-weight breakout.");
+ const feed=selectedCalendar("Auto");
+ const events=(feed?.events??snapshot.calendar?.events??[]).filter(e=>Math.abs(Date.parse(e.scheduledAt)-Date.now())<604800000).sort((a,b)=>Date.parse(a.scheduledAt)-Date.parse(b.scheduledAt));
+ return card("Regime Watch · "+esc(snapshot.expectedSession),'<div class="inside">'+(flags.length?flags.map(x=>"<p>"+x+"</p>").join(""):"No verified divergence in the available 20D checks. Missing data limits coverage.")+'</div>'+table(["Proxy","Close","20D","50D","20W","50W"],rows.map((r,i)=>[symbols[i],readyVisualRow(r)?fmt(r.price):"—",...["D","W"].flatMap(f=>[20,50].map(n=>watchPosition(r,f,n)))])),"Latest session price relative to each completed EMA band. Select a reading for levels. Weekly readings use the latest price against weekly bands.")+
+ card("Economic releases · ±7 days",events.length?calendarRows(events):'<div class="inside">No dated events available</div>',esc(feed?.provider??"Official releases")+" · Provider surprises are indicative until matched to a frozen forecast.")+
+ regimeDimensionsPanel(snapshot)+deskBrief([["MACRO","MacroPulse"]],"Economic trends and confirmation");
+}
+const macroTabs=["Conditions","Regime Watch","System liquidity","Financial stress","Asset impact","Expectations","Regime timeline"];
 let macroView="Conditions";
 function macroChange(m,v){
  if(!Number.isFinite(v)||m.status==="STALE_OR_LAGGED"||m.status==="UNAVAILABLE")return "—";
@@ -1116,6 +1140,7 @@ function macroPriorityGaps(m){
 function macroPage(){
  const m=snapshot.macro.metrics,c=macroCoverage(m);
  const tabs='<div class="toolbar" aria-label="Market Conditions views">'+macroTabs.map(t=>btn(t,"macroview",t,t===macroView)).join("")+'</div>';
+ if(macroView==="Regime Watch")return tabs+watchDesk();
  if(macroView==="System liquidity")return tabs+systemLiquidityPanel(snapshot)+financialStressPanel(snapshot)+creditWatchPanel(snapshot);
  if(macroView==="Financial stress")return tabs+financialStressPanel(snapshot)+creditWatchPanel(snapshot);
  if(macroView==="Asset impact")return tabs+ratesTransmissionPanel(m)+realRateRegimePanel(snapshot)+realYieldCurveEducation(m)+macroAssetImpact()+regimePanel(true);
