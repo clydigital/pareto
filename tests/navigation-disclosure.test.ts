@@ -35,3 +35,17 @@ test("TechniCards sidebar shortcut targets the cards layout and scroll anchor",(
  assert.match(app,/id="technicards-grid"/);
  assert.match(app,/\$\("technicards-grid"\)\?\.scrollIntoView/);
 });
+
+test("reader navigation separates regime, rates, compass and delivery while preserving old hashes",()=>{
+ const ctx:any=runInNewContext(app.slice(0,app.indexOf("let page="))+";({pages,navigationMarkup,canonicalPage,primaryPage})",{emaLayout:"Cards"});
+ const nav=ctx.navigationMarkup("overview");
+ for(const [route,label] of [["economic-watch","Regime Watch"],["technicards-watch","TechniCards Watch"],["market-compass","Market Compass"],["xl-etfs","XL ETFs"],["research-delivery","Research Delivery"]])assert.ok(nav.includes(`data-page="${route}">${label}`),route);
+ assert.equal(ctx.canonicalPage("regime-watch"),"economic-watch");
+ assert.equal(ctx.canonicalPage("live-markets"),"markets");
+ assert.equal(ctx.canonicalPage("ideas-today"),"hotpicks");
+ assert.equal(ctx.primaryPage("thesis-monitor"),"market-compass");
+ assert.equal(ctx.primaryPage("research-delivery"),"administration");
+ assert.equal(new Set(ctx.pages.map((p:any)=>p.id)).size,ctx.pages.length);
+ assert.match(app,/canonicalPage\(initial\)/);
+ assert.match(app,/"market-compass":v05Compass,"research-delivery":deliveryPage/);
+});
