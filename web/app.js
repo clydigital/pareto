@@ -1024,7 +1024,7 @@ function watchDesk(){
  const feed=selectedCalendar("Auto");
  const events=(feed?.events??snapshot.calendar?.events??[]).filter(e=>Math.abs(Date.parse(e.scheduledAt)-Date.now())<604800000).sort((a,b)=>Date.parse(a.scheduledAt)-Date.parse(b.scheduledAt));
  return card("Economic releases · ±7 days",events.length?calendarRows(events):'<div class="inside">No dated events available</div>',esc(feed?.provider??"Official releases")+" · Provider surprises are indicative until matched to a frozen forecast.")+
- regimeDimensionsPanel(snapshot)+usEconomicWatch()+overviewEvidenceGroup("Economic release and trend evidence",officialReleasePanel(snapshot)+macroReleaseGroups(snapshot.macro.metrics))+deskBrief([["MACRO","MacroPulse"]],"Economic trends and confirmation");
+ regimeDimensionsPanel(snapshot)+focusedYieldPanel(snapshot)+usEconomicWatch()+overviewEvidenceGroup("Economic release and trend evidence",officialReleasePanel(snapshot)+macroReleaseGroups(snapshot.macro.metrics))+deskBrief([["MACRO","MacroPulse"]],"Economic trends and confirmation");
 }
 const macroTabs=["Conditions","Economic Watch","System liquidity","Financial stress","Asset impact","Expectations","Regime timeline"];
 let macroView="Conditions";
@@ -1157,6 +1157,20 @@ function regimeDimensionsPanel(s){
  }).join("");
  return card("Regime compass",'<div class="inside"><div class="condition-visual-grid">'+dims+'</div><h3>Asset bias · 1–5 days</h3><div class="condition-visual-grid">'+biases+'</div><p class="small">Green: improving / bullish; red: deteriorating / bearish; unconfirmed or mixed readings are not trade signals.</p></div>',"Dated independent evidence; no unsupported mechanical trade calls.");
 }
+function focusedYieldPanel(s){
+ const defs=[["EURUSD","DE","US"],["GBPUSD","GB","US"],["AUDUSD","AU","US"],["NZDUSD","NZ","US"],["USDJPY","US","JP"],["USDCHF","US","CH"],["USDCAD","US","CA"]];
+ const metrics=s.macro?.metrics??[],values=s.macro?.yieldDifferentials??[];
+ const rows=defs.flatMap(([pair,base,quote])=>[2,10].map(tenor=>{
+  const d=values.find(x=>x.pair===pair&&x.tenor===tenor);
+  const fallback=tenor===2?metrics.find(m=>m.id===(pair==="EURUSD"?"US_DE_2Y":pair==="USDJPY"?"US_JP_2Y":"")):null;
+  const spread=Number.isFinite(d?.spread)?d.spread:Number.isFinite(fallback?.value)?fallback.value*100*(pair==="EURUSD"?-1:1):null;
+  const date=d?.asOf??fallback?.date??"—",status=d?.status??(fallback?.value!=null?fallback.status:"UNAVAILABLE");
+  const band=k=>{const b=d?.bands?.[k];if(!b||!["ABOVE","BELOW","INSIDE"].includes(b.position)||status!=="CURRENT")return '<span class="small">—</span>';
+   return '<b class="'+(b.position==="ABOVE"?"up":b.position==="BELOW"?"down":"")+'">'+esc(b.position)+'</b>';};
+  return [esc(pair),esc(base+" "+tenor+"Y − "+quote+" "+tenor+"Y"),Number.isFinite(spread)?esc((spread>0?"+":"")+spread.toFixed(1)+" bp"):"—",esc(date),esc(String(status).replaceAll("_"," ")),...["20D","50D","20W","50W"].map(band)];
+ }));
+ return card("FX yield differentials",table(["Pair","Base − quote","Spread","As of","Status","20D","50D","20W","50W"],rows),"Matched sovereign observations in basis points. Germany proxies EUR. Green above +1 SD / red below −1 SD; within band is neutral. A dash means no confirmed band, not neutral. No carry or directional trade signal is inferred from spread level alone.");
+}
 function macroDimensionMetrics(metrics,ids){
  return table(["Indicator","Value","Observation date","Status"],ids.map(id=>{const x=metrics.find(m=>m.id===id);return x?[btn(x.label,"macro",x.id),macroValue(x),esc(x.date??"—"),esc(x.status.replaceAll("_"," "))]:[esc(id),"—","—","Unavailable"];}));
 }
@@ -1183,7 +1197,7 @@ function macroPage(){
  const coverage=card("Macro coverage",'<div class="inside"><div class="regime-counts"><span>'+c.current+' latest for source cadence</span><span>'+c.lagged+' stale or lagged</span><span>'+c.missing+' unavailable</span></div><p class="small">'+m.length+' indicators · dates are observation dates, not live quotes.</p></div>');
  const full=card("Measured macro conditions",'<div class="inside"><details><summary>Full current comparison table · '+m.length+' indicators</summary>'+table(["Indicator","Value","1D","3D","5D","Date","Status"],m.map(x=>[btn(x.label,"macro",x.id),macroValue(x),macroChange(x,x.change1),macroChange(x,x.change3),macroChange(x,x.change5),esc(x.date??"—"),esc(x.status.replaceAll("_"," "))]))+'</details></div>',snapshot.macro.note);
  const caveat=card("Inflation comparison caveat",'<div class="inside"><p>October 2026 US CPI YoY is unavailable because October 2025 comparison data are missing. <a href="https://www.bls.gov/cpi/notices/2026/12m-changes-202610.htm" target="_blank" rel="noopener noreferrer">BLS notice</a>. MoM is a separate measure.</p></div>');
- return regimeDimensionsPanel(snapshot)+tabs+deskBrief([["INVESTIGATION","Decision context"],["MACRO","Latest macro research"]],"Market regime briefing")+ratesTransmissionPanel(m)+creditWatchPanel(snapshot)+regimePanel(false)+officialReleasePanel(snapshot)+macroPriorityGaps(m)+coverage+
+ return regimeDimensionsPanel(snapshot)+focusedYieldPanel(snapshot)+tabs+deskBrief([["INVESTIGATION","Decision context"],["MACRO","Latest macro research"]],"Market regime briefing")+ratesTransmissionPanel(m)+creditWatchPanel(snapshot)+regimePanel(false)+officialReleasePanel(snapshot)+macroPriorityGaps(m)+coverage+
  overviewEvidenceGroup("Liquidity evidence",systemLiquidityPanel(snapshot))+
  overviewEvidenceGroup("Growth evidence",macroDimensionMetrics(m,["US_ISM_MFG","US_ISM_SERVICES","US_PAYROLLS","US_UNEMPLOYMENT","US_JOB_OPENINGS","US_HIRES","US_SEPARATIONS","US_IPI_YOY","US_REAL_RETAIL_YOY","US_CORE_CAPGOODS_YOY"])+card("Regional forward-demand surveys",'<div class="inside"><p>Philadelphia manufacturing new orders and Dallas services revenue: current and future diffusion indices. Zero is neutral, not 50. These are separate regional measures, not national PMI substitutes or a composite score. ISM data remains subject to source permission.</p></div>'+macroDimensionMetrics(m,["US_PHILLY_ORDERS","US_PHILLY_FUTURE_ORDERS","US_DALLAS_SERVICES_REVENUE","US_DALLAS_SERVICES_FUTURE_REVENUE"]),"Monthly observations; no first-print timestamp inferred."))+
  overviewEvidenceGroup("Inflation evidence",macroDimensionMetrics(m,["US_CPI_MOM","US_CORE_CPI_MOM","US_CPI_YOY","US_CORE_CPI_YOY","US_PCE_MOM","US_CORE_PCE_MOM","US_PCE_YOY","US_CORE_PCE_YOY","US_PPI_MOM","US10Y_BREAKEVEN"])+caveat)+
