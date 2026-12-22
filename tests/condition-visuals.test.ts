@@ -85,3 +85,15 @@ test("six dimensions distinguish matched trends, level-only PMI, unavailable val
  const anon=run({...fixture,publicResearch:true},{coverage:0,session,label:"Unavailable"},null);
  assert.equal(states(anon).liquidity,"INSUFFICIENT EVIDENCE");assert.equal(states(anon).structure,"INSUFFICIENT EVIDENCE");
 });
+
+test("regime and compass foreground four-category summary and rate watch shares FX orientation",()=>{
+ const watch=app.slice(app.indexOf("function watchDesk(){"),app.indexOf("const macroTabs="));
+ assert.ok(watch.indexOf("regimeDimensionsPanel(snapshot)")<watch.indexOf("focusedYieldPanel(snapshot)"));
+ assert.ok(watch.indexOf("focusedYieldPanel(snapshot)")<watch.indexOf('overviewEvidenceGroup("Economic releases'));
+ const rate=app.slice(app.indexOf("function rateWatch(){"),app.indexOf("function usEconomicWatch(){"));
+ assert.match(rate,/return focusedYieldPanel\(snapshot\)/);
+ assert.doesNotMatch(rate,/US minus local sovereign/);
+ const compass=app.slice(app.indexOf("function v05Compass(){"),app.indexOf("const macroMetric="));
+ assert.match(compass,/return regimeDimensionsPanel\(snapshot\)/);
+ assert.match(compass,/Legacy six-market decision matrix/);
+});
