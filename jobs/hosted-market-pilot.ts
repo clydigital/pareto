@@ -190,22 +190,32 @@ export function planHostedMarket(cache:unknown,now:Date){
   const replace=backgroundSlots.findLast(j=>!backlog.has(j.symbol)||(backlog.get(j.symbol)!>backlog.get(dueBacklog[0].symbol)!));
   if(replace)plan[plan.indexOf(replace)]=dueBacklog[0];
  }
- // Reserve up to three existing history slots for due sector ETFs and their
- // SPY benchmark. Rotate by last attempt; preserve quote slots and call cap.
- const sectorSet=new Set<string>(["SPY",...PILOT_ETFS.filter(s=>s.startsWith("XL"))]);
- const sectorDue=h.filter(j=>sectorSet.has(j.symbol)&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000)).sort(order);
- const sectorBudget=Math.min(3,plan.filter(j=>j.lane==="history").length);
- const sectorPreferred=sectorDue.slice(0,sectorBudget);
- for(const j of sectorPreferred){
-  if(plan.includes(j))continue;
-  const i=plan.findLastIndex(x=>x.lane==="history"&&!sectorPreferred.includes(x)&&!sectorSet.has(x.symbol));
-  const fallback=plan.findLastIndex(x=>x.lane==="history"&&!sectorPreferred.includes(x));
-  if(i>=0||fallback>=0)plan[i>=0?i:fallback]=j;
- }
- plan.splice(0,plan.length,...sectorPreferred.filter(j=>plan.includes(j)),...plan.filter(j=>!sectorPreferred.includes(j)));
  // Weekly/monthly EMA depth is retired from routine acquisition. Preserve stored
  // histories and frozen study inputs; spare capacity stays with daily prices/quotes.
  return plan;
+}
+// Decision-desk collection: all eleven sectors plus index, gold and dollar proxies.
+// Retain the legacy planner for explicit research maintenance, not routine schedules.
+export const DESK_HISTORY = ["SPY","QQQ","GLD","UUP",...PILOT_ETFS.filter(s=>s.startsWith("XL"))] as const;
+export function planDecisionDesk(cache:unknown,now:Date):Job[]{
+ const p=marketInput(cache),expected=expectedHomeEtfSession(now);
+ const last=(key:string)=>{const t=Date.parse(String(p.lastTried[key]??""));return Number.isFinite(t)?t:-Infinity;};
+ const history:Job[]=DESK_HISTORY.flatMap(symbol=>{
+  const key="history|"+symbol;
+  if(+now-last(key)<12*3600000)return [];
+  try { const h=parseTwelveHistory(symbol,p.history[symbol],now);
+   if(expected && h.status==="CURRENT" && h.asOf===expected && obj(p.history[symbol]).reconciliationRequired!==true)return [];
+  }catch{}
+  return [{lane:"history" as const,symbol,key}];
+ }).sort((a,b)=>last(a.key)===last(b.key)?DESK_HISTORY.indexOf(a.symbol as typeof DESK_HISTORY[number])-DESK_HISTORY.indexOf(b.symbol as typeof DESK_HISTORY[number]):last(a.key)<last(b.key)?-1:1);
+ const weekend=now.getUTCDay()===6||now.getUTCDay()===0&&now.getUTCHours()<22;
+ const quotes:Job[]=COMPASS.flatMap(symbol=>{
+  const key="compass|"+symbol;
+  if(symbol!=="SEMIS"&&weekend||+now-last(key)<30*60000)return [];
+  const q=parseCompassQuote(symbol,p.compass[symbol],now);
+  return ["RECENT","LAST_SESSION"].includes(q.status)?[]:[{lane:"compass" as const,symbol,key}];
+ }).sort((a,b)=>last(a.key)===last(b.key)?0:last(a.key)<last(b.key)?-1:1).slice(0,2);
+ return [...history.slice(0,6-quotes.length),...quotes];
 }
 // Conditional recovery consumes the existing six-call reservation only for
 // eligible persisted history gaps. Routine acquisition keeps its own planner.
@@ -250,7 +260,7 @@ export async function collectHostedMarket(cache:unknown,env:NodeJS.ProcessEnv,tr
  // Invalid old observations remain untouched, never fabricated.
  for(const s of HISTORY){if(p.history[s]){try{p.history[s]=packTwelveHistory(s,p.history[s],clock());}catch{}}}
  const target=env.GITHUB_EVENT_NAME==="workflow_dispatch"&&env.PARETO_PERSIST_MODE==="collect"?(env.PARETO_HISTORY_TARGETS??"").trim():"";
- const plan=target?targetedHistoryPlan(c,target,clock()):recovery?planRecoveryMarket(c,clock()):planHostedMarket(c,clock());
+ const plan=target?targetedHistoryPlan(c,target,clock()):recovery?planRecoveryMarket(c,clock()):env.GITHUB_EVENT_NAME==="schedule"||env.PARETO_PERSIST_MODE==="collect"?planDecisionDesk(c,clock()):planHostedMarket(c,clock());
  for(const {lane,symbol:s,key:jobKey} of plan){
  if(blocked){results.push({id:s,status:"DEFERRED_QUOTA"});continue;}
  if(!key){results.push({id:s,status:"NO_CREDENTIAL"});continue;}
