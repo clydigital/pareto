@@ -1,3 +1,4 @@
+import {collectOfficialYieldHistory} from "../collectors/sovereign-yield-history.ts";
 import {collectPizzinoBtc} from "../collectors/pizzino-btc.ts";
 import {collectQuantPublic} from "../collectors/quant-public.ts";
 import {collectKeylessMacro} from "../collectors/keyless-macro.ts";
@@ -231,14 +232,17 @@ try{
    if(blocked)console.log("::warning::SEC_USER_AGENT missing or invalid; issuer facts not acquired. See fundamentals setup in repository docs.");
   }catch{market.cache=retained;fundamentalsAttempted=true;await stage("OFFICIAL_FUNDAMENTALS","FAILED");}
  }else if(l.officialDue)await stage("OFFICIAL_FUNDAMENTALS","DEFERRED",recovery?"Recovery slot reserved for original lane":"TIME_BUDGET");
+ // Yield differentials are essential desk evidence, ahead of optional research.
+ if(l.officialDue&&!recovery&&Date.now()-workerStarted<150000){try{const y=await collectOfficialYieldHistory(market.cache,fetch,new Date());market.cache=y.cache;await stage("SOVEREIGN_YIELDS","CHECKED",Object.entries(y.statuses).map(([a,b])=>a+" "+b).join(" · ")||"NOT_DUE");}catch{await stage("SOVEREIGN_YIELDS","FAILED");}}
+ else if(l.officialDue&&!recovery)await stage("SOVEREIGN_YIELDS","DEFERRED","TIME_BUDGET");
  // Financial-stress and macro evidence take priority over optional social popularity scans.
  if(!recovery&&Date.now()-workerStarted<180000){try{const k=await collectKeylessMacro(market.cache,fetch,new Date(),process.env.SEC_USER_AGENT,!l.officialDue);market.cache=k.cache;await stage(l.officialDue?"KEYLESS_MACRO":"FINANCIAL_STRESS","CHECKED",Object.entries(k.statuses).map(([a,b])=>a+" "+b).join(" · "));}catch{await stage(l.officialDue?"KEYLESS_MACRO":"FINANCIAL_STRESS","FAILED");}}
  else if(!recovery&&l.officialDue)await stage("KEYLESS_MACRO","DEFERRED","TIME_BUDGET");
  if((l.marketDue||l.officialDue)&&Date.now()-workerStarted<300000){try{const breadth=await collectIndexBreadth(market.cache,fetch,new Date());market.cache=breadth.cache;await stage("INDEX_BREADTH",breadth.status);}catch{await stage("INDEX_BREADTH","FAILED");}}
  else if(l.marketDue||l.officialDue)await stage("INDEX_BREADTH","DEFERRED","TIME_BUDGET");
  // Optional RSS follows primary close and native-history acquisition.
- if(!recovery&&Date.now()-workerStarted<350000){try{const rss=await collectIndustryRss(market.cache,fetch,new Date());market.cache=rss.cache;await stage("INDUSTRY_RSS",rss.status,Object.entries(rss.statuses).map(([id,status])=>id+" "+status).join(" · "));}catch{await stage("INDUSTRY_RSS","FAILED");}}
- else if(!recovery)await stage("INDUSTRY_RSS","DEFERRED","TIME_BUDGET");
+ if(!scheduled&&!recovery&&Date.now()-workerStarted<350000){try{const rss=await collectIndustryRss(market.cache,fetch,new Date());market.cache=rss.cache;await stage("INDUSTRY_RSS",rss.status,Object.entries(rss.statuses).map(([id,status])=>id+" "+status).join(" · "));}catch{await stage("INDUSTRY_RSS","FAILED");}}
+ else if(!recovery)await stage("INDUSTRY_RSS",scheduled?"ON_DEMAND":"DEFERRED",scheduled?"Focused scheduled desk":"TIME_BUDGET");
 
  if(l.officialDue){
   const retained=market.cache;
@@ -254,13 +258,13 @@ try{
   receipt={asOf:receipt.asOf,results:[...merged.values()]};
  }
  if(l.officialDue){try{const e=await collectEcbReference(market.cache,fetch,new Date());market.cache=e.cache;await stage("ECB_REFERENCE_FX",e.status);}catch{await stage("ECB_REFERENCE_FX","FAILED");}}
- if(l.officialDue&&Date.now()-workerStarted<390000){try{const p=await collectPublicOpportunities(market.cache,fetch,new Date());market.cache=p.cache;await stage("PUBLIC_OPPORTUNITIES","CHECKED",Object.entries(p.statuses).map(([k,v])=>k+" "+v).join(" · "));}catch{await stage("PUBLIC_OPPORTUNITIES","FAILED");}}
- if(l.officialDue&&Date.now()-workerStarted<390000){try{const q=await collectOfficialExtensions(market.cache,fetch,new Date(),process.env.SEC_USER_AGENT);market.cache=q.cache;await stage("OFFICIAL_EXTENSIONS","CHECKED",Object.entries(q.statuses).map(([k,v])=>k+" "+v).join(" · "));}catch{await stage("OFFICIAL_EXTENSIONS","FAILED");}}
- if((l.marketDue||l.officialDue)&&!recovery&&Date.now()-workerStarted<350000){try{const p=await collectPizzinoBtc(market.cache,fetch,new Date());market.cache=p.cache;await stage("PIZZINO_BTC",p.status);}catch{await stage("PIZZINO_BTC","FAILED");}}
- if(l.officialDue&&!recovery&&Date.now()-workerStarted<365000){try{const q=await collectQuantPublic(market.cache,fetch,new Date());market.cache=q.cache;await stage("QUANT_PUBLIC","CHECKED",Object.entries(q.status).map(([a,b])=>a+" "+b).join(" · "));}catch{await stage("QUANT_PUBLIC","FAILED");}}
+ if(!scheduled&&l.officialDue&&Date.now()-workerStarted<390000){try{const p=await collectPublicOpportunities(market.cache,fetch,new Date());market.cache=p.cache;await stage("PUBLIC_OPPORTUNITIES","CHECKED",Object.entries(p.statuses).map(([k,v])=>k+" "+v).join(" · "));}catch{await stage("PUBLIC_OPPORTUNITIES","FAILED");}}
+ if(!scheduled&&l.officialDue&&Date.now()-workerStarted<390000){try{const q=await collectOfficialExtensions(market.cache,fetch,new Date(),process.env.SEC_USER_AGENT);market.cache=q.cache;await stage("OFFICIAL_EXTENSIONS","CHECKED",Object.entries(q.statuses).map(([k,v])=>k+" "+v).join(" · "));}catch{await stage("OFFICIAL_EXTENSIONS","FAILED");}}
+ if(!scheduled&&(l.marketDue||l.officialDue)&&!recovery&&Date.now()-workerStarted<350000){try{const p=await collectPizzinoBtc(market.cache,fetch,new Date());market.cache=p.cache;await stage("PIZZINO_BTC",p.status);}catch{await stage("PIZZINO_BTC","FAILED");}}
+ if(!scheduled&&l.officialDue&&!recovery&&Date.now()-workerStarted<365000){try{const q=await collectQuantPublic(market.cache,fetch,new Date());market.cache=q.cache;await stage("QUANT_PUBLIC","CHECKED",Object.entries(q.status).map(([a,b])=>a+" "+b).join(" · "));}catch{await stage("QUANT_PUBLIC","FAILED");}}
  await stage("OFFICIAL_MACRO",l.officialDue?"ATTEMPTED":"NOT_DUE","receipts "+receipt.results.length+" · unavailable/deferred "+receipt.results.filter(r=>!["CACHED","UPDATED","UNCHANGED"].includes(r.status)).length);
   // Optional licensed news discovery uses existing private lane and remaining time budget.
- if(!recovery&&Date.now()-workerStarted<365000){try{const n=await collectStocktwitsNews(market.cache,process.env,fetch,new Date());market.cache=n.cache;await stage("STOCKTWITS_NEWS",n.status);}catch{await stage("STOCKTWITS_NEWS","FAILED");}}
+ if(!scheduled&&!recovery&&Date.now()-workerStarted<365000){try{const n=await collectStocktwitsNews(market.cache,process.env,fetch,new Date());market.cache=n.cache;await stage("STOCKTWITS_NEWS",n.status);}catch{await stage("STOCKTWITS_NEWS","FAILED");}}
 
  // Reddit popularity is exploratory, not an essential scheduled input. Keep the existing approved manual path only.
  if(!recovery&&process.env.GITHUB_EVENT_NAME==="workflow_dispatch"&&Date.now()-workerStarted<365000){try{const social=await collectKeylessSocial(market.cache,fetch,new Date());market.cache=social.cache;await stage("KEYLESS_SOCIAL","CHECKED",Object.entries(social.statuses).map(([k,v])=>k+" "+v).join(" · "));}catch{await stage("KEYLESS_SOCIAL","FAILED");}}
