@@ -186,3 +186,6 @@
 .button[data-marketview="Technical cards"],.button[data-emalayout="Cards"]{border-color:#407554;font-weight:750}
 .button[data-marketview="Technical cards"]:not(.active),.button[data-emalayout="Cards"]:not(.active){background:#e5ebde;color:#254b36}
 #technicards-grid{scroll-margin-top:100px}
+
+/* Regime summary status colours; never equate unavailable with neutral. */
+.regime-neutral{color:#805600;background:#fff2cf;border-radius:4px;padding:2px 4px}.regime-unavailable{color:var(--muted);background:#eeeee8;border-radius:4px;padding:2px 4px}
