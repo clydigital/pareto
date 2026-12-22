@@ -992,20 +992,7 @@ function rateWatch(){
  const metrics=snapshot.macro?.metrics??[],get=id=>metrics.find(x=>x.id===id);
  const valid=m=>Number.isFinite(m?.value)&&m.unit==="percent"&&m.date&&m.date<=snapshot.expectedSession;
  const signed=x=>Number.isFinite(x)?(x>0?"+":"")+x.toFixed(1):"—";
- const missing=[],cards=[];
- for(const [country,fx] of [["DE","EURUSD"],["JP","USDJPY"],["UK","GBPUSD"],["CH","USDCHF"],["CA","USDCAD"],["AU","AUDUSD"],["NZ","NZDUSD"],["CN","USDCNH"]]){
- const cells=[2,10].map(n=>{
- const term=n===2?"02Y":"10Y",u=get("US"+term),v=get(country+term),m=get("US_"+country+"_"+n+"Y");
- const matched=valid(u)&&valid(v)&&u.date===v.date;
- if(!valid(m)&&!matched)return null;
- const x=valid(m)?m:{value:u.value-v.value,date:u.date,status:u.status===v.status?u.status:"LAGGED"};
- const d=x.change5;
- return '<div class="inside"><div class="eyebrow">US'+term+' − '+country+term+'</div><div class="condition-number">'+signed(100*x.value)+' bp</div><b>'+(!Number.isFinite(d)?"Change unavailable":d>0?"US advantage rising":d<0?"US advantage falling":"Unchanged")+'</b><p>1D '+signed(x.change1)+' · 5D '+signed(d)+' bp</p><div class="small">'+esc(x.date)+(x.status==="LATEST_AVAILABLE"&&x.date===snapshot.expectedSession?"":" · Lagged")+'</div></div>';
- });
- if(!cells.some(Boolean)){missing.push(fx);continue;}
- cards.push('<article class="ps-card"><h3>'+fx+'</h3>'+cells.map((c,i)=>c||'<p class="small">'+(i?10:2)+'y · No matched history</p>').join("")+'</article>');
- }
- return card("International yield differentials",'<div class="inside"><p>US minus local sovereign yield · Germany represents EUR. Positive values mean US yields are higher.</p><div class="ps-grid">'+cards.join("")+'</div>'+(missing.length?'<p>Awaiting matched dates · '+missing.join(" · ")+'</p>':'')+'</div>',"Changes use matched observations. A widening spread alone does not confirm an FX move.")+
+ return focusedYieldPanel(snapshot)+
  card("US nominal and real yields",table(["Series","Yield","1D bp","5D bp","As of","Coverage"],["US02Y","US05Y_NOMINAL","US10Y","US20Y","US30Y","US10Y_REAL"].map(id=>{const m=get(id);return valid(m)?[esc(m.label),m.value.toFixed(2)+"%",signed(m.change1),signed(m.change5),esc(m.date),esc(m.status)]:[id,"—","—","—","—","Unavailable"]})))+
  card("Dollar confirmation",table(["Instrument","20D","50D","20W","50W"],["DXY","UUP"].map(id=>[id,...["D","W"].flatMap(f=>[20,50].map(n=>watchPosition(snapshot.rows?.find(r=>r.symbol===id),f,n)))])),"UUP is a proxy. Weekly bands use the latest close.");
 }
@@ -1023,8 +1010,7 @@ function usEconomicWatch(){
 function watchDesk(){
  const feed=selectedCalendar("Auto");
  const events=(feed?.events??snapshot.calendar?.events??[]).filter(e=>Math.abs(Date.parse(e.scheduledAt)-Date.now())<604800000).sort((a,b)=>Date.parse(a.scheduledAt)-Date.parse(b.scheduledAt));
- return card("Economic releases · ±7 days",events.length?calendarRows(events):'<div class="inside">No dated events available</div>',esc(feed?.provider??"Official releases")+" · Provider surprises are indicative until matched to a frozen forecast.")+
- regimeDimensionsPanel(snapshot)+focusedYieldPanel(snapshot)+usEconomicWatch()+overviewEvidenceGroup("Economic release and trend evidence",officialReleasePanel(snapshot)+macroReleaseGroups(snapshot.macro.metrics))+deskBrief([["MACRO","MacroPulse"]],"Economic trends and confirmation");
+ return regimeDimensionsPanel(snapshot)+focusedYieldPanel(snapshot)+overviewEvidenceGroup("Economic releases · ±7 days",card("Upcoming and recent releases",events.length?calendarRows(events):'<div class="inside">No dated events available</div>',esc(feed?.provider??"Official releases")+" · Provider surprises are indicative until matched to a frozen forecast."))+usEconomicWatch()+overviewEvidenceGroup("Economic release and trend evidence",officialReleasePanel(snapshot)+macroReleaseGroups(snapshot.macro.metrics))+deskBrief([["MACRO","MacroPulse"]],"Economic trends and confirmation");
 }
 const macroTabs=["Conditions","Economic Watch","System liquidity","Financial stress","Asset impact","Expectations","Regime timeline"];
 let macroView="Conditions";
@@ -1146,13 +1132,13 @@ function regimeDimensions(s,now=Date.now()){
 function regimeDimensionsPanel(s){
  const all=regimeDimensions(s),by=id=>all.find(r=>r.id===id);
  const r=[by("growth"),by("inflation"),{...by("financial"),label:"Monetary conditions",evidence:by("financial").evidence+" "+by("liquidity").evidence,next:by("financial").next}, {...by("structure"),label:"Risk appetite"}];
- const stateTone=v=>v.includes("INSUFFICIENT")?"":v.includes("DETERIORATING")||v.includes("CONTRACTION")?"down":v.includes("IMPROVING")||v.includes("EXPANSION")?"up":"";
+ const stateTone=v=>v.includes("INSUFFICIENT")?"regime-unavailable":v.includes("DETERIORATING")||v.includes("CONTRACTION")?"down":v.includes("IMPROVING")||v.includes("EXPANSION")?"up":"regime-neutral";
  const dims=r.map(x=>'<article class="condition-visual-card"><div class="condition-visual-head"><b>'+esc(x.label)+'</b><b class="'+stateTone(x.state)+'">'+esc(x.state)+'</b></div><p>'+esc(x.evidence)+'</p><details><summary>Next test</summary><p>'+esc(x.next)+'</p></details></article>').join("");
  const biases=[["XAUUSD","Gold"],["SPX","S&P 500"],["DXY","US Dollar"],["WTI","Crude oil"]].map(([id,label])=>{
   const b=(s.biases??[]).find(x=>x.id===id),h=b?.horizons?.find(x=>x.id==="SHORT");
   const a=h?.status==="CURRENT"?h.assessment:null,review=b&&h?compassReview(b,h):null;
   const active=review&&!review.due?review:null,d=active?.stance??a?.direction??"UNAVAILABLE";
-  const cls=d.includes("BULLISH")?"up":d.includes("BEARISH")?"down":"";
+  const cls=d.includes("BULLISH")?"up":d.includes("BEARISH")?"down":d==="NEUTRAL"?"regime-neutral":"regime-unavailable";
   return '<article class="condition-visual-card"><div class="condition-visual-head"><b>'+esc(label)+'</b><b class="'+cls+'">'+esc(d.replaceAll("_"," "))+'</b></div><p>'+esc(active?.thesis??a?.thesis??"No current source-qualified assessment.")+'</p><span class="small">'+esc(active?"Research view · "+active.asOf:a?"Approved · "+a.asOf:"Awaiting evidence")+'</span></article>';
  }).join("");
  return card("Regime compass",'<div class="inside"><div class="condition-visual-grid">'+dims+'</div><h3>Asset bias · 1–5 days</h3><div class="condition-visual-grid">'+biases+'</div><p class="small">Green: improving / bullish; red: deteriorating / bearish; unconfirmed or mixed readings are not trade signals.</p></div>',"Dated independent evidence; no unsupported mechanical trade calls.");
@@ -1166,7 +1152,7 @@ function focusedYieldPanel(s){
   const spread=Number.isFinite(d?.spread)?d.spread:Number.isFinite(fallback?.value)?fallback.value*100*(pair==="EURUSD"?-1:1):null;
   const date=d?.asOf??fallback?.date??"—",status=d?.status??(fallback?.value!=null?fallback.status:"UNAVAILABLE");
   const band=k=>{const b=d?.bands?.[k];if(!b||!["ABOVE","BELOW","INSIDE"].includes(b.position)||status!=="CURRENT")return '<span class="small">—</span>';
-   return '<b class="'+(b.position==="ABOVE"?"up":b.position==="BELOW"?"down":"")+'">'+esc(b.position)+'</b>';};
+   return '<b class="'+(b.position==="ABOVE"?"up":b.position==="BELOW"?"down":"regime-neutral")+'">'+esc(b.position)+'</b>';};
   return [esc(pair),esc(base+" "+tenor+"Y − "+quote+" "+tenor+"Y"),Number.isFinite(spread)?esc((spread>0?"+":"")+spread.toFixed(1)+" bp"):"—",esc(date),esc(String(status).replaceAll("_"," ")),...["20D","50D","20W","50W"].map(band)];
  }));
  return card("FX yield differentials",table(["Pair","Base − quote","Spread","As of","Status","20D","50D","20W","50W"],rows),"Matched sovereign observations in basis points. Germany proxies EUR. Green above +1 SD / red below −1 SD; within band is neutral. A dash means no confirmed band, not neutral. No carry or directional trade signal is inferred from spread level alone.");
@@ -1917,7 +1903,7 @@ function compassDecisionMatrix(){
  return card("Market compass · decision matrix",table(["Market",...hs.map(h=>h.label+" · "+h.range)],rows),"Approved directional weights and qualitative research stay separate. Select a market for thesis, confirmation and invalidation. Horizons are independent, not technical EMA timeframes.");
 }
 function v05Compass(){
- return compassDecisionMatrix()+'<details class="card"><summary><b>Market prices, technicals &amp; horizon detail</b></summary><div class="section-title"><div><div class="eyebrow">Market compass</div><h2>Six markets. Three horizons.</h2></div><span class="small">'+snapshot.researchCoverage.current+' / 18 approved current assessments · '+snapshot.biases.flatMap(b=>b.horizons.map(h=>compassReview(b,h))).filter(r=>r&&!r.due).length+' current qualitative reviews'+'</span></div><div class="bias-grid v05-compass">'+snapshot.biases.map(b=>{
+ return regimeDimensionsPanel(snapshot)+'<details class="card"><summary><b>Legacy six-market decision matrix</b></summary>'+compassDecisionMatrix()+'</details><details class="card"><summary><b>Market prices, technicals &amp; horizon detail</b></summary><div class="section-title"><div><div class="eyebrow">Market compass</div><h2>Six markets. Three horizons.</h2></div><span class="small">'+snapshot.researchCoverage.current+' / 18 approved current assessments · '+snapshot.biases.flatMap(b=>b.horizons.map(h=>compassReview(b,h))).filter(r=>r&&!r.due).length+' current qualitative reviews'+'</span></div><div class="bias-grid v05-compass">'+snapshot.biases.map(b=>{
  const r=b.proxy?rowFor(b.proxy):null;
  return '<article class="bias-card '+biasTone(b)+'"><div class="bias-top"><h3>'+esc(b.label)+'</h3><span class="bias-label">'+esc(biasLabel(b))+'</span></div>'+compassPrice(b,r)+brokerCompassContext(b)+compassTechnicalVisual(b,r)+structuralInline(snapshot,b.proxy)+'<div class="v05-horizons">'+b.horizons.map(h=>{const a=h.status==="CURRENT"?h.assessment:null,w=a?.bullishWeight,r=compassReview(b,h);return '<button class="horizon-mini" data-bias="'+esc(b.id)+'" title="'+esc(h.label+" · "+h.range+(a?" · "+a.thesis:"")+(r?" · Research: "+r.thesis:!a?" · No current assessment":""))+'"><span><b>'+esc(h.label)+'</b><small>'+esc(h.id==="SHORT"?"1–5 sessions":h.range)+'</small></span>'+(Number.isInteger(w)?'<svg viewBox="0 0 100 7" preserveAspectRatio="none" aria-label="'+w+'% bullish bias"><rect width="'+w+'" height="7" fill="#39835d"/><rect x="'+w+'" width="'+(100-w)+'" height="7" fill="#b85850"/></svg><span class="horizon-values"><b class="bull-value">'+w+'%</b><b class="bear-value">'+(100-w)+'%</b></span>':'<span class="small">— · '+(r?esc(r.due?"Review due":r.stance.replaceAll("_"," ")):h.status==="EXPIRED"?"Review due":a?"Weights not supplied":"Not assessed")+'</span>')+(a&&r?'<span class="small">'+esc(r.due?"Newer research review due":"Newer research · "+r.stance.replaceAll("_"," "))+'</span>':"")+'</button>';}).join("")+'</div><div class="bias-bottom">'+btn("Thesis / evidence","bias",b.id)+(r?btn("Instrument","instrument",b.proxy):"")+'</div></article>';
  }).join("")+'</div><p class="small">Directional weights are not probabilities. Newer qualitative reviews complement approved judgments without replacing their weights. Each horizon has its own thesis, countercase, evidence and review date.</p>'+indicativeQuotePanel()+'</details>';
