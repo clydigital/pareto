@@ -2,8 +2,6 @@
 export const BIAS_MARKETS=[
  {id:"XAUUSD",label:"Gold",proxy:"GLD",drivers:["Real yields and the dollar","Fed expectations and safe-haven demand","Technical structure"]},
  {id:"SPX",label:"S&P 500",proxy:"SPY",drivers:["Growth and earnings","Breadth and credit","Treasury yields and technical structure"]},
- {id:"DXY",label:"US Dollar",proxy:"UUP",drivers:["Relative monetary conditions","Sovereign yield differentials","Risk appetite"]},
- {id:"WTI",label:"Crude oil",proxy:null,drivers:["Global growth and demand","EIA inventories and production","OPEC+ supply and disruptions","Dollar and energy sector leadership"]},
  {id:"NDX",label:"Nasdaq",proxy:"QQQ",drivers:["Discount rates and real yields","Megacap earnings and AI demand","Technical structure"]},
  {id:"SEMIS",label:"Semiconductors",proxy:"SMH",drivers:["Chip demand, orders and guidance","AI capex, margins and supply","SMH relative to QQQ"]},
  {id:"USDJPY",label:"USD/JPY",proxy:null,drivers:["US–Japan yield differential","Fed and BOJ policy","Yen positioning and risk sentiment"]},
