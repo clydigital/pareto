@@ -1024,7 +1024,7 @@ function watchDesk(){
  const feed=selectedCalendar("Auto");
  const events=(feed?.events??snapshot.calendar?.events??[]).filter(e=>Math.abs(Date.parse(e.scheduledAt)-Date.now())<604800000).sort((a,b)=>Date.parse(a.scheduledAt)-Date.parse(b.scheduledAt));
  return card("Economic releases · ±7 days",events.length?calendarRows(events):'<div class="inside">No dated events available</div>',esc(feed?.provider??"Official releases")+" · Provider surprises are indicative until matched to a frozen forecast.")+
- usEconomicWatch()+regimeDimensionsPanel(snapshot)+macroAssetImpact()+overviewEvidenceGroup("Economic release and trend evidence",officialReleasePanel(snapshot)+macroReleaseGroups(snapshot.macro.metrics))+deskBrief([["MACRO","MacroPulse"]],"Economic trends and confirmation");
+ regimeDimensionsPanel(snapshot)+usEconomicWatch()+overviewEvidenceGroup("Economic release and trend evidence",officialReleasePanel(snapshot)+macroReleaseGroups(snapshot.macro.metrics))+deskBrief([["MACRO","MacroPulse"]],"Economic trends and confirmation");
 }
 const macroTabs=["Conditions","Economic Watch","System liquidity","Financial stress","Asset impact","Expectations","Regime timeline"];
 let macroView="Conditions";
@@ -1144,8 +1144,18 @@ function regimeDimensions(s,now=Date.now()){
  ];
 }
 function regimeDimensionsPanel(s){
- const rows=regimeDimensions(s);
- return card("Six regime dimensions",'<div class="inside"><p class="small">Independent dated evidence families, not a weighted score. Improving inflation means cooling; improving financial conditions means easing, not a confirmed market bottom. Level-only readings are not trends.</p><div class="condition-visual-grid">'+rows.map(r=>'<article class="condition-visual-card"><div class="condition-visual-head"><b>'+esc(r.label)+'</b><span class="tag">'+esc(r.state)+'</span></div><p>'+esc(r.evidence)+'</p><p class="small"><b>Next test:</b> '+esc(r.next)+'</p>'+ (r.route==="fundamentals"?btn("Company evidence","page","fundamentals"):["System liquidity","Financial stress"].includes(r.route)?btn("Open detail","macroview",r.route):'<span class="small">Evidence below</span>')+'</article>').join("")+'</div></div>',"No aggregate risk-on/off verdict. Investigation owns the dated cross-asset judgment.");
+ const all=regimeDimensions(s),by=id=>all.find(r=>r.id===id);
+ const r=[by("growth"),by("inflation"),{...by("financial"),label:"Monetary conditions",evidence:by("financial").evidence+" "+by("liquidity").evidence,next:by("financial").next}, {...by("structure"),label:"Risk appetite"}];
+ const stateTone=v=>v.includes("INSUFFICIENT")?"":v.includes("DETERIORATING")||v.includes("CONTRACTION")?"down":v.includes("IMPROVING")||v.includes("EXPANSION")?"up":"";
+ const dims=r.map(x=>'<article class="condition-visual-card"><div class="condition-visual-head"><b>'+esc(x.label)+'</b><b class="'+stateTone(x.state)+'">'+esc(x.state)+'</b></div><p>'+esc(x.evidence)+'</p><details><summary>Next test</summary><p>'+esc(x.next)+'</p></details></article>').join("");
+ const biases=[["XAUUSD","Gold"],["SPX","S&P 500"],["DXY","US Dollar"],["WTI","Crude oil"]].map(([id,label])=>{
+  const b=(s.biases??[]).find(x=>x.id===id),h=b?.horizons?.find(x=>x.id==="SHORT");
+  const a=h?.status==="CURRENT"?h.assessment:null,review=b&&h?compassReview(b,h):null;
+  const active=review&&!review.due?review:null,d=active?.stance??a?.direction??"UNAVAILABLE";
+  const cls=d.includes("BULLISH")?"up":d.includes("BEARISH")?"down":"";
+  return '<article class="condition-visual-card"><div class="condition-visual-head"><b>'+esc(label)+'</b><b class="'+cls+'">'+esc(d.replaceAll("_"," "))+'</b></div><p>'+esc(active?.thesis??a?.thesis??"No current source-qualified assessment.")+'</p><span class="small">'+esc(active?"Research view · "+active.asOf:a?"Approved · "+a.asOf:"Awaiting evidence")+'</span></article>';
+ }).join("");
+ return card("Regime compass",'<div class="inside"><div class="condition-visual-grid">'+dims+'</div><h3>Asset bias · 1–5 days</h3><div class="condition-visual-grid">'+biases+'</div><p class="small">Green: improving / bullish; red: deteriorating / bearish; unconfirmed or mixed readings are not trade signals.</p></div>',"Dated independent evidence; no unsupported mechanical trade calls.");
 }
 function macroDimensionMetrics(metrics,ids){
  return table(["Indicator","Value","Observation date","Status"],ids.map(id=>{const x=metrics.find(m=>m.id===id);return x?[btn(x.label,"macro",x.id),macroValue(x),esc(x.date??"—"),esc(x.status.replaceAll("_"," "))]:[esc(id),"—","—","Unavailable"];}));
@@ -1173,7 +1183,7 @@ function macroPage(){
  const coverage=card("Macro coverage",'<div class="inside"><div class="regime-counts"><span>'+c.current+' latest for source cadence</span><span>'+c.lagged+' stale or lagged</span><span>'+c.missing+' unavailable</span></div><p class="small">'+m.length+' indicators · dates are observation dates, not live quotes.</p></div>');
  const full=card("Measured macro conditions",'<div class="inside"><details><summary>Full current comparison table · '+m.length+' indicators</summary>'+table(["Indicator","Value","1D","3D","5D","Date","Status"],m.map(x=>[btn(x.label,"macro",x.id),macroValue(x),macroChange(x,x.change1),macroChange(x,x.change3),macroChange(x,x.change5),esc(x.date??"—"),esc(x.status.replaceAll("_"," "))]))+'</details></div>',snapshot.macro.note);
  const caveat=card("Inflation comparison caveat",'<div class="inside"><p>October 2026 US CPI YoY is unavailable because October 2025 comparison data are missing. <a href="https://www.bls.gov/cpi/notices/2026/12m-changes-202610.htm" target="_blank" rel="noopener noreferrer">BLS notice</a>. MoM is a separate measure.</p></div>');
- return tabs+regimeDimensionsPanel(snapshot)+deskBrief([["INVESTIGATION","Decision context"],["MACRO","Latest macro research"]],"Market regime briefing")+ratesTransmissionPanel(m)+creditWatchPanel(snapshot)+regimePanel(false)+officialReleasePanel(snapshot)+macroPriorityGaps(m)+coverage+
+ return regimeDimensionsPanel(snapshot)+tabs+deskBrief([["INVESTIGATION","Decision context"],["MACRO","Latest macro research"]],"Market regime briefing")+ratesTransmissionPanel(m)+creditWatchPanel(snapshot)+regimePanel(false)+officialReleasePanel(snapshot)+macroPriorityGaps(m)+coverage+
  overviewEvidenceGroup("Liquidity evidence",systemLiquidityPanel(snapshot))+
  overviewEvidenceGroup("Growth evidence",macroDimensionMetrics(m,["US_ISM_MFG","US_ISM_SERVICES","US_PAYROLLS","US_UNEMPLOYMENT","US_JOB_OPENINGS","US_HIRES","US_SEPARATIONS","US_IPI_YOY","US_REAL_RETAIL_YOY","US_CORE_CAPGOODS_YOY"])+card("Regional forward-demand surveys",'<div class="inside"><p>Philadelphia manufacturing new orders and Dallas services revenue: current and future diffusion indices. Zero is neutral, not 50. These are separate regional measures, not national PMI substitutes or a composite score. ISM data remains subject to source permission.</p></div>'+macroDimensionMetrics(m,["US_PHILLY_ORDERS","US_PHILLY_FUTURE_ORDERS","US_DALLAS_SERVICES_REVENUE","US_DALLAS_SERVICES_FUTURE_REVENUE"]),"Monthly observations; no first-print timestamp inferred."))+
  overviewEvidenceGroup("Inflation evidence",macroDimensionMetrics(m,["US_CPI_MOM","US_CORE_CPI_MOM","US_CPI_YOY","US_CORE_CPI_YOY","US_PCE_MOM","US_CORE_PCE_MOM","US_PCE_YOY","US_CORE_PCE_YOY","US_PPI_MOM","US10Y_BREAKEVEN"])+caveat)+
