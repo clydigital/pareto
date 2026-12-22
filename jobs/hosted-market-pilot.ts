@@ -190,6 +190,19 @@ export function planHostedMarket(cache:unknown,now:Date){
   const replace=backgroundSlots.findLast(j=>!backlog.has(j.symbol)||(backlog.get(j.symbol)!>backlog.get(dueBacklog[0].symbol)!));
   if(replace)plan[plan.indexOf(replace)]=dueBacklog[0];
  }
+ // Reserve up to three existing history slots for due sector ETFs and their
+ // SPY benchmark. Rotate by last attempt; preserve quote slots and call cap.
+ const sectorSet=new Set<string>(["SPY",...PILOT_ETFS.filter(s=>s.startsWith("XL"))]);
+ const sectorDue=h.filter(j=>sectorSet.has(j.symbol)&&(!Number.isFinite(last(j))||+now-last(j)>=12*3600000)).sort(order);
+ const sectorBudget=Math.min(3,plan.filter(j=>j.lane==="history").length);
+ const sectorPreferred=sectorDue.slice(0,sectorBudget);
+ for(const j of sectorPreferred){
+  if(plan.includes(j))continue;
+  const i=plan.findLastIndex(x=>x.lane==="history"&&!sectorPreferred.includes(x)&&!sectorSet.has(x.symbol));
+  const fallback=plan.findLastIndex(x=>x.lane==="history"&&!sectorPreferred.includes(x));
+  if(i>=0||fallback>=0)plan[i>=0?i:fallback]=j;
+ }
+ plan.splice(0,plan.length,...sectorPreferred.filter(j=>plan.includes(j)),...plan.filter(j=>!sectorPreferred.includes(j)));
  // Weekly/monthly EMA depth is retired from routine acquisition. Preserve stored
  // histories and frozen study inputs; spare capacity stays with daily prices/quotes.
  return plan;
