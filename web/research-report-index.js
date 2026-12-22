@@ -144,6 +144,8 @@ export function expectedResearchDeliveries(now=Date.now()){
     MACRO:weekday===0?[]:weekday===6?["09:40"]:["09:40","20:55"],
     INVESTIGATION:weekday===6?["09:45"]:weekday<=1?["21:25"]:["09:45","21:25"]
    }[lane]??times))){
+   // AI16 was paused after the 22 Dec slot; retain all historical expectations.
+   if(lane==="AI16"&&day>="2026-12-23")continue;
    // Events has Mon-Fri both, Sat AM and Sun PM (saved weekly BYSETPOS).
    if(lane==="EVENTS"&&(weekday===6&&time==="19:35"||weekday===0&&time==="07:35"))continue;
    // Balanced Work cadence effective 12 Dec MYT; do not erase earlier misses.

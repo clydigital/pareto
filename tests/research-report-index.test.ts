@@ -74,3 +74,11 @@ test("balanced cadence preserves historical slots and expects only planned weekd
  assert.ok(prior.some(x=>x.marker==="MP-20261211-1455"));
  assert.ok(prior.some(x=>x.marker==="BRI-20261211-1525"));
 });
+
+test("AI16 pause preserves past delivery slots but removes future obligations",()=>{
+ const before=expectedResearchDeliveries(Date.parse("2026-12-22T20:00:00+08:00"));
+ const after=expectedResearchDeliveries(Date.parse("2026-12-23T20:00:00+08:00"));
+ assert.ok(before.some(x=>x.marker==="AI16-20261222-0800"));
+ assert.ok(!after.some(x=>x.lane==="AI16"));
+ assert.ok(after.some(x=>x.marker==="CMI-20261223-0825"));
+});
