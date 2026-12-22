@@ -114,3 +114,23 @@ test("manual targeted collection requests full-depth split-adjusted exact daily 
  await collectHostedMarket(cache,{...env,GITHUB_EVENT_NAME:"schedule"},f,()=>now);
  assert.equal(calls[0].searchParams.get("symbol"),"SPY");
 });
+
+import {DESK_HISTORY,planDecisionDesk} from "../jobs/hosted-market-pilot.ts";
+test("focused desk rotates all eleven sectors within four existing six-call slots",()=>{
+ const t=new Date("2026-12-07T02:00:00Z"),lastTried:Record<string,string>={},visited=new Set<string>();
+ for(let i=0;i<4;i++){
+  const at=new Date(+t+i*6*3600000);
+  const plan=planDecisionDesk({entries:{"market-pilot":{value:{lastTried}}}},at);
+  assert.ok(plan.length<=6);
+  for(const j of plan){lastTried[j.key]=at.toISOString();if(j.lane==="history")visited.add(j.symbol);else assert.equal(j.lane,"compass");}
+ }
+ assert.equal(DESK_HISTORY.filter(s=>s.startsWith("XL")).length,11);
+ assert.deepEqual(visited,new Set(DESK_HISTORY));
+});
+test("scheduled collection uses focused mode and preserves provider stop",async()=>{
+ let calls=0;
+ const f=(async()=>{calls++;return new Response("",{status:429});}) as typeof fetch;
+ const x=await collectHostedMarket(cache,{GITHUB_EVENT_NAME:"schedule",PARETO_MARKET_APPROVED:"yes",TWELVEDATA_API_KEY:"fixture"},f,()=>now);
+ assert.equal(calls,1);assert.equal(x.receipt.attempts,1);
+ assert.ok(x.receipt.results.every(r=>DESK_HISTORY.includes(r.id as typeof DESK_HISTORY[number])||["XAUUSD","USDJPY","EURUSD","SEMIS"].includes(r.id)));
+});
