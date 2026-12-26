@@ -1,4 +1,4 @@
-import {collectOfficialYieldHistory} from "../collectors/sovereign-yield-history.ts";
+import {collectOfficialYieldHistory,yieldHistoryDue} from "../collectors/sovereign-yield-history.ts";
 import {collectPizzinoBtc} from "../collectors/pizzino-btc.ts";
 import {collectQuantPublic} from "../collectors/quant-public.ts";
 import {collectKeylessMacro} from "../collectors/keyless-macro.ts";
@@ -233,8 +233,8 @@ try{
   }catch{market.cache=retained;fundamentalsAttempted=true;await stage("OFFICIAL_FUNDAMENTALS","FAILED");}
  }else if(l.officialDue)await stage("OFFICIAL_FUNDAMENTALS","DEFERRED",recovery?"Recovery slot reserved for original lane":"TIME_BUDGET");
  // Yield differentials are essential desk evidence, ahead of optional research.
- if(l.officialDue&&!recovery&&Date.now()-workerStarted<150000){try{const y=await collectOfficialYieldHistory(market.cache,fetch,new Date());market.cache=y.cache;await stage("SOVEREIGN_YIELDS","CHECKED",Object.entries(y.statuses).map(([a,b])=>a+" "+b).join(" · ")||"NOT_DUE");}catch{await stage("SOVEREIGN_YIELDS","FAILED");}}
- else if(l.officialDue&&!recovery)await stage("SOVEREIGN_YIELDS","DEFERRED","TIME_BUDGET");
+ if(yieldHistoryDue(l.officialDue,recovery,latePrimaryTarget!==null,Date.now()-workerStarted)){try{const y=await collectOfficialYieldHistory(market.cache,fetch,new Date());market.cache=y.cache;await stage("SOVEREIGN_YIELDS","CHECKED",Object.entries(y.statuses).map(([a,b])=>a+" "+b).join(" · ")||"NOT_DUE");}catch{await stage("SOVEREIGN_YIELDS","FAILED");}}
+ else if(l.officialDue&&(!recovery||latePrimaryTarget!==null))await stage("SOVEREIGN_YIELDS","DEFERRED","TIME_BUDGET");
  // Financial-stress and macro evidence take priority over optional social popularity scans.
  if(!recovery&&Date.now()-workerStarted<180000){try{const k=await collectKeylessMacro(market.cache,fetch,new Date(),process.env.SEC_USER_AGENT,!l.officialDue);market.cache=k.cache;await stage(l.officialDue?"KEYLESS_MACRO":"FINANCIAL_STRESS","CHECKED",Object.entries(k.statuses).map(([a,b])=>a+" "+b).join(" · "));}catch{await stage(l.officialDue?"KEYLESS_MACRO":"FINANCIAL_STRESS","FAILED");}}
  else if(!recovery&&l.officialDue)await stage("KEYLESS_MACRO","DEFERRED","TIME_BUDGET");

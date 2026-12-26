@@ -61,6 +61,11 @@ function existingUs(cache:unknown,now:Date):Partial<Record<Id,YieldPoint[]>>{
  if(nominal?.provider!=="US Treasury")return {};
  return {US02Y:nominal.rows.map(r=>({date:r.date,value:r.year2})),US10Y:nominal.rows.map(r=>({date:r.date,value:r.year10}))};
 }
+// A delayed primary is still entitled to the official lane when a lease was granted.
+// A standalone recovery trigger, a market-only lease or an expired time budget is not.
+export function yieldHistoryDue(officialDue:boolean,recovery:boolean,latePrimary:boolean,elapsedMs:number){
+ return officialDue&&(!recovery||latePrimary)&&elapsedMs<150000;
+}
 export function readOfficialYieldDifferentials(cache:unknown,now:Date){
  const state=readState(cache,now),us=existingUs(cache,now),series:Partial<Record<Id,YieldSeries>>={};
  for(const id of Object.keys(SPEC) as Id[]){
@@ -81,7 +86,11 @@ export async function collectOfficialYieldHistory(cache:unknown,transport:typeof
  const year=years.find(y=>!usReady(y)&&elapsed("us-"+y)>=DAY);
  const countries=["jp-current","jp-archive","DE02Y","DE10Y"].filter(k=>elapsed(k)>=(k==="jp-archive"?7*DAY:DAY));
  countries.sort((a,b)=>(Date.parse(state.attempts[a]??"")||0)-(Date.parse(state.attempts[b]??"")||0));
- const jobs=[...(year==null?[]:["us-"+year]),...countries].slice(0,2);
+ // With the current US and JP legs already in cache, acquire missing German legs
+ // before older US annual files or the Japanese archive. Preserve per-source cooldowns.
+ const paired=usReady(now.getUTCFullYear())&&!!state.rows.JP02Y?.length&&!!state.rows.JP10Y?.length;
+ const missing=paired?countries.filter(k=>(k==="DE02Y"||k==="DE10Y")&&!state.rows[k]?.length):[];
+ const jobs=[...missing,...(year==null?[]:["us-"+year]),...countries.filter(k=>!missing.includes(k))].slice(0,2);
  for(const key of jobs){
   state.attempts[key]=now.toISOString();
   try{

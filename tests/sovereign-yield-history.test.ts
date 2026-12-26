@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseJgbYieldPair,parseBundesbankYieldCsv,collectOfficialYieldHistory,readOfficialYieldDifferentials} from "../collectors/sovereign-yield-history.ts";
+import {yieldHistoryDue,parseJgbYieldPair,parseBundesbankYieldCsv,collectOfficialYieldHistory,readOfficialYieldDifferentials} from "../collectors/sovereign-yield-history.ts";
 import {officialDashboard} from "../research/official-dashboard.ts";
 const now=new Date("2026-12-22T12:00:00Z"),d="2026-12-21";
 const jp="Interest Rate, (Unit : %)\nDate,1Y,2Y,3Y,4Y,5Y,6Y,7Y,8Y,9Y,10Y\n2026/12/21,1,2,2,2,2,2,2,2,2,3\n";
@@ -30,4 +30,26 @@ test("official-only projection produces signed JPY spread without provider paylo
  assert.equal(projected.length,14);
  assert.equal(projected.find(x=>x.pair==="USDJPY")?.spread,200);
  assert.ok(!JSON.stringify(projected).includes('"rows"'));
+});
+
+test("late primary under an official lease keeps yields, not standalone recovery or market-only runs",()=>{
+ assert.equal(yieldHistoryDue(true,false,false,2000),true);
+ assert.equal(yieldHistoryDue(true,true,true,2000),true);
+ assert.equal(yieldHistoryDue(true,true,false,2000),false);
+ assert.equal(yieldHistoryDue(false,true,true,2000),false);
+ assert.equal(yieldHistoryDue(true,true,true,150000),false);
+});
+test("current US and JP legs prioritize the missing German pair without increasing the two-call cap",async()=>{
+ const cache={version:1,entries:{treasury:{value:{provider:"US Treasury",retrievedAt:now.toISOString(),payload:[{date:d,year2:4,year10:5,year30:6}]}}},sovereignYieldHistory:{version:1,rows:{JP02Y:[{date:d,value:2}],JP10Y:[{date:d,value:3}]},attempts:{},successful:{}}};
+ let calls=0;
+ const transport=(async(input:URL)=>{calls++;const key=input.pathname.split("/").pop();
+  return new Response("DATAFLOW,KEY,TIME_PERIOD,OBS_VALUE\nBBSSY,"+key+","+d+",2.25\n",{headers:{"content-type":"text/csv"}});
+ }) as typeof fetch;
+ const a=await collectOfficialYieldHistory(cache,transport,now);
+ assert.equal(calls,2);assert.deepEqual(a.statuses,{DE02Y:"ACQUIRED",DE10Y:"ACQUIRED"});
+ const result=readOfficialYieldDifferentials(a.cache,now);
+ assert.equal(result.find(x=>x.pair==="EURUSD"&&x.tenor===2)?.spread,-175);
+ assert.equal(result.find(x=>x.pair==="EURUSD"&&x.tenor===10)?.spread,-275);
+ const next=await collectOfficialYieldHistory(a.cache,transport,new Date(+now+1000));
+ assert.ok(!("DE02Y" in next.statuses||"DE10Y" in next.statuses));
 });
