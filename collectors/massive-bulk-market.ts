@@ -140,7 +140,8 @@ export async function collectBulkMarket(cache:unknown,env:NodeJS.ProcessEnv,tran
  if(env.PARETO_MARKET_APPROVED!=="yes"||env.PARETO_BULK_MARKET!=="yes")return {cache,status:"NOT_APPROVED"};
  if(!key)return {cache,status:"NO_CREDENTIAL"};
  const now=clock(),p=readDays(c,now),sessions=bulkSessions(now);
- const missing=sessions.filter(s=>!p.days[s]||Object.keys(p.days[s].closes).length<symbols.size);
+ // Price-only movers must never trigger a repair request on their own.
+ const missing=sessions.filter(s=>!p.days[s]||BULK_SYMBOLS.some(symbol=>!p.days[s].closes[symbol]));
  const released=missing.filter(s=>groupedReleaseDue(s,now));
  const due=released.filter(s=>!p.attempts[s]||+now-Date.parse(p.attempts[s])>=6*3600000).sort((a,b)=>{
   // Latest released session with no observations takes precedence over
