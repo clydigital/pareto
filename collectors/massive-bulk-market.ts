@@ -11,8 +11,9 @@ const obj=(v:unknown):Record<string,any>=>v&&typeof v==="object"&&!Array.isArray
 // registry at source blob 52f610dca365b6e9f3fc0410d99305e959516ecf; no private holdings or account records.
 // Other markets, crypto, unresolved warrants and aliases stay out of this lane.
 export const PUBLIC_RESEARCH_US=["AAPL","ADBE","AEM","AMD","AMZN","ARKK","AVGO","BG","BKR","BWXT","CCJ","CEG","CF","CI","COIN","CRDO","CRM","CRWD","CRWV","CTVA","CVS","CVX","DELL","DIA","EDV","ETN","FCFS","FCX","FLEX","GDX","GEV","GLD","GLDM","GOOGL","GRAB","HYG","IEF","IGV","INTC","IWM","JBL","LEU","LNG","LQD","META","MPC","MSFT","MSTR","MU","NTR","NVDA","NVT","PLTR","PSX","PWR","QQQ","RSP","SGOV","SLB","SMH","SMR","SNDK","SOXX","SPCX","SPY","STNG","SYM","TLT","TSLA","TSM","TTWO","VGIT","VGT","VLO","VMI","VST","VYX","WPM","XBI","XLB","XLC","XLE","XLF","XLI","XLK","XLP","XLRE","XLU","XLV","XLY","XOM","ZROZ","AKAM","ALAB","APLD","DHI","DKNG","F","HPE","HUT","LEN","MOS","MRVL","PEP","QUBT","RCL","SCHW"] as const;
-export const BULK_SYMBOLS=[...new Set<string>([...QUOTE_SYMBOLS,...SHARED_US_SYMBOLS,...PUBLIC_RESEARCH_US,"IEI","SLV","MAGS","USO"])];
-const symbols=new Set<string>(BULK_SYMBOLS);
+export const BULK_SYMBOLS=[...new Set<string>([...QUOTE_SYMBOLS,...SHARED_US_SYMBOLS,...PUBLIC_RESEARCH_US,"IEI","SLV","MAGS"])];
+// Price-only movers share the grouped response without expanding the native history queue.
+const symbols=new Set<string>([...BULK_SYMBOLS,"USO"]);
 const positive=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v)&&v>0;
 const dayFmt=new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"});
 const localDay=(t:number)=>{const p=Object.fromEntries(dayFmt.formatToParts(new Date(t)).map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;};
@@ -110,7 +111,7 @@ function readDays(cache:unknown,now:Date){
 export function readBulkMarket(cache:unknown,now:Date){
  const sessions=bulkSessions(now),{days}=readDays(cache,now),session=sessions[0]??null,bridgeSessions=bulkSessions(now,15);
  const retainedSessions=retainedBulkSessions(now);
- const rows=BULK_SYMBOLS.map(symbol=>{
+ const rows=[...symbols].map(symbol=>{
   const close=session?days[session]?.closes[symbol]??null:null;
   const returns=Object.fromEntries([1,3,5].map(n=>{
    // Require every intermediate session; no calendar-day or cross-source substitution.
