@@ -14,8 +14,10 @@ export const PUBLIC_RESEARCH_US=["AAPL","ADBE","AEM","AMD","AMZN","ARKK","AVGO",
 export const BULK_SYMBOLS=[...new Set<string>([...QUOTE_SYMBOLS,...SHARED_US_SYMBOLS,...PUBLIC_RESEARCH_US,"IEI","SLV","MAGS"])];
 // Price-only movers share the grouped response without expanding the native history queue.
 export const SIZE_PAIRS=[["IWM","SPY"],["MDY","SPY"],["IJR","IWM"],["IWO","IWN"],["IWC","IWM"],["KRE","SPY"]] as const;
-const sizeOnly=new Set<string>(SIZE_PAIRS.flat().filter(s=>!BULK_SYMBOLS.includes(s)));
-const symbols=new Set<string>([...BULK_SYMBOLS,"USO",...sizeOnly]);
+export const STYLE_PAIRS=[["IWD","IWF"],["IWN","IWO"],["QUAL","SPY"],["USMV","SPY"],["MTUM","SPY"],["RSP","SPY"],["MAGS","RSP"]] as const;
+// Both panels share the grouped response. Optional symbols never drive missing-day retries.
+const rotationOnly=new Set<string>([...SIZE_PAIRS,...STYLE_PAIRS].flat().filter(s=>!BULK_SYMBOLS.includes(s)));
+const symbols=new Set<string>([...BULK_SYMBOLS,"USO",...rotationOnly]);
 const positive=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v)&&v>0;
 const dayFmt=new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"});
 const localDay=(t:number)=>{const p=Object.fromEntries(dayFmt.formatToParts(new Date(t)).map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;};
@@ -91,7 +93,7 @@ export function parseGroupedDay(raw:unknown,session:string,now:Date):Day{
   if(typeof s!=="string"||!symbols.has(s))continue;
   if(seen.has(s)||!positive(r.c)||!Number.isSafeInteger(r.t)||r.t>+now||localDay(r.t)!==session)throw Error("Invalid tracked grouped observation");
   seen.add(s);closes[s]=r.c;
-  if(sizeOnly.has(s))continue; // No optional OHLCV or technical history for these ETFs.
+  if(rotationOnly.has(s))continue; // No optional OHLCV or technical history for these ETFs.
   const candle=[r.o,r.h,r.l,r.c,typeof r.v==="number"&&Number.isFinite(r.v)&&r.v>=0?r.v:null,now.toISOString()];
   if(validCandle(candle,r.c,session,now))ohlc[s]=candle;
  }
@@ -113,8 +115,8 @@ function readDays(cache:unknown,now:Date){
 }
 // Dates are the official session grid, newest first. Stop at the first missing
 // leg rather than silently shortening a horizon or carrying forward a close.
-function sizeRotation(dates:string[],days:Record<string,Day>){
- const rows=SIZE_PAIRS.map(([left,right])=>{
+function rotation(pairs:readonly (readonly [string,string])[],dates:string[],days:Record<string,Day>){
+ const rows=pairs.map(([left,right])=>{
   const ratios:number[]=[];
   for(const date of dates){
    const prices=days[date]?.closes,a=prices?.[left],b=prices?.[right];
@@ -159,7 +161,7 @@ export function readBulkMarket(cache:unknown,now:Date){
   return {symbol,session,close,closeHistory,bridgeCloses,returns,longReturns,ohlcSessions,groupedStructure,status:close===null?"UNAVAILABLE":"COMPLETED_CLOSE",source:SOURCE};
  });
  const sectors=rows.filter(r=>r.symbol.startsWith("XL"));
- return {sizeRotation:sizeRotation(retainedSessions,days),source:SOURCE,sourceUrl:"https://massive.com/docs/rest/stocks/aggregates/daily-market-summary",session,sessions,bridgeSessions,retainedSessions:retainedSessions.filter(s=>!!days[s]).length,retentionLimit:BULK_RETAIN_SESSIONS,ohlcLatest:session?Object.keys(days[session]?.ohlc??{}).length:0,coveredSessions:sessions.filter(s=>days[s]).length,rows,sectorCells:sectors.reduce((n,r)=>n+Object.values(r.returns).filter(Number.isFinite).length,0),limitation:"Unadjusted closes, not total return; splits and distributions can distort moves. Separate from EMA history and intraday quotes."};
+ return {sizeRotation:rotation(SIZE_PAIRS,retainedSessions,days),styleRotation:rotation(STYLE_PAIRS,retainedSessions,days),source:SOURCE,sourceUrl:"https://massive.com/docs/rest/stocks/aggregates/daily-market-summary",session,sessions,bridgeSessions,retainedSessions:retainedSessions.filter(s=>!!days[s]).length,retentionLimit:BULK_RETAIN_SESSIONS,ohlcLatest:session?Object.keys(days[session]?.ohlc??{}).length:0,coveredSessions:sessions.filter(s=>days[s]).length,rows,sectorCells:sectors.reduce((n,r)=>n+Object.values(r.returns).filter(Number.isFinite).length,0),limitation:"Unadjusted closes, not total return; splits and distributions can distort moves. Separate from EMA history and intraday quotes."};
 }
 export async function collectBulkMarket(cache:unknown,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()):Promise<BulkResult>{
  const c=obj(cache),key=env.MASSIVE_API_KEY?.trim();

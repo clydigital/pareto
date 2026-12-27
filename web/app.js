@@ -2222,7 +2222,8 @@ function hotpicksPage(){
 const moverGroups={
  Markets:{SPY:"S&P 500",QQQ:"Nasdaq 100",DIA:"Dow Jones",IWM:"Russell 2000",GLD:"Gold",SLV:"Silver",USO:"Crude oil",UUP:"US dollar"},
  Themes:{SOXX:"Semiconductors",IGV:"Software",BUG:"Cybersecurity",XBI:"Biotech",NUKZ:"Nuclear energy",GDX:"Gold miners",ARKK:"Innovation",MAGS:"Magnificent 7"},
- Size:{SPY:"Large caps",MDY:"Mid caps",IWM:"Small caps",IJR:"S&P SmallCap 600",IWO:"Small growth",IWN:"Small value",IWC:"Micro caps",KRE:"Regional banks"}
+ Size:{SPY:"Large caps",MDY:"Mid caps",IWM:"Small caps",IJR:"S&P SmallCap 600",IWO:"Small growth",IWN:"Small value",IWC:"Micro caps",KRE:"Regional banks"},
+ Styles:{IWD:"Large value",IWF:"Large growth",IWN:"Small value",IWO:"Small growth",QUAL:"Quality",USMV:"Min. volatility",MTUM:"Momentum",RSP:"Equal weight",MAGS:"Magnificent 7",SPY:"S&P 500"}
 };
 let moverGroup="Markets",moverWindow=1;
 function marketMoversModel(s,group,n){
@@ -2244,11 +2245,16 @@ function marketMoversModel(s,group,n){
  const ranked=rows.filter(r=>r.values[n]!==null).sort((a,b)=>b.values[n]-a.values[n]||a.s.localeCompare(b.s));
  return {session:tape.session,from:aligned?dates[n]:null,rows:ranked,values:ranked.map(r=>r.values[n]),missing:rows.filter(r=>r.values[n]===null)};
 }
-function sizeRotationPanel(s){
+function rotationPanel(s,group){
  const tape=marketTapeModel(s),b=s.bulkMarket;
  if(!tape.rows.length||b.sessions?.[0]!==tape.session)return "";
  const by=new Map(tape.rows.map(r=>[r.symbol,r]));
- const comparisons=[
+ const styles=group==="Styles";
+ const comparisons=styles?[
+  ["IWD/IWF","Large value vs growth"],["IWN/IWO","Small value vs growth"],["QUAL/SPY","Quality vs S&P 500"],
+  ["USMV/SPY","Min. volatility vs S&P 500"],["MTUM/SPY","Momentum vs S&P 500"],
+  ["RSP/SPY","Equal vs cap weight"],["MAGS/RSP","Mega caps vs equal weight"]
+ ]:[
   ["IWM/SPY","Small vs large"],["MDY/SPY","Mid vs large"],["IJR/IWM","Earnings screen vs broad"],
   ["IWO/IWN","Growth vs value"],["IWC/IWM","Micro vs small"],["KRE/SPY","Regional banks vs large"]
  ];
@@ -2256,7 +2262,7 @@ function sizeRotationPanel(s){
  const rows=comparisons.map(([pair,label])=>{
   const [a,d]=pair.split("/").map(k=>by.get(k));
   const current=a?.close&&d?.close?a.close/d.close:null;
-  const data=b.sizeRotation;
+  const data=styles?b.styleRotation:b.sizeRotation;
   const matches=data?.session===tape.session&&Array.isArray(data.rows)?data.rows.filter(r=>r?.pair===pair):[];
   const r=matches.length===1?matches[0]:null;
   const valid=current>0&&r?.ratio===current&&Number.isInteger(r.matched)&&r.matched>0&&r.matched<=65;
@@ -2265,7 +2271,8 @@ function sizeRotationPanel(s){
    const x=a?.returns[n],y=d?.returns[n];
    if(!current||!Number.isFinite(x)||!Number.isFinite(y)||y<=-100)return "—";
    if(!data)return change(100*((100+x)/(100+y)-1));
-   return valid&&r.matched>n?change(r.returns?.[n]):"—";
+   const v=r?.returns?.[n];
+   return valid&&r.matched>n&&Number.isFinite(v)&&Math.abs(v-100*((100+x)/(100+y)-1))<1e-8?change(v):"—";
   });
   const ema=n=>{
    const v=r?.ema?.[n];
@@ -2277,7 +2284,7 @@ function sizeRotationPanel(s){
  });
  return '<div class="size-rotation"><h3>Relative strength · '+esc(tape.session)+'</h3>'+
   table(["ETF ratio","1D","3D","1W","20D EMA","50D EMA","History"],rows)+
-  '<p class="small">Positive returns mean the first ETF outperformed. EMA cells show the average and the ratio’s distance from it. 1W = 5 sessions. Unadjusted closes; distributions and splits can affect comparisons.</p></div>';
+  '<p class="small">Positive returns mean the first ETF outperformed. ETF proxies, not index returns or flows. EMA cells show the average and the ratio’s distance from it. 1W = 5 sessions. Unadjusted closes; distributions and splits can affect comparisons.</p></div>';
 }
 function marketMoversCard(s){
  const wrap=body=>'<div id="market-movers" tabindex="-1">'+card("Market Movers",body)+'</div>';
@@ -2287,7 +2294,7 @@ function marketMoversCard(s){
  }
  const m=marketMoversModel(s,moverGroup,moverWindow);
  const controls=(name,attr,options,active)=>'<div class="toolbar" role="group" aria-label="'+name+'">'+options.map(([v,label])=>btn(label,attr,v,v===active).replace("<button ",'<button aria-pressed="'+(v===active)+'" ')).join("")+'</div>';
- const tabs=controls("Market Movers view","movergroup",[["Markets","Markets"],["Themes","Thematic ETFs"],["Size","Small caps"]],moverGroup);
+ const tabs=controls("Market Movers view","movergroup",[["Markets","Markets"],["Themes","Thematic ETFs"],["Size","Small caps"],["Styles","Styles"]],moverGroup);
  const windows=controls("Price change period","moverwindow",[[1,"1D"],[3,"3D"],[5,"1W"]],moverWindow);
  const period=moverWindow===5?"1W · 5 sessions":moverWindow+"D";
  const stamp=m.rows.length?m.from+" → "+m.session+" · "+period+" · ETF price change":'No matched closes for '+(m.session??"the latest session");
@@ -2302,7 +2309,7 @@ function marketMoversCard(s){
  return wrap('<div class="inside xl-panel"><div class="xl-controls">'+tabs+windows+'</div><div class="small">'+esc(stamp+stale)+'</div>'+
   (m.rows.length?xlChart(m,moverWindow,"Absolute","Ranked ETF price changes"):"")+
   (missing.length?'<p class="small">Not ranked · '+esc(missing.join(" · "))+'</p>':"")+
-  (moverGroup==="Size"?sizeRotationPanel(s):"")+'</div>');
+  (["Size","Styles"].includes(moverGroup)?rotationPanel(s,moverGroup):"")+'</div>');
 }
 function overviewMarketStrip(s){
  const tape=marketTapeModel(s),symbols=["SPY","QQQ","DIA","IWM","RSP","SMH","GLD","HYG"];

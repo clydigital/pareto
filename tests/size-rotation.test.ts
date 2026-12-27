@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
-import {BULK_SYMBOLS,bulkSessions,retainedBulkSessions,readBulkMarket,collectBulkMarket,parseGroupedDay} from "../collectors/massive-bulk-market.ts";
+import {BULK_SYMBOLS,STYLE_PAIRS,bulkSessions,retainedBulkSessions,readBulkMarket,collectBulkMarket,parseGroupedDay} from "../collectors/massive-bulk-market.ts";
 
 const now=new Date("2026-12-28T06:00:00Z"),dates=retainedBulkSessions(now);
-const added=["MDY","IJR","IWO","IWN","IWC","KRE"];
+const added=["MDY","IJR","IWO","IWN","IWC","KRE","IWD","IWF","QUAL","USMV","MTUM"];
 const cache=(n:number)=>({version:1,entries:{"bulk-market":{value:{days:Object.fromEntries(dates.slice(0,n).map((session,i)=>[session,{
  session,retrievedAt:now.toISOString(),closes:{SPY:200-i,IWM:100-i,MDY:160,IJR:110-i,IWO:120+i,IWN:120,IWC:60,KRE:52}
 }]))}}}});
@@ -77,7 +77,8 @@ const slice=(start:string,end:string)=>app.slice(app.indexOf(start),app.indexOf(
 const ui=slice("const esc=","const groups=")+slice("const fmt=","const empty=")+
  slice("function xlSigned(","\n")+slice("function xlChart(","// Relative sentiment")+
  slice("let marketWindow=3","function marketBreadthModel(")+slice("const moverGroups=","function overviewMarketStrip(");
-const render=(bulkMarket:any,overrides={})=>runInNewContext(ui+'moverGroup="Size";moverWindow=5;marketMoversCard(s)',{
+const render=(bulkMarket:any,overrides={},group="Size")=>runInNewContext(ui+'moverGroup=group;moverWindow=5;marketMoversCard(s)',{
+ group,
  s:{expectedSession:dates[0],publicResearch:true,privateMarket:{revision:1},bulkMarket,...overrides}
 });
 test("the small-cap tab ranks matched ETF returns and labels the ratio EMA warm-up",()=>{
@@ -103,4 +104,61 @@ test("protected data and stale, duplicate or inconsistent observations cannot ge
  const r=b.sizeRotation.rows[0];
  r.ratio=0.4;
  assert.match(render(b),/IWM\/SPY.*No matched close/);
+});
+
+const styles=(n:number)=>{
+ const c=cache(n);
+ for(const [i,day] of Object.values(c.entries["bulk-market"].value.days).entries()){
+  Object.assign(day.closes,{IWD:90+i,IWF:80-i,QUAL:75+i,USMV:50,MTUM:250-i,RSP:180-i,MAGS:60+i});
+ }
+ return c;
+};
+test("style returns keep value first and use the same matched close grid as size",()=>{
+ const b=readBulkMarket(styles(65),now);
+ const rows=b.styleRotation.rows;
+ assert.deepEqual(rows.map(r=>r.pair),["IWD/IWF","IWN/IWO","QUAL/SPY","USMV/SPY","MTUM/SPY","RSP/SPY","MAGS/RSP"]);
+ assert.equal(STYLE_PAIRS.length,7);
+ for(const r of rows){
+  const [a,d]=r.pair.split("/").map(sym=>b.rows.find(q=>q.symbol===sym)!);
+  for(const n of [1,3,5] as const)near(r.returns[n],100*((100+a.returns[n])/(100+d.returns[n])-1));
+ }
+ const inverse=b.sizeRotation.rows.find(r=>r.pair==="IWO/IWN")!;
+ near(rows[1].returns[5],100*(1/(1+inverse.returns[5]!/100)-1));
+ const values=dates.map((_,i)=>(90+i)/(80-i)).reverse();
+ for(const n of [20,50] as const){
+  near(rows[0].ema[n],values.slice(1).reduce((v,p)=>v+2/(n+1)*(p-v),values[0]));
+  assert.equal(readBulkMarket(styles(n-1),now).styleRotation.rows[0].ema[n],null);
+ }
+});
+test("a missing style leg invalidates only the affected windows and never creates a stale EMA",()=>{
+ const c=styles(50);
+ const days=c.entries["bulk-market"].value.days;
+ Object.assign(days[dates[2]].closes,{IWF:0});
+ const b=readBulkMarket(c,now);
+ const r=b.styleRotation.rows[0];
+ assert.equal(r.matched,2);
+ assert.ok(Number.isFinite(r.returns[1]));
+ assert.equal(r.returns[3],null);
+ assert.equal(r.returns[5],null);
+ assert.deepEqual(r.ema,{20:null,50:null});
+ assert.ok(b.styleRotation.rows[1].ema[50]!>0);
+ delete days[dates[0]];
+ assert.ok(readBulkMarket(c,now).styleRotation.rows.every(r=>r.ratio===null&&r.matched===0));
+});
+test("Styles preserves the owner gate, reports partial coverage and rejects inconsistent returns",()=>{
+ const b=readBulkMarket(styles(20),now);
+ const view=(x:any,overrides={})=>render(x,overrides,"Styles");
+ const html=view(b);
+ assert.match(html,/data-movergroup="Styles">Styles/);
+ assert.match(html,/IWD\/IWF.*20 closes/);
+ assert.equal((html.match(/class="xl-bar-row"/g)??[]).length,10);
+ assert.doesNotMatch(html,/NaN|Infinity|undefined/);
+ assert.doesNotMatch(view(b,{privateMarket:null}),/IWD\/IWF|class="xl-bar-row"/);
+ assert.doesNotMatch(view(b,{expectedSession:"2026-12-28"}),/IWD\/IWF|class="xl-bar-row"/);
+ assert.match(view({...b,styleRotation:undefined}),/IWD\/IWF.*Awaiting refresh/);
+ assert.match(view(read(6)),/IWD\/IWF.*No matched close/);
+ b.styleRotation.rows[0].returns[5]=999;
+ assert.doesNotMatch(view(b),/999\.00%/);
+ const dup=b.rows.find(r=>r.symbol==="IWD")!;
+ assert.match(view({...b,rows:[...b.rows,dup]}),/IWD\/IWF.*No matched close/);
 });
