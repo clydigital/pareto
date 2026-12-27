@@ -90,3 +90,22 @@ test("Market Movers ranks only aligned completed ETF closes, with a five-session
  assert.equal(model(s,"Markets",1).rows.length,3);
  assert.equal(model(s,"Markets",3).rows.length,2);
 });
+
+test("core close bars use independent absolute medians and cap outliers without hiding the return",()=>{
+ const code=app.slice(app.indexOf("function overviewMarketStrip("),app.indexOf("function overviewEvidenceGroup("));
+ const render=(extreme:number)=>runInNewContext(code+"overviewMarketStrip({})",{
+  marketTapeModel:()=>({session:"2026-12-24",rows:["SPY","QQQ","DIA","IWM","RSP","SMH","GLD","HYG"].map((symbol,i)=>({
+   symbol,close:100,returns:{1:[.25,.25,.5,.5,-.5,extreme,0,null][i],3:1,5:i===0?null:0}
+  }))}),
+  fmt:String,pct:(v:number)=>Number.isFinite(v)?v.toFixed(2)+"%":"—",tone:(v:number)=>v>0?"up":"down",
+  btn:(t:string)=>t,card:(_t:string,b:string[][])=>b,table:(_h:string[],r:string[][])=>r,pageLink:()=>""
+ });
+ const rows=render(-2.5);
+ assert.match(rows[0][2],/core-return up.*width="33.33%".*0.25%/);
+ assert.match(rows[4][2],/core-return down.*width="66.67%".*-0.50%/);
+ assert.match(rows[5][2],/width="100.00%".*-2.50%/);
+ assert.match(rows[0][3],/width="66.67%"/);
+ assert.doesNotMatch(rows[6][2],/<rect/);assert.match(rows[6][2],/0.00%/);
+ assert.doesNotMatch(rows[7][2],/<rect/);assert.match(rows[7][2],/—/);
+ assert.equal(JSON.stringify(render(-25).slice(0,5)),JSON.stringify(rows.slice(0,5)));
+});
