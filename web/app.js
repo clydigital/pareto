@@ -2257,7 +2257,12 @@ function marketMoversCard(s){
  const stamp=m.rows.length?m.from+" → "+m.session+" · "+period+" · ETF price change":'No matched closes for '+(m.session??"the latest session");
  const stale=s.privateMarket?.stale?" · Snapshot older than 24h":"";
  const oil=s.macro?.metrics?.find(x=>x.id==="WTI_SPOT");
- const missing=m.missing.map(r=>r.s==="USO"?"Oil: no matched USO closes"+(oil?.date&&oil.date<m.session?" (WTI lagged: "+oil.date+")":""):r.s);
+ const missing=m.missing.map(r=>{
+  const last=Array.isArray(s.bulkMarket?.rows)?s.bulkMarket.rows.find(p=>p?.symbol===r.s)?.session:null;
+  if(last&&last<m.session)return r.s+" (stale: "+last+")";
+  if(r.s==="USO")return "Oil: no matched USO closes"+(oil?.date&&oil.date<m.session?" (WTI lagged: "+oil.date+")":"");
+  return r.s;
+ });
  return wrap('<div class="inside xl-panel"><div class="xl-controls">'+tabs+windows+'</div><div class="small">'+esc(stamp+stale)+'</div>'+
   (m.rows.length?xlChart(m,moverWindow,"Absolute","Ranked ETF price changes"):"")+
   (missing.length?'<p class="small">Not ranked · '+esc(missing.join(" · "))+'</p>':"")+'</div>');
