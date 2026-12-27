@@ -2269,9 +2269,29 @@ function marketMoversCard(s){
 }
 function overviewMarketStrip(s){
  const tape=marketTapeModel(s),symbols=["SPY","QQQ","DIA","IWM","RSP","SMH","GLD","HYG"];
- const rows=symbols.map(symbol=>{const r=tape.rows.find(x=>x.symbol===symbol);return [btn(symbol,"instrument",symbol),fmt(r?.close),...[1,3,5].map(n=>'<span class="'+tone(r?.returns?.[n])+'">'+pct(r?.returns?.[n])+'</span>')];});
  if(!tape.rows.length)return card("Core markets",empty(s.publicResearch&&!s.privateMarket?"Completed-session exchange tape requires authorized access. The Compass below retains its independently sourced indicative observations.":"No matched completed-session price tape is available."),"No inferred closing prices.",pageLink("Markets","markets"));
- return card("Core market closes · "+tape.session,table(["ETF proxy","Close (USD)","1D","3D","5D"],rows),"Matched completed-session ETF returns; not live index quotes. Missing observations remain unavailable.",pageLink("All markets","markets"));
+ const core=symbols.map(symbol=>tape.rows.find(x=>x.symbol===symbol)),windows=[1,3,5];
+ // Scale each horizon from this table alone; ignore gaps and keep flat sessions.
+ const caps=windows.map(n=>{
+  const moves=core.map(r=>r?.returns?.[n]).filter(Number.isFinite).map(Math.abs).sort((a,b)=>a-b);
+  if(!moves.length||!moves.at(-1))return 0;
+  const middle=Math.floor(moves.length/2);
+  const median=moves.length%2?moves[middle]:(moves[middle-1]+moves[middle])/2;
+  return Math.max(.25,1.5*median);
+ });
+ const cell=(v,cap)=>{
+  if(!Number.isFinite(v)||!v)return '<span class="muted">'+pct(v)+'</span>';
+  const width=Math.min(100,100*Math.abs(v)/cap).toFixed(2);
+  const color=v>0?"#39835d":"#b85850";
+  const label=pct(v);
+  return '<svg class="core-return '+tone(v)+'" width="100%" height="34" role="img" aria-label="'+label+'">'+
+   '<rect width="'+width+'%" height="34" rx="4" fill="'+color+'" fill-opacity=".19"/>'+
+   '<text x="96%" y="22" text-anchor="end" fill="currentColor" font-weight="600">'+label+'</text></svg>';
+ };
+ const rows=symbols.map((symbol,i)=>[btn(symbol,"instrument",symbol),fmt(core[i]?.close),...windows.map((n,j)=>cell(core[i]?.returns?.[n],caps[j]))]);
+ const scales=windows.map((n,i)=>caps[i]?n+"D "+caps[i].toFixed(2)+"%":null).filter(Boolean);
+ const note=scales.length?"Full bar at "+scales.join(" · ")+". ":"";
+ return card("Core market closes · "+tape.session,table(["ETF proxy","Close (USD)","1D","3D","5D"],rows),note+"Completed-session ETF returns, not live index quotes. — = unavailable.",pageLink("All markets","markets"));
 }
 function overviewEvidenceGroup(title,content){
  return card(title,'<div class="inside"><details><summary>Expand '+esc(title.toLowerCase())+'</summary>'+content+'</details></div>');
