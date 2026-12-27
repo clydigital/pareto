@@ -110,6 +110,16 @@
 .market-performance .xl-stats{margin:8px 0}
 .market-performance .xl-stats b{font-size:20px}
 .market-movers{margin-top:10px}
+.size-rotation{min-width:0;margin-top:18px}
+.size-rotation h3{margin:0 0 8px;font-size:16px}
+.size-rotation .tablewrap{overflow-x:auto}
+.size-rotation table{min-width:640px;width:100%;font-variant-numeric:tabular-nums}
+.size-rotation th,.size-rotation td{padding:9px 8px;text-align:right;vertical-align:middle;white-space:nowrap}
+.size-rotation th:first-child,.size-rotation td:first-child{position:sticky;left:0;text-align:left;background:var(--paper);white-space:normal;width:146px}
+.size-rotation td:last-child{color:var(--muted);font-size:12px}
+.size-rotation td .small{margin-top:3px}
+.size-rotation p{margin:10px 0 0;line-height:1.5}
+@media(max-width:620px){.size-rotation th:first-child,.size-rotation td:first-child{width:110px}.size-rotation table{min-width:580px}.size-rotation td,.size-rotation th{padding:7px 5px}}
 .market-return-bar{position:relative;height:9px;min-width:110px;border-radius:3px;background:#eef0e8;overflow:hidden}
 .market-return-bar:after{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:#7b8579}
 .market-return-bar span{position:absolute;top:0;height:100%;border-radius:2px}

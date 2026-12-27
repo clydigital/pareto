@@ -13,7 +13,9 @@ const obj=(v:unknown):Record<string,any>=>v&&typeof v==="object"&&!Array.isArray
 export const PUBLIC_RESEARCH_US=["AAPL","ADBE","AEM","AMD","AMZN","ARKK","AVGO","BG","BKR","BWXT","CCJ","CEG","CF","CI","COIN","CRDO","CRM","CRWD","CRWV","CTVA","CVS","CVX","DELL","DIA","EDV","ETN","FCFS","FCX","FLEX","GDX","GEV","GLD","GLDM","GOOGL","GRAB","HYG","IEF","IGV","INTC","IWM","JBL","LEU","LNG","LQD","META","MPC","MSFT","MSTR","MU","NTR","NVDA","NVT","PLTR","PSX","PWR","QQQ","RSP","SGOV","SLB","SMH","SMR","SNDK","SOXX","SPCX","SPY","STNG","SYM","TLT","TSLA","TSM","TTWO","VGIT","VGT","VLO","VMI","VST","VYX","WPM","XBI","XLB","XLC","XLE","XLF","XLI","XLK","XLP","XLRE","XLU","XLV","XLY","XOM","ZROZ","AKAM","ALAB","APLD","DHI","DKNG","F","HPE","HUT","LEN","MOS","MRVL","PEP","QUBT","RCL","SCHW"] as const;
 export const BULK_SYMBOLS=[...new Set<string>([...QUOTE_SYMBOLS,...SHARED_US_SYMBOLS,...PUBLIC_RESEARCH_US,"IEI","SLV","MAGS"])];
 // Price-only movers share the grouped response without expanding the native history queue.
-const symbols=new Set<string>([...BULK_SYMBOLS,"USO"]);
+export const SIZE_PAIRS=[["IWM","SPY"],["MDY","SPY"],["IJR","IWM"],["IWO","IWN"],["IWC","IWM"],["KRE","SPY"]] as const;
+const sizeOnly=new Set<string>(SIZE_PAIRS.flat().filter(s=>!BULK_SYMBOLS.includes(s)));
+const symbols=new Set<string>([...BULK_SYMBOLS,"USO",...sizeOnly]);
 const positive=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v)&&v>0;
 const dayFmt=new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"});
 const localDay=(t:number)=>{const p=Object.fromEntries(dayFmt.formatToParts(new Date(t)).map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;};
@@ -89,6 +91,7 @@ export function parseGroupedDay(raw:unknown,session:string,now:Date):Day{
   if(typeof s!=="string"||!symbols.has(s))continue;
   if(seen.has(s)||!positive(r.c)||!Number.isSafeInteger(r.t)||r.t>+now||localDay(r.t)!==session)throw Error("Invalid tracked grouped observation");
   seen.add(s);closes[s]=r.c;
+  if(sizeOnly.has(s))continue; // No optional OHLCV or technical history for these ETFs.
   const candle=[r.o,r.h,r.l,r.c,typeof r.v==="number"&&Number.isFinite(r.v)&&r.v>=0?r.v:null,now.toISOString()];
   if(validCandle(candle,r.c,session,now))ohlc[s]=candle;
  }
@@ -107,6 +110,29 @@ function readDays(cache:unknown,now:Date){
   const a=obj(p.attempts)[s];if(typeof a==="string"&&Number.isFinite(Date.parse(a))&&Date.parse(a)<=+now)attempts[s]=a;
  }
  return {days,attempts};
+}
+// Dates are the official session grid, newest first. Stop at the first missing
+// leg rather than silently shortening a horizon or carrying forward a close.
+function sizeRotation(dates:string[],days:Record<string,Day>){
+ const rows=SIZE_PAIRS.map(([left,right])=>{
+  const ratios:number[]=[];
+  for(const date of dates){
+   const prices=days[date]?.closes,a=prices?.[left],b=prices?.[right];
+   if(!positive(a)||!positive(b)||!positive(a/b))break;
+   ratios.push(a/b);
+  }
+  const ratio=ratios[0]??null,matched=ratios.length;
+  const change=(n:number)=>matched>n?100*(ratios[0]/ratios[n]-1):null;
+  const ema=(n:number)=>{
+   if(matched<n)return null;
+   // Pareto's first-close seed, applied chronologically to the contiguous cache.
+   let value=ratios[matched-1];
+   for(let i=matched-2;i>=0;i--)value+=2/(n+1)*(ratios[i]-value);
+   return value;
+  };
+  return {pair:left+"/"+right,matched,ratio,returns:{1:change(1),3:change(3),5:change(5)},ema:{20:ema(20),50:ema(50)}};
+ });
+ return {session:dates[0]??null,rows};
 }
 export function readBulkMarket(cache:unknown,now:Date){
  const sessions=bulkSessions(now),{days}=readDays(cache,now),session=sessions[0]??null,bridgeSessions=bulkSessions(now,15);
@@ -133,7 +159,7 @@ export function readBulkMarket(cache:unknown,now:Date){
   return {symbol,session,close,closeHistory,bridgeCloses,returns,longReturns,ohlcSessions,groupedStructure,status:close===null?"UNAVAILABLE":"COMPLETED_CLOSE",source:SOURCE};
  });
  const sectors=rows.filter(r=>r.symbol.startsWith("XL"));
- return {source:SOURCE,sourceUrl:"https://massive.com/docs/rest/stocks/aggregates/daily-market-summary",session,sessions,bridgeSessions,retainedSessions:retainedSessions.filter(s=>!!days[s]).length,retentionLimit:BULK_RETAIN_SESSIONS,ohlcLatest:session?Object.keys(days[session]?.ohlc??{}).length:0,coveredSessions:sessions.filter(s=>days[s]).length,rows,sectorCells:sectors.reduce((n,r)=>n+Object.values(r.returns).filter(Number.isFinite).length,0),limitation:"Unadjusted closes, not total return; splits and distributions can distort moves. Separate from EMA history and intraday quotes."};
+ return {sizeRotation:sizeRotation(retainedSessions,days),source:SOURCE,sourceUrl:"https://massive.com/docs/rest/stocks/aggregates/daily-market-summary",session,sessions,bridgeSessions,retainedSessions:retainedSessions.filter(s=>!!days[s]).length,retentionLimit:BULK_RETAIN_SESSIONS,ohlcLatest:session?Object.keys(days[session]?.ohlc??{}).length:0,coveredSessions:sessions.filter(s=>days[s]).length,rows,sectorCells:sectors.reduce((n,r)=>n+Object.values(r.returns).filter(Number.isFinite).length,0),limitation:"Unadjusted closes, not total return; splits and distributions can distort moves. Separate from EMA history and intraday quotes."};
 }
 export async function collectBulkMarket(cache:unknown,env:NodeJS.ProcessEnv,transport:typeof fetch,clock=()=>new Date()):Promise<BulkResult>{
  const c=obj(cache),key=env.MASSIVE_API_KEY?.trim();
