@@ -162,3 +162,26 @@ test("Styles preserves the owner gate, reports partial coverage and rejects inco
  const dup=b.rows.find(r=>r.symbol==="IWD")!;
  assert.match(view({...b,rows:[...b.rows,dup]}),/IWD\/IWF.*No matched close/);
 });
+
+test("private 250-session history warms the six ratios without changing core retention",()=>{
+ const c:any=cache(20),all=[...dates];
+ for(let i=65;all.length<250;i++){
+  const d=new Date(Date.parse(dates[0])-i*86400000),key=d.toISOString().slice(0,10);
+  if(key>=dates.at(-1)!||[0,6].includes(d.getUTCDay())||["2026-01-01","2026-01-19","2026-02-16","2026-04-03","2026-05-25","2026-06-19","2026-07-03","2026-09-07"].includes(key))continue;
+  all.push(key);
+ }
+ assert.equal(all.at(-1),"2025-12-29");
+ const closes=Object.fromEntries(all.map((d,i)=>[d,{SPY:200-i/2,IWM:100-i/4,MDY:160,IJR:110,IWO:120,IWN:120,IWC:60,KRE:52}]));
+ c.sizeBackfill={provider:"Massive",adjusted:false,retrievedAt:now.toISOString(),closes};
+ const b=readBulkMarket(c,now);
+ assert.ok(b.sizeRotation.rows.every(r=>r.matched===250&&r.ema[50]!>0));
+ assert.equal(b.retainedSessions,20);
+ assert.equal(b.rows.find(r=>r.symbol==="IWM")!.close,100);
+ assert.equal(b.rows.find(r=>r.symbol==="KRE")!.bridgeCloses.length,15);
+ assert.match(render(b),/IWM\/SPY.*250 closes/);
+ assert.doesNotMatch(render(b,{privateMarket:null}),/IWM\/SPY/);
+ delete closes[all[80]].KRE;
+ assert.equal(readBulkMarket(c,now).sizeRotation.rows[5].matched,80);
+ c.sizeBackfill.adjusted=true;
+ assert.equal(readBulkMarket(c,now).sizeRotation.rows[0].matched,20);
+});

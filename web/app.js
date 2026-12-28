@@ -2265,7 +2265,7 @@ function rotationPanel(s,group){
   const data=styles?b.styleRotation:b.sizeRotation;
   const matches=data?.session===tape.session&&Array.isArray(data.rows)?data.rows.filter(r=>r?.pair===pair):[];
   const r=matches.length===1?matches[0]:null;
-  const valid=current>0&&r?.ratio===current&&Number.isInteger(r.matched)&&r.matched>0&&r.matched<=65;
+  const valid=current>0&&r?.ratio===current&&Number.isInteger(r.matched)&&r.matched>0&&r.matched<=(styles?65:250);
   // Before the first refreshed snapshot, use only the existing aligned short windows.
   const moves=[1,3,5].map(n=>{
    const x=a?.returns[n],y=d?.returns[n];
