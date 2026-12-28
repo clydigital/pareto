@@ -179,6 +179,12 @@ test("private 250-session history warms the six ratios without changing core ret
  assert.equal(b.rows.find(r=>r.symbol==="IWM")!.close,100);
  assert.equal(b.rows.find(r=>r.symbol==="KRE")!.bridgeCloses.length,15);
  assert.match(render(b),/IWM\/SPY.*250 closes/);
+ const mixed=structuredClone(c);
+ delete mixed.entries["bulk-market"].value.days[dates[0]].closes.KRE;
+ const fallback=readBulkMarket(mixed,now);
+ assert.match(render(fallback),/KRE\/SPY.*250 closes/);
+ assert.equal(fallback.rows.find(r=>r.symbol==="KRE")!.source,"Massive daily bars · unadjusted price");
+ assert.doesNotMatch(render({...fallback,rows:fallback.rows.map(r=>r.symbol==="KRE"?{...r,historySource:"other"}:r)}),/KRE\/SPY.*250 closes/);
  assert.doesNotMatch(render(b,{privateMarket:null}),/IWM\/SPY/);
  delete closes[all[80]].KRE;
  assert.equal(readBulkMarket(c,now).sizeRotation.rows[5].matched,80);

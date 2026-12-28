@@ -564,7 +564,9 @@ function marketTapeModel(s){
  const seen=new Map();for(const r of raw)if(typeof r?.symbol==="string"&&/^[A-Z][A-Z0-9.-]{0,14}$/.test(r.symbol))seen.set(r.symbol,(seen.get(r.symbol)||0)+1);
  const core=new Map((s.rows??[]).map(r=>[r.symbol,r]));
  const rows=ready?raw.filter(r=>seen.get(r.symbol)===1).map(r=>{
-  const native=core.get(r.symbol),valid=r.status==="COMPLETED_CLOSE"&&r.session===session&&r.source===b.source&&Number.isFinite(r.close)&&r.close>0;
+  const fromHistory=b.source==="Massive grouped daily · unadjusted price"&&r.source==="Massive daily bars · unadjusted price"&&r.historySource===r.source&&
+   ["SPY","IWM","MDY","IJR","IWO","IWN","IWC","KRE"].includes(r.symbol)&&b.sizeRotation?.session===session;
+  const native=core.get(r.symbol),valid=r.status==="COMPLETED_CLOSE"&&r.session===session&&(r.source===b.source||fromHistory)&&Number.isFinite(r.close)&&r.close>0;
   return {symbol:r.symbol,label:native?.label??r.symbol,group:Object.entries(marketGroups).find(([,syms])=>syms.includes(r.symbol))?.[0]??"Equities",close:valid?r.close:null,session,returns:Object.fromEntries([1,3,5].map(n=>[n,valid&&Number.isFinite(r.returns?.[n])?r.returns[n]:null])),native:!!native};
  }):[];
  return {session,source:ready?b.source:null,rows,total:rows.length,current:rows.filter(r=>r.close!==null).length};
