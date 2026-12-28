@@ -1715,8 +1715,13 @@ function decisionHealthGroups(rows){
 function decisionGapPanel(s,expanded=false){
  if(!expanded)return freshnessShortcut(s);
  const rows=decisionGapRows(s),g=decisionHealthGroups(rows);
- const body=items=>items.length?table(["Area / state","Observed gap","Next action"],items.map(x=>[esc(x.area+" · "+x.state),esc(x.evidence),esc(x.action)+" "+btn("Open","page",x.page)])):empty("No such issues detected in loaded evidence.");
- const sub=(title,items,open=false)=>'<details class="story-row"'+(open?' open':'')+'><summary><b>'+esc(title)+'</b> · '+items.length+'</summary>'+body(items)+'</details>';
+ const heads=["Area / state","Observed gap","Next action"];
+ const body=items=>{
+  if(!items.length)return empty("No such issues detected in loaded evidence.");
+  const rows=items.map(x=>[esc(x.area+" · "+x.state),esc(x.evidence),esc(x.action)+" "+btn("Open","page",x.page)]);
+  return '<table class="decision-gap-table" role="table"><thead><tr role="row">'+heads.map(h=>'<th role="columnheader" scope="col">'+esc(h)+'</th>').join("")+'</tr></thead><tbody role="rowgroup">'+rows.map(row=>'<tr role="row">'+row.map((value,i)=>'<td role="cell"><span class="gap-label" aria-hidden="true">'+esc(heads[i])+'</span>'+value+'</td>').join("")+'</tr>').join("")+'</tbody></table>';
+ };
+ const sub=(title,items,open=false)=>'<details class="story-row decision-gap-group"'+(open?' open':'')+'><summary><b>'+esc(title)+'</b> · '+items.length+'</summary>'+body(items)+'</details>';
  return card("Freshness & decision gaps",'<div class="inside"><div class="regime-counts"><span>'+g.core.length+' critical blockers</span><span>'+g.review.length+' acquisition / freshness reviews</span><span>'+g.qualification.length+' scoped qualification gates</span><span>'+g.access.length+' access states</span></div><p class="small">No composite health score. Counts are detected issues, not incident tickets. Missing data, unqualified research, access and a valid no-trade outcome are distinct.</p>'+sub("Critical decision blockers",g.core,!!g.core.length)+sub("Acquisition, calculation & delivery",g.review,!!g.review.length)+sub("Research & Quant qualification",g.qualification)+sub("Access & permissions",g.access)+sub("Background reviews / valid no-setup outcomes",g.background)+'</div>',"Read-only triage · existing collector and research lanes retain their own schedules, quotas and closure tests.");
 }
 
