@@ -58,3 +58,20 @@ test("health leads with decision triage and preserves expandable diagnostics",()
  const delivery=app.slice(app.indexOf("function deliveryPage(){"),app.indexOf("function health(){"));
  for(const name of ["scheduledResearchDeliveryPanel", "researchDelivery", "reviewConflictPanel", "gapResolutionPanel", "creatorQuality"])assert.ok(delivery.includes(name+"("),name);
 });
+
+test("delivery gaps with two markers keep their evidence and action in separate responsive cells",()=>{
+ const css=readFileSync(new URL("../web/style.css",import.meta.url),"utf8");
+ const panel=vm.createContext({});
+ const helpers=app.split("\n").filter(l=>/^const (esc|btn|card|empty)=/.test(l)).join("\n");
+ vm.runInContext(helpers+"\n"+app.slice(app.indexOf("function decisionGapRows("),app.indexOf("function gapResolutionPanel(")),panel);
+ const rows=["ME-20261228-0735","ME-20261227-1935"].map(marker=>({lane:"EVENTS",marker,label:"Material Events <test>",state:"NO_MATCHING_REPORT"}));
+ const html=panel.decisionGapPanel({researchDeliveryAudit:{version:1,state:"READABLE",rows}},true);
+ assert.match(html,/class="story-row decision-gap-group" open/);
+ assert.match(html,/class="decision-gap-table"/);
+ assert.match(html,/Material Events &lt;test&gt;/);
+ assert.match(html,/Observed gap<\/span>ME-20261228-0735 · NO MATCHING REPORT; ME-20261227-1935 · NO MATCHING REPORT<\/td>/);
+ assert.match(html,/Next action<\/span>Existing lane .*data-page="data-health">Open<\/button>/);
+ assert.match(css,/\.decision-gap-table\{table-layout:fixed;white-space:normal\}/);
+ assert.match(css,/\.decision-gap-table :is\(th,td\)\{[^}]*overflow-wrap:anywhere/);
+ assert.match(css,/@container \(max-width: 640px\)\{\s*\.decision-gap-table[^}]*display:block/);
+});
