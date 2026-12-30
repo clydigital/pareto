@@ -26,7 +26,7 @@ begin
  or p_x_hosted->'posts' is distinct from p_x_wire->'posts' or p_x_hosted->'attempts' is distinct from p_x_wire->'attempts'
  or p_x_wire->>'verifiedCount' is distinct from '0'
  or coalesce(p_x_wire->>'status','') not in ('UNAVAILABLE','DISCOVERY_PREVIEW','STALE_PREVIEW') then raise exception 'Invalid X cache';end if;
- if jsonb_array_length(p_x_hosted->'posts')>150 or jsonb_array_length(p_x_hosted->'attempts')>15 then raise exception 'X cache limit';end if;
+ if jsonb_array_length(p_x_hosted->'posts')>150 or jsonb_array_length(p_x_hosted->'attempts')>16 then raise exception 'X cache limit';end if;
  select * into c from pareto_research_private.official_cache where singleton for update;
  if not found or c.lease is distinct from p_lease or c.revision is distinct from p_revision or c.lease_until is null or c.lease_until<=now() then raise exception 'X lease rejected';end if;
  select snapshot into s from public.pareto_dashboard_snapshot where singleton and revision=p_revision;

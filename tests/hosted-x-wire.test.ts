@@ -91,3 +91,22 @@ test("Kobeissi and ZeroHedge go first; FirstSquawk follows ordinary rotation; re
  assert.ok(seen.includes("FirstSquawk"));
  assert.deepEqual(seen.slice(7,9),["KobeissiLetter","zerohedge"]);
 });
+
+test("16 accounts share the original request and post budgets across rotations",async()=>{
+ const calls:string[]=[];
+ const transport=(async(url,init)=>{
+  const u=new URL(String(url)),h=u.pathname.split("/")[3];
+  assert.equal(u.hostname,"api.fxtwitter.com");assert.equal(new Headers(init?.headers).has("Authorization"),false);
+  calls.push(h);
+  const results=Array.from({length:10},(_,i)=>({type:"status",id:String(123456789+calls.length*100+i),text:"Fixture",created_at:new Date(+now-i*60000).toISOString(),author:{screen_name:h}}));
+  return new Response(JSON.stringify({code:200,results}));
+ }) as typeof fetch;
+ let cache:any={};
+ for(let i=0;i<3;i++){
+  const r=await collectHostedX(cache,env,transport,()=>now);assert.ok(r.requests<=7);cache=r.cache;
+ }
+ const view=readHostedX(cache,now);
+ assert.equal(view.attempts.length,16);assert.equal(calls.length,16);
+ assert.equal(view.posts.length,150);assert.equal(new Set(view.posts.map(x=>x.handle)).size,16);
+ assert.ok(view.posts.some(x=>x.handle==="unusual_whales"));assert.equal(view.verifiedCount,0);
+});

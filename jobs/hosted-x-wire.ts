@@ -10,7 +10,7 @@ function retained(cache:unknown,now:Date){
  if(Array.isArray(raw.posts)&&raw.posts.length<=150)for(const p of raw.posts){
   if(p&&typeof p.handle==="string"&&roster.has(p.handle.toLowerCase())&&/^\d{6,25}$/.test(p.id)&&p.url==="https://x.com/"+p.handle+"/status/"+p.id&&typeof p.text==="string"&&p.text.trim()&&p.text.length<=300&&p.provider==="FxEmbed"&&p.attribution==="THIRD_PARTY_ONLY"&&Number.isFinite(Date.parse(p.publishedAt))&&Date.parse(p.publishedAt)<=Date.parse(p.retrievedAt)&&Date.parse(p.retrievedAt)<=+now){const {visualCandidates:rawVisuals,...other}=p;const visualCandidates=retainXPhotos(rawVisuals,p.id,now);posts.push({...other,...(visualCandidates.length?{visualCandidates}:{})});}
  }
- if(Array.isArray(raw.attempts)&&raw.attempts.length<=15)for(const a of raw.attempts)if(a&&typeof a.handle==="string"&&roster.has(a.handle.toLowerCase())&&a.provider==="FxEmbed"&&["PARTIAL","PREVIEW","EMPTY","UNAVAILABLE","DEFERRED"].includes(a.status)&&Number.isInteger(a.count)&&a.count>=0&&a.count<=40&&Number.isFinite(Date.parse(a.asOf))&&Date.parse(a.asOf)<=+now)attempts.push(a);
+ if(Array.isArray(raw.attempts)&&raw.attempts.length<=X_ROSTER.length)for(const a of raw.attempts)if(a&&typeof a.handle==="string"&&roster.has(a.handle.toLowerCase())&&a.provider==="FxEmbed"&&["PARTIAL","PREVIEW","EMPTY","UNAVAILABLE","DEFERRED"].includes(a.status)&&Number.isInteger(a.count)&&a.count>=0&&a.count<=40&&Number.isFinite(Date.parse(a.asOf))&&Date.parse(a.asOf)<=+now)attempts.push(a);
  return {posts,attempts};
 }
 export function readHostedX(cache:unknown,now:Date){
@@ -50,7 +50,13 @@ export async function collectHostedX(cache:unknown,env:NodeJS.ProcessEnv,transpo
  // Keep up to ten usable records per source, never evict another account or
  // evict on a failed/empty request. Full legacy source archive stays separate.
  const all=[...posts.values()].sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt)),byHandle=new Map<string,number>();
- const kept=all.filter(x=>{const h=x.handle.toLowerCase(),n=byHandle.get(h)??0;if(n>=10)return false;byHandle.set(h,n+1);return true;});
+ // Keep one recent post per represented account before filling the 150-post cache.
+ const eligible=all.filter(x=>{const h=x.handle.toLowerCase(),n=byHandle.get(h)??0;if(n>=10)return false;byHandle.set(h,n+1);return true;});
+ const first=new Set<string>();
+ const kept=eligible.filter(x=>{const h=x.handle.toLowerCase();if(first.has(h))return false;first.add(h);return true;});
+ const selected=new Set(kept.map(x=>x.id));
+ for(const post of eligible)if(kept.length<150&&!selected.has(post.id))kept.push(post);
+ kept.sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt));
  // Keep the existing SQL X-lane payload limit (250 KB including JSONB overhead). Preserve posts if enrichment would exceed it.
  const next={...c,xHosted:{posts:kept,attempts:[...attempts.values()],blockedUntil:nextBlock}};
  if(Buffer.byteLength(JSON.stringify(next.xHosted))>220000){for(const p of [...kept].reverse()){if(!p.visualCandidates)continue;delete p.visualCandidates;if(Buffer.byteLength(JSON.stringify(next.xHosted))<=220000)break;}}

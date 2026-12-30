@@ -51,7 +51,7 @@ begin
      and p->>'id' ~ '^[0-9]{6,25}$'
      and lower(p->>'handle') in ('hfi_research','oilandenergy','hormuzreport','thestudyofwar',
        'currentreport1','arena','kobeissiletter','firstsquawk','zerohedge','tgletter',
-       'macropaperr','oddstats','drjstrategy','saraeisen','lizannsonders')
+       'macropaperr','oddstats','drjstrategy','saraeisen','lizannsonders','unusual_whales')
      and p->>'url'='https://x.com/'||(p->>'handle')||'/status/'||(p->>'id')
      and jsonb_typeof(p->'text')='string' and length(btrim(p->>'text')) between 1 and 300
      and p->>'publishedAt' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{3})?Z$'
@@ -126,7 +126,7 @@ language sql stable security invoker set search_path='' as $$
  )
  select jsonb_build_object('lane',lane,'as_of',statement_timestamp(),'revision',(select revision from feed),
   'last_attempt',(select x_attempt_at from feed),'basis','UNVERIFIED_DISCOVERY_ONLY',
-  'coverage',jsonb_build_object('expected',15,'checked',count(*) filter (where checked between statement_timestamp()-interval '12 hours' and statement_timestamp()),
+  'coverage',jsonb_build_object('expected',16,'checked',count(*) filter (where checked between statement_timestamp()-interval '12 hours' and statement_timestamp()),
     'partial',count(*) filter (where status='PARTIAL'),'unavailable',count(*) filter (where status in ('UNAVAILABLE','DEFERRED')),
     'latest_publication',(select max(p->>'publishedAt') from posts),
     'retained',(select count(*) from posts),

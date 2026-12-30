@@ -1,7 +1,7 @@
 import {xPhotoCandidates,retainXPhotos} from "./x-wire-visuals.ts";
 import type {XVisualCandidate} from "./x-wire-visuals.ts";
 // Roster and window policy ported from Bluebelly x-sweep-core.ts; no runtime dependency.
-export const X_ROSTER=["HFI_Research","OilandEnergy","HormuzReport","TheStudyofWar","Currentreport1","arena","KobeissiLetter","FirstSquawk","zerohedge","TGLetter","macropaperr","OddStats","DrJStrategy","SaraEisen","LizAnnSonders"] as const;
+export const X_ROSTER=["HFI_Research","OilandEnergy","HormuzReport","TheStudyofWar","Currentreport1","arena","KobeissiLetter","FirstSquawk","zerohedge","TGLetter","macropaperr","OddStats","DrJStrategy","SaraEisen","LizAnnSonders","unusual_whales"] as const;
 export const X_PROVIDERS=["FxEmbed","GetXAPI","SocialData","TweetAPI"] as const;
 type Provider=typeof X_PROVIDERS[number];
 type Post={id:string;handle:string;url:string;publishedAt:string;text:string;provider:Provider;attribution:"THIRD_PARTY_ONLY";visualCandidates?:XVisualCandidate[]};
